@@ -445,11 +445,15 @@ class _ConnectionState extends State<_Connection> {
             decoration: const InputDecoration(labelText: '서버 주소'),
             onSubmitted: (_) => save(),
           ),
-          if (kDebugMode) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              children: [
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            children: [
+              ActionChip(
+                label: const Text('서버 연결'),
+                onPressed: () => setState(() => field.text = teamServerOrigin),
+              ),
+              if (kDebugMode) ...[
                 ActionChip(
                   label: const Text('에뮬레이터'),
                   onPressed: () => setState(() => field.text = emulatorOrigin),
@@ -459,10 +463,12 @@ class _ConnectionState extends State<_Connection> {
                   onPressed: () => setState(() => field.text = usbOrigin),
                 ),
               ],
-            ),
-            const SizedBox(height: 10),
-            const HelpText('USB 연결은 PC에서 서버 켜기를 실행한 뒤 사용하세요.'),
-          ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          const HelpText('서버 연결은 팀 서버(도커)에 연결해요. Tailscale을 켜 두세요.'),
+          if (kDebugMode)
+            const HelpText('에뮬레이터·USB 연결은 내 PC의 IntelliJ 서버에 연결해요. USB 연결은 PC에서 서버 켜기를 실행한 뒤 사용하세요.'),
           if (error != null) AlertText(error!),
           const SizedBox(height: 21),
           PrimaryAction('연결 주소 저장', save, busy: busy),
