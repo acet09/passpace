@@ -91,8 +91,13 @@ public final class CollectDtos {
     }
 
     /** DB 연결·테이블 상태 */
+    /**
+     * serverKind: 이 서버가 도는 곳 DOCKER(팀 서버 컨테이너) / LOCAL(내 PC IntelliJ 등)
+     * dbKind: 연결한 DB 종류 TEAM(팀 공용 도커 DB) / LOCAL(내 PC DB) / OTHER. 접속 주소는 내보내지 않는다 [11-29]
+     */
     public record DbStatus(boolean connected, String database, String version, long elapsedMs, String error,
-                           int tableCount, List<TableCount> tables, List<String> emptyTables) {
+                           int tableCount, List<TableCount> tables, List<String> emptyTables,
+                           String serverKind, String dbKind) {
     }
 
     public record TableCount(String table, long rows) {
