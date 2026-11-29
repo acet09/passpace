@@ -283,6 +283,37 @@ void main() {
     expect(find.text('관리자가 중단함'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+  testWidgets('네이버 본문 재판정은 대상 수를 보여 주고 시작·중단을 보낸다', (t) async {
+    var state = 'IDLE';
+    final f = AdminFixture(
+      override: (r) async {
+        if (!r.url.path.startsWith('/admin/collect/rejudge/')) return null;
+        if (r.url.path.endsWith('/targets')) {
+          return adminResponse({'NAVER_BLOG': 4900, 'NAVER_CAFE': 0, 'NO_TIME': 7});
+        }
+        if (r.url.path.endsWith('/start')) state = 'RUNNING';
+        if (r.url.path.endsWith('/cancel')) state = 'CANCELLED';
+        return adminResponse({...sampleJob, 'state': state, 'mode': 'NAVER_BLOG'});
+      },
+    );
+    await openAdmin(t, fixture: f);
+    await tapVisible(t, find.text('후기 수집'));
+    expect(find.textContaining('블로그 4900건'), findsOneWidget);
+    await tapVisible(t, find.text('재판정 시작'));
+    await t.tap(find.text('시작하기'));
+    await t.pumpAndSettle();
+    await tapVisible(t, find.text('재판정 중단'));
+    await t.tap(find.text('중단하기'));
+    await t.pumpAndSettle();
+    final writes = f.requests.where((r) => r.method == 'POST').toList();
+    expect(writes.map((r) => r.url.path).toList(), [
+      '/admin/collect/rejudge/start',
+      '/admin/collect/rejudge/cancel',
+    ]);
+    expect(writes.first.body, contains('mode=NAVER_BLOG'));
+    expect(writes.first.body, contains('limit=500'));
+    expect(t.takeException(), isNull);
+  });
   for (final width in [320.0, 360.0, 412.0]) {
     for (final scale in [1.5, 2.0]) {
       testWidgets('관리 화면·수집 입력·조회 조건은 작은 화면과 큰 글자에서 넘치지 않는다 $width/$scale', (

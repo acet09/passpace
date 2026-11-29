@@ -18,6 +18,10 @@ class AdminCollectScreen extends StatefulWidget {
 class _AdminCollectScreenState extends State<AdminCollectScreen>
     with WidgetsBindingObserver {
   final limit = TextEditingController(text: '100');
+  // [11-29] 네이버 본문 재판정
+  final rejudgeLimit = TextEditingController(text: '500');
+  String rejudgeMode = 'NAVER_BLOG';
+  Json? rejudge, rejudgeTargets;
   final form = GlobalKey<FormState>();
   String site = 'ALL', mode = 'NEW';
   bool rss = true, tsearch = true, loading = false, busy = false;
@@ -27,6 +31,8 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
   bool foreground = true;
   bool get crawlRunning => crawl?['state'] == 'RUNNING';
   bool get naverRunning => adminOptional(naver?['job'])['state'] == 'RUNNING';
+  bool get rejudgeRunning => rejudge?['state'] == 'RUNNING';
+  bool get anyRunning => crawlRunning || naverRunning || rejudgeRunning;
   @override
   void initState() {
     super.initState();
@@ -38,6 +44,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
   void dispose() {
     timer?.cancel();
     limit.dispose();
+    rejudgeLimit.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -57,7 +64,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
 
   void schedule() {
     timer?.cancel();
-    if (foreground && widget.api.accessible && (crawlRunning || naverRunning)) {
+    if (foreground && widget.api.accessible && anyRunning) {
       timer = Timer(const Duration(seconds: 3), () {
         if (!mounted) return;
         if (ModalRoute.of(context)?.isCurrent != true) {
@@ -81,12 +88,18 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
         widget.api.get('/reviews/status'),
         widget.api.get('/naver/status'),
         widget.api.get('/status/by-cert'),
+        widget.api.get('/rejudge/status'),
+        // 대상 수는 DB 전체를 세므로 3초 자동 조회 중에는 다시 세지 않는다
+        if (!anyRunning || rejudgeTargets == null)
+          widget.api.get('/rejudge/targets'),
       ]);
       if (!mounted) return;
       setState(() {
         crawl = adminObject(values[0]);
         naver = adminObject(values[1]);
         counts = adminObject(values[2]);
+        rejudge = adminObject(values[3]);
+        if (values.length > 4) rejudgeTargets = adminObject(values[4]);
       });
       schedule();
     } catch (e) {
@@ -142,6 +155,47 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
           crawl = value;
         }
       });
+      schedule();
+    } catch (e) {
+      if (mounted) setState(() => error = e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  /// [11-29] 네이버 본문 재판정 시작·중단 (POST /admin/collect/rejudge/start · cancel)
+  Future<void> runRejudge({bool cancel = false}) async {
+    if (busy || loading) return;
+    final n = int.tryParse(rejudgeLimit.text.trim());
+    if (!cancel && (n == null || n < 1 || n > 20000)) {
+      setState(() => error = '재판정 건수는 1~20,000 사이의 정수로 입력해 주세요.');
+      return;
+    }
+    if (!await adminConfirm(
+          context,
+          cancel ? '재판정 중단' : '재판정 시작',
+          cancel
+              ? '처리 중인 글까지 판정한 뒤 재판정을 멈춥니다.'
+              : '저장된 네이버 후기의 본문을 열어 다시 판정합니다 (최대 $n건). 글마다 본문을 요청하므로 시간이 걸리고, 끝나면 참고 학습시간 재집계를 눌러 주세요.',
+          action: cancel ? '중단하기' : '시작하기',
+        ) ||
+        !mounted) {
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    timer?.cancel();
+    try {
+      final value = adminObject(
+        await widget.api.post(
+          cancel ? '/rejudge/cancel' : '/rejudge/start',
+          cancel ? const {} : {'mode': rejudgeMode, 'limit': '$n'},
+        ),
+      );
+      if (!mounted) return;
+      setState(() => rejudge = value);
       schedule();
     } catch (e) {
       if (mounted) setState(() => error = e);
@@ -302,7 +356,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
               const SizedBox(height: 12),
               PrimaryAction(
                 '수집 시작',
-                blocked || crawl == null || crawlRunning || naverRunning
+                blocked || crawl == null || anyRunning
                     ? null
                     : () => run(false),
               ),
@@ -328,8 +382,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
                 '네이버 수집 시작',
                 blocked ||
                         naver?['keyReady'] != true ||
-                        crawlRunning ||
-                        naverRunning
+                        anyRunning
                     ? null
                     : () => run(true),
               ),
@@ -346,6 +399,57 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
                   title: const Text('최근 뉴스 · 참고 정보'),
                   children: [AdminValueTree(news)],
                 ),
+            ]),
+            // [11-29] 네이버 수집은 요약문만 저장 → 본문 재판정을 해야 후기로 쓸 수 있다
+            AdminSection('네이버 본문 재판정', [
+              const Text(
+                '네이버 수집은 요약문만 저장해요. 여기서 본문을 열어 합격 여부·공부시간·학습 방식·과목 언급을 다시 판정해야 후기로 쓸 수 있어요. 끝나면 시험일정 화면의 "참고 학습시간 재집계"를 눌러 주세요.',
+                style: TextStyle(color: muted, height: 1.6),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '남은 대상 · 블로그 ${adminText(rejudgeTargets?['NAVER_BLOG'])}건 · 카페 ${adminText(rejudgeTargets?['NAVER_CAFE'])}건 · 시간 없음 ${adminText(rejudgeTargets?['NO_TIME'])}건',
+                key: const ValueKey('admin-rejudge-targets'),
+                style: const TextStyle(height: 1.6),
+              ),
+              const SizedBox(height: 10),
+              job(rejudge),
+              const SizedBox(height: 12),
+              AdminChoice(
+                '재판정 대상',
+                rejudgeMode,
+                const {
+                  'NAVER_BLOG': '네이버 블로그 (요약문만 있는 글)',
+                  'NAVER_CAFE': '네이버 카페 (가입한 카페, 쿠키 필요)',
+                  'NO_TIME': '"시간 정보 없음"으로 제외된 글',
+                },
+                blocked || anyRunning
+                    ? null
+                    : (v) => setState(() => rejudgeMode = v),
+              ),
+              TextField(
+                controller: rejudgeLimit,
+                enabled: !blocked && !anyRunning,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: '이번에 처리할 최대 건수',
+                  helperText: '1~20,000건 · 시간당 약 850건 (블로그 기준)',
+                ),
+              ),
+              const SizedBox(height: 12),
+              PrimaryAction(
+                '재판정 시작',
+                blocked || rejudge == null || anyRunning
+                    ? null
+                    : () => runRejudge(),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: blocked || !rejudgeRunning
+                    ? null
+                    : () => runRejudge(cancel: true),
+                child: const Text('재판정 중단'),
+              ),
             ]),
             const SizedBox(height: 20),
             const Text(
