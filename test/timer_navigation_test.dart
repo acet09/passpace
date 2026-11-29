@@ -227,13 +227,9 @@ void main() {
     await boot(t, f);
     expect(find.text('학습 달력'), findsNothing);
     expect(
-      find.byKey(const PageStorageKey('home-month-calendar')),
+      find.byKey(const PageStorageKey('home-week-schedule')),
       findsOneWidget,
     );
-    final calendar = t.widget<ExpansionTile>(
-      find.byKey(const PageStorageKey('home-month-calendar-toggle')),
-    );
-    expect((calendar.shape as Border).top.width, 1);
     await tapStudy(t, find.byKey(const ValueKey('home-open-schedule')));
     final month = find.byKey(const ValueKey('plan-month-calendar'));
     expect(find.text('이번 주'), findsNothing);
