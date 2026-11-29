@@ -45,6 +45,8 @@ import java.util.regex.Pattern;
  *  3) 국가자격 시험일정 API(15074408) → 산업안전기사(jmCd 1431) 회차 일정 (정보처리기사는 기존 시험일정 수집이 담당)
  *  4) 데이터 자격검정 시험 정보 API(15062838, SQLD 일정과 같은 파일) → 빅데이터분석기사 필기·실기 일정
  *  수집 안 됨 → 고정값 유지: 응시료(큐넷 수수료 화면이 검색 후 클릭해야 나옴), SQLD·ADsP·컴활·전산회계(공공 API 없음)
+ *  [11-29] 수집값 우선: 시험 정보는 수집한 칸만 덮어쓰고(db/16 은 빈 칸만 채움), 합격률은 수집 행이 있으면
+ *          화면이 고정값(DATA_SOURCES 9, db/17) 행을 숨긴다. 수집이 고정값 행을 갱신하면 출처를 비운다
  *
  *  실행: 관리자 API POST /admin/collect/cert-info, 또는 collect-data/certinfo/collect.txt 파일(내용 무관)
  *  결과: collect-data/certinfo/collect-result.txt
@@ -236,8 +238,12 @@ public class CertInfoCollectService {
                             """, certId, codeOf(certId), r.year, r.round, r.examType, r.applicants, r.passed, r.rate);
                     inserted++;
                 } else {
-                    jdbc.update("UPDATE EXAM_ROUNDS SET applicant_count = ?, pass_count = ?, pass_rate = ? WHERE exam_round_id = ?",
-                            r.applicants, r.passed, r.rate, ids.get(0));
+                    // 고정값(db/17) 행이면 수집값으로 덮어쓰고 고정값 표시를 지운다 → 이후 화면은 수집값 우선
+                    jdbc.update("""
+                            UPDATE EXAM_ROUNDS SET applicant_count = ?, pass_count = ?, pass_rate = ?,
+                                   source_id = CASE WHEN source_id = ? THEN NULL ELSE source_id END
+                            WHERE exam_round_id = ?
+                            """, r.applicants, r.passed, r.rate, CollectSources.MANUAL_FIXED, ids.get(0));
                 }
                 saved++;
             }
