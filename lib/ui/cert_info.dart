@@ -327,7 +327,7 @@ class _DetailBodyState extends State<_DetailBody> {
                   childAspectRatio: 2.4,
                   children: [
                     _Fact('응시료', e.fee == null ? _checkOfficial : won(e.fee!)),
-                    _Fact('문항 수', e.questionCount == null ? _checkOfficial : '${e.questionCount}문항'),
+                    _Fact('문항 수', e.questionCount == null ? '시험 방식 참고' : '${e.questionCount}문항'),
                     _Fact('시험 시간', e.durationMinutes == null ? _checkOfficial : _minutes(e.durationMinutes!)),
                     _Fact('시험 방식', e.method ?? _checkOfficial),
                   ],
