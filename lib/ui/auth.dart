@@ -360,7 +360,7 @@ class _SignupScreenState extends State<SignupScreen> {
                             decoration: const InputDecoration(
                               labelText: '전공 구분',
                             ),
-                            items: majors.entries
+                            items: majorChoices.entries
                                 .map(
                                   (e) => DropdownMenuItem(
                                     value: e.key,
