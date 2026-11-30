@@ -25,7 +25,7 @@ import java.util.Set;
 @Repository
 public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
 
-    /** 06_projected_2027_schedule.sql 의 예상 일정 출처 (JdbcHomeRepository 와 같은 기준) */
+    /** 03_projected_2027_schedule.sql 의 예상 일정 출처 (JdbcHomeRepository 와 같은 기준) */
     private static final long PROJECTED_SOURCE_ID = 2L;
 
     private static final String CERT_SQL = """
@@ -124,7 +124,7 @@ public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
         return out;
     }
 
-    /** 합격률: 수집한 값(출처가 고정값이 아닌 행)이 하나라도 있으면 그것만, 없을 때만 고정값(db/17) 행 */
+    /** 합격률: 수집한 값(출처가 고정값이 아닌 행)이 하나라도 있으면 그것만, 없을 때만 고정값(출처 9) 행 */
     @Override
     public List<PassRate> findPassRates(long certificationId, int limit) {
         return jdbc.query("""

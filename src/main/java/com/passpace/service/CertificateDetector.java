@@ -10,9 +10,9 @@ import java.util.Set;
  * 결과는 CERTIFICATIONS.source_exam_code 값: "1320"(정보처리기사) / "SQLD" / "CA1"(컴활 1급) / "ADSP".
  * 둘 이상 나오면 제목 기준으로, 제목에도 둘 이상 있거나 없으면 판단 보류(Optional.empty).
  * "정보처리산업기사·기능사", "컴활 2급", "SQLP", "ADP"(데이터분석 전문가), 리눅스마스터는 다른 자격증이므로 제외한다.
- * [11-14] 컴활 1급·ADsP 추가. CA1·ADSP 코드는 팀 합의 전 임시값 (db/09_review_sources.sql 과 같아야 한다)
+ * [11-14] 컴활 1급·ADsP 추가. CA1·ADSP 코드는 팀 합의 전 임시값 (db/02_seed.sql 과 같아야 한다)
  * [11-26] 빅데이터분석기사(BIGDATA)·전산회계 1급(ACC1)·2급(ACC2) 추가. 다른 자격증과 함께 쓴 후기가 많아 그 자격증 구간만 잘라 판정(textFor).
- * [11-26] 산업안전기사(SAFETY)·컴활 2급(CA2) 추가 (db/13_new_certifications.sql 과 같아야 한다).
+ * [11-26] 산업안전기사(SAFETY)·컴활 2급(CA2) 추가 (db/02_seed.sql 과 같아야 한다).
  *         산업안전산업기사·건설안전기사는 다른 자격증이므로 지운 뒤 찾는다. 제목에 자격증이 둘 이상이면 판단 보류(기존 규칙).
  */
 public final class CertificateDetector {

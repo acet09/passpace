@@ -144,7 +144,7 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         this.maxPerRun = maxPerRun;
     }
 
-    /** [11-16] 과목 언급 저장소. 테이블(db/10)이 없어도 저장소 쪽에서 건너뛰므로 수집은 그대로 동작한다 */
+    /** [11-16] 과목 언급 저장소. 테이블이 없어도 저장소 쪽에서 건너뛰므로 수집은 그대로 동작한다 */
     @Autowired(required = false)
     void setSubjectMentions(JdbcReviewSubjectMentionRepository subjectMentions) {
         this.subjectMentions = subjectMentions;
@@ -887,7 +887,7 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         }
         Optional<Long> certId = examRoundRepository.findCertificationId(code.get());
         if (certId.isEmpty()) {
-            return Analysis.skip(url, code.get(), postedAt, "CERTIFICATIONS 에 " + code.get() + " 없음 (db/03_seed.sql, 컴활 1급·ADsP 는 db/09, 산업안전기사·컴활 2급은 db/13, 빅분기·전산회계는 db/15)");
+            return Analysis.skip(url, code.get(), postedAt, "CERTIFICATIONS 에 " + code.get() + " 없음 (db/02_seed.sql)");
         }
 
         // [11-26] 빅분기·전산회계: 다른 자격증과 섞인 글이면 그 자격증 구간만 판정 (기존 4종은 본문 그대로)

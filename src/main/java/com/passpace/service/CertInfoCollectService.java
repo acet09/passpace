@@ -38,15 +38,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * [11-26] 자격증 정보 메뉴 값 수집 (관리자 실행). 수집이 되는 값만 덮어쓰고, 안 되는 값은 db/14 의 고정값을 그대로 둔다.
+ * [11-26] 자격증 정보 메뉴 값 수집 (관리자 실행). 수집이 되는 값만 덮어쓰고, 안 되는 값은 db/02_seed.sql 의 고정값을 그대로 둔다.
  *
  *  1) 큐넷 국가자격 종목별 자격정보 API(15003003) "취득방법" → 검정방법(문항 수·시간)·합격기준  [정보처리기사, 산업안전기사]
  *  2) 큐넷 연도별 회별 합격률 API(15089380, 기사 grdCd=30) → EXAM_ROUNDS 접수자·합격자·합격률 (최근 3년 + 올해) [정보처리기사, 산업안전기사]
  *  3) 국가자격 시험일정 API(15074408) → 산업안전기사(jmCd 1431) 회차 일정 (정보처리기사는 기존 시험일정 수집이 담당)
  *  4) 데이터 자격검정 시험 정보 API(15062838, SQLD 일정과 같은 파일) → 빅데이터분석기사 필기·실기 일정
  *  수집 안 됨 → 고정값 유지: 응시료(큐넷 수수료 화면이 검색 후 클릭해야 나옴), SQLD·ADsP·컴활·전산회계(공공 API 없음)
- *  [11-29] 수집값 우선: 시험 정보는 수집한 칸만 덮어쓰고(db/16 은 빈 칸만 채움), 합격률은 수집 행이 있으면
- *          화면이 고정값(DATA_SOURCES 9, db/17) 행을 숨긴다. 수집이 고정값 행을 갱신하면 출처를 비운다
+ *  [11-29] 수집값 우선: 시험 정보는 수집한 칸만 덮어쓰고, 합격률은 수집 행이 있으면
+ *          화면이 고정값(DATA_SOURCES 9) 행을 숨긴다. 수집이 고정값 행을 갱신하면 출처를 비운다
  *
  *  실행: 관리자 API POST /admin/collect/cert-info, 또는 collect-data/certinfo/collect.txt 파일(내용 무관)
  *  결과: collect-data/certinfo/collect-result.txt
@@ -95,14 +95,14 @@ public class CertInfoCollectService {
         List<String> out = new ArrayList<>();
         out.add("# 자격증 정보 수집 " + LocalDateTime.now());
         if (serviceKey.isEmpty()) {
-            out.add("공공데이터 인증키(passpace.collect.data-go-kr-key)가 없어 수집하지 않음 → db/14 고정값 유지");
+            out.add("공공데이터 인증키(passpace.collect.data-go-kr-key)가 없어 수집하지 않음 → db/02_seed.sql 고정값 유지");
             save(out);
             return out;
         }
         for (Map.Entry<String, String> e : QNET_JMCD.entrySet()) {
             Long certId = certId(e.getKey());
             if (certId == null) {
-                out.add(e.getKey() + ": CERTIFICATIONS 에 없음 (db/13 실행 필요) → 건너뜀");
+                out.add(e.getKey() + ": CERTIFICATIONS 에 없음 (db/02_seed.sql 실행 필요) → 건너뜀");
                 continue;
             }
             out.add(step(() -> collectQualInfo(certId, e.getKey(), e.getValue())));
@@ -238,7 +238,7 @@ public class CertInfoCollectService {
                             """, certId, codeOf(certId), r.year, r.round, r.examType, r.applicants, r.passed, r.rate);
                     inserted++;
                 } else {
-                    // 고정값(db/17) 행이면 수집값으로 덮어쓰고 고정값 표시를 지운다 → 이후 화면은 수집값 우선
+                    // 고정값(출처 9) 행이면 수집값으로 덮어쓰고 고정값 표시를 지운다 → 이후 화면은 수집값 우선
                     jdbc.update("""
                             UPDATE EXAM_ROUNDS SET applicant_count = ?, pass_count = ?, pass_rate = ?,
                                    source_id = CASE WHEN source_id = ? THEN NULL ELSE source_id END

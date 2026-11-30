@@ -85,7 +85,7 @@ public class SqldScheduleCollectService {
                     "application-local.yml 에 data-go-kr-key 가 없습니다. 공공데이터포털 15062838 활용신청 후 같은 인증키를 쓰면 됩니다.");
         }
         long certId = examRoundRepository.findCertificationId(SQLD_CODE)
-                .orElseThrow(() -> new IllegalStateException("CERTIFICATIONS 에 SQLD 가 없습니다 (db/03_seed.sql)."));
+                .orElseThrow(() -> new IllegalStateException("CERTIFICATIONS 에 SQLD 가 없습니다 (db/02_seed.sql)."));
 
         long jobId = syncJobRepository.start(CollectSources.SQLD_SCHEDULE_API, "SQLD_SCHEDULE");
         int success = 0, skipped = 0;
@@ -142,7 +142,7 @@ public class SqldScheduleCollectService {
      */
     private String collectAdsp(String path, long jobId) {
         var certId = examRoundRepository.findCertificationId(ADSP_CODE);
-        if (certId.isEmpty()) return "ADsP 건너뜀(CERTIFICATIONS 에 ADSP 없음 → db/09 실행 필요)";
+        if (certId.isEmpty()) return "ADsP 건너뜀(CERTIFICATIONS 에 ADSP 없음 → db/02_seed.sql 실행 필요)";
         try {
             List<ExamScheduleItem> items = byYear(parseByName(get(API_BASE + path + "?page=1&perPage=1000&returnType=JSON&serviceKey="
                     + URLEncoder.encode(serviceKey, StandardCharsets.UTF_8)), LocalDate.now().minusYears(2), ADSP_NAME, "ADsP"));

@@ -82,7 +82,7 @@ public class DataqScheduleCollectService {
         }
         String status = failed == 0 ? "SUCCESS" : (saved + updated > 0 ? "PARTIAL" : "FAILED");
         String msg = "dataq 일정 " + rounds.size() + "개 회차: 새로 저장 " + saved + ", 날짜 변경 " + updated + ", 변경 없음 " + same
-                + (unregistered > 0 ? ", 자격증 미등록 " + unregistered + "(ADsP 는 db/09 실행 필요)" : "")
+                + (unregistered > 0 ? ", 자격증 미등록 " + unregistered + "(ADsP 는 db/02_seed.sql 실행 필요)" : "")
                 + (failed > 0 ? ", 실패 " + failed : "");
         return new ManualScheduleResult(status, saved, updated, same, unregistered, failed, lines, msg);
     }
