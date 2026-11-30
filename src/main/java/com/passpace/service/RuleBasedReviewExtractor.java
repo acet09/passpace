@@ -208,7 +208,8 @@ public class RuleBasedReviewExtractor implements ReviewExtractor {
 
     MajorType major(String s) {
         if (s.contains("비전공")) return MajorType.NON_MAJOR;
-        if (s.matches("(?s).*(유사\\s*전공|관련\\s*전공|정보통신과|전자공학).*")) return MajorType.RELATED;
+        // [11-30] 유사전공 집단 삭제: 유사·관련 전공 후기는 전공 구분 없음(전체 집계에만 포함)
+        if (s.matches("(?s).*(유사\\s*전공|관련\\s*전공|정보통신과|전자공학).*")) return null;
         if (s.matches("(?s).*(전공자|컴공|컴퓨터공학|소프트웨어학과|컴퓨터과학).*")) return MajorType.MAJOR;
         return null;
     }

@@ -80,7 +80,7 @@ public class ConditionExtractor {
         Map<String, Object> schema = Map.of(
                 "type", "object",
                 "properties", Map.of(
-                        "majorType", Map.of("type", "string", "enum", List.of("MAJOR", "RELATED", "NON_MAJOR", "UNKNOWN")),
+                        "majorType", Map.of("type", "string", "enum", List.of("MAJOR", "NON_MAJOR", "UNKNOWN")  /* [11-30] 유사전공(RELATED) 삭제 */),
                         "examType", Map.of("type", "string", "enum", List.of("WRITTEN", "PRACTICAL", "UNKNOWN")),
                         "examDate", Map.of("type", "string"),
                         "dailyHours", Map.of("type", "number")),

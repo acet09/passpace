@@ -106,7 +106,8 @@ public class RegexConditionParser {
         if (s == null) return null;
         if (NOT_NON_MAJOR.matcher(s).find()) return MajorType.MAJOR;
         if (s.contains("비전공") || s.contains("비관련")) return MajorType.NON_MAJOR;
-        if (s.contains("유사전공") || s.contains("관련전공") || s.contains("관련학과")) return MajorType.RELATED;
+        // [11-30] 유사전공 집단 삭제: 유사·관련 전공이라고 하면 전공 구분 없음(전체 기준)으로 본다 (아래 "전공"에 걸려 MAJOR 가 되지 않게 먼저 끝냄)
+        if (s.contains("유사전공") || s.contains("관련전공") || s.contains("관련학과")) return null;
         if (s.contains("전공") || s.contains("컴공")) return MajorType.MAJOR;
         return null;
     }
