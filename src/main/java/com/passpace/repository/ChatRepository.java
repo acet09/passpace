@@ -1,6 +1,7 @@
 package com.passpace.repository;
 
 import com.passpace.constant.ExamType;
+import com.passpace.dto.chat.ChatDtos.ChatTurn;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -32,4 +33,7 @@ public interface ChatRepository {
 
     /** 이 대화방에서 사용자가 앞서 보낸 질문 (최근 것부터 limit 개) → 이어지는 질문에서 빠진 조건을 채운다 */
     List<String> findRecentUserMessages(Long conId, int limit);
+
+    /** 이 대화방의 최근 대화 (질문과 답변 모두, 오래된 것부터 limit 건) → 이어지는 질문을 앞 대화에 비추어 읽는다 */
+    List<ChatTurn> findRecentTurns(Long conId, int limit);
 }

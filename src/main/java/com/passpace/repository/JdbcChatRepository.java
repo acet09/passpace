@@ -1,6 +1,7 @@
 package com.passpace.repository;
 
 import com.passpace.constant.ExamType;
+import com.passpace.dto.chat.ChatDtos.ChatTurn;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -10,6 +11,8 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -93,5 +96,17 @@ public class JdbcChatRepository implements ChatRepository {
                 WHERE con_id = ? AND role = 'user'
                 ORDER BY message_id DESC LIMIT ?
                 """, (rs, i) -> rs.getString(1), conId, limit);
+    }
+
+    @Override
+    public List<ChatTurn> findRecentTurns(Long conId, int limit) {
+        if (limit <= 0) return List.of();
+        List<ChatTurn> turns = new ArrayList<>(jdbc.query("""
+                SELECT role, content FROM CHAT_MESSAGES
+                WHERE con_id = ?
+                ORDER BY message_id DESC LIMIT ?
+                """, (rs, i) -> new ChatTurn(rs.getString(1), rs.getString(2)), conId, limit));
+        Collections.reverse(turns);
+        return turns;
     }
 }

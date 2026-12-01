@@ -59,6 +59,11 @@ passpace:
     max-tokens: 16000                  # 답변 최대 길이(상한). 실제 사용량만 과금된다
     timeout-seconds: 120
 
+  # [동건] 상담 도우미 — 일반 학습 질문 답변과 계획 카드 조정(시간·요일·기간)을 LLM 이 읽는다
+  #        false 로 두면 예전 흐름(정규식 + 정해진 문구)만 쓴다. Claude 키가 없으면 켜져 있어도 예전 흐름
+  chat:
+    assistant-enabled: true
+
   # [동건] 통계 기준 (기획안: 유효 표본 10건 미만이면 통계 미사용)
   stats:
     min-sample: 10
