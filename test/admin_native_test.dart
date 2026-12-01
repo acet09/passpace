@@ -120,7 +120,10 @@ void main() {
     final f = await openAdmin(t);
     await tapVisible(t, find.text('후기 수집'));
     await t.enterText(find.byType(TextFormField), '37');
-    await choose(t, '수집 사이트', '티스토리');
+    // [12-01] 수집 사이트는 체크박스: 티스토리만 남기고 나머지 해제
+    for (final k in ['VELOG', 'SINAGONG', 'MACHUDA']) {
+      await tapVisible(t, find.byKey(ValueKey('crawl-site-$k')));
+    }
     await choose(t, '수집 방식', '복구 수집');
     await tapVisible(t, find.byType(SwitchListTile).first);
     await tapVisible(t, find.text('수집 시작'));

@@ -23,7 +23,19 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
   String rejudgeMode = 'NAVER_BLOG';
   Json? rejudge, rejudgeTargets;
   final form = GlobalKey<FormState>();
-  String site = 'ALL', mode = 'NEW';
+  String mode = 'NEW';
+
+  /// [12-01] 크롤링 수집 사이트 (체크한 곳만 수집). 서버에는 모두 고르면 'ALL', 아니면 쉼표로 이어 보낸다
+  static const crawlSites = {
+    'VELOG': 'velog',
+    'TISTORY': '티스토리',
+    'SINAGONG': '시나공',
+    'MACHUDA': '맞추다',
+  };
+  final Set<String> sites = {...crawlSites.keys};
+  String get site => sites.length == crawlSites.length
+      ? 'ALL'
+      : crawlSites.keys.where(sites.contains).join(',');
   bool rss = true, tsearch = true, loading = false, busy = false;
   Object? error;
   Json? crawl, naver, counts;
@@ -112,6 +124,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
   Future<void> run(bool isNaver, {bool cancel = false}) async {
     if (busy || loading) return;
     if (!cancel && !isNaver && !form.currentState!.validate()) return;
+    if (!cancel && !isNaver && sites.isEmpty) return; // 사이트를 하나도 고르지 않음 (화면에 안내 표시)
     final title = cancel
         ? '수집 중단'
         : isNaver
@@ -291,7 +304,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
               AdminFailure(error!, retry: blocked ? null : refresh),
             if (loading && crawl == null) const AdminLoading(),
             if (busy) const Text('서버에 요청 중…', style: TextStyle(color: blue)),
-            AdminSection('velog·티스토리', info: 'crawl', [
+            AdminSection('크롤링 수집', info: 'crawl', [
               job(crawl),
               certCounts('crawl'),
               Form(
@@ -314,14 +327,64 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
                       },
                     ),
                     const SizedBox(height: 16),
-                    AdminChoice(
-                      '수집 사이트',
-                      site,
-                      const {'ALL': '전체', 'VELOG': 'velog', 'TISTORY': '티스토리'},
-                      blocked || crawlRunning || naverRunning
-                          ? null
-                          : (v) => setState(() => site = v),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '수집 사이트',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     ),
+                    // 체크박스 4개를 한 줄에 같은 너비로 채운다
+                    Row(
+                      children: [
+                        for (final e in crawlSites.entries)
+                          Expanded(
+                            child: InkWell(
+                              key: ValueKey('crawl-site-${e.key}'),
+                              onTap: blocked || crawlRunning || naverRunning
+                                  ? null
+                                  : () => setState(() {
+                                      if (!sites.remove(e.key)) sites.add(e.key);
+                                    }),
+                              child: Row(
+                                children: [
+                                  IgnorePointer(
+                                    child: Checkbox(
+                                      value: sites.contains(e.key),
+                                      onChanged:
+                                          blocked ||
+                                              crawlRunning ||
+                                              naverRunning
+                                          ? null
+                                          : (_) {},
+                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      e.value,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (sites.isEmpty)
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '수집할 사이트를 하나 이상 골라 주세요.',
+                          style: TextStyle(color: Colors.red),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
                     AdminChoice(
                       '수집 방식',
                       mode,
