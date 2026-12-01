@@ -63,7 +63,7 @@ public class ExamCollectServiceImpl implements ExamCollectService {
         long sourceId = useApi ? CollectSources.EXAM_SCHEDULE_API : CollectSources.SAMPLE_SCHEDULE;
         String mode = useApi ? "API" : "SAMPLE(인증키 없음 - 실제 일정 아님)";
         long certId = examRoundRepository.findCertificationId(examCode)
-                .orElseThrow(() -> new IllegalStateException("CERTIFICATIONS 에 종목코드 " + examCode + " 가 없습니다. db/03_seed.sql 을 먼저 실행하세요."));
+                .orElseThrow(() -> new IllegalStateException("CERTIFICATIONS 에 종목코드 " + examCode + " 가 없습니다. db/02_seed.sql 을 먼저 실행하세요."));
 
         long jobId = syncJobRepository.start(sourceId, "EXAM_SCHEDULE");
         int success = 0, failed = 0, skipped = 0;

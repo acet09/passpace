@@ -37,6 +37,10 @@ public final class PostPageParser {
     private static final List<String> TISTORY_CONTENT = List.of(
             ".tt_article_useless_p_margin", ".entry-content", "#article-view", ".article-view", ".contents_style");
 
+    /** [12-01] 시나공 시험후기: 본문은 .inCont (댓글 .reply_list_wrap 은 본문 밖). 맞추다 합격 수기: main 안 */
+    private static final List<String> SINAGONG_CONTENT = List.of("div.board_view_wrap .inCont");
+    private static final List<String> MACHUDA_CONTENT = List.of("main");
+
     private static final Pattern KOREAN_DATE = Pattern.compile("(20\\d{2})\\s*[년.\\-/]\\s*(\\d{1,2})\\s*[월.\\-/]\\s*(\\d{1,2})");
     private static final Pattern DAYS_AGO = Pattern.compile("(\\d{1,2})\\s*일\\s*전");
     private static final Pattern HOURS_AGO = Pattern.compile("\\d{1,2}\\s*(?:시간|분)\\s*전|방금");
@@ -51,6 +55,14 @@ public final class PostPageParser {
         Element contentBefore = content(doc, site);
         boolean noReprint = NO_REPRINT.matcher(doc.body() == null ? "" : doc.body().text()).find();
 
+        // [12-01] 시나공: 페이지 제목은 게시판 이름("컴퓨터활용능력 1급 실기 - 시험후기")이라 글 제목(.tit)을 붙인다
+        //         → 게시판 이름으로 자격증·필기/실기를 알 수 있고, 글 제목의 "합격" 같은 단어도 판정에 쓰인다
+        String postTitle = null;
+        if (site == ReviewSite.SINAGONG) {
+            Element t = doc.selectFirst("div.board_view_wrap > .tit");
+            if (t != null && !t.text().isBlank()) postTitle = t.text().strip();
+        }
+
         doc.select(NOISE).remove();
         Element area = content(doc, site);
         if (area == null) area = contentBefore;
@@ -59,11 +71,18 @@ public final class PostPageParser {
 
         String title = meta(doc, "meta[property=og:title]");
         if (title == null) title = doc.title();
+        if (postTitle != null) title = (title == null ? "" : title + " ") + postTitle;
         return new PostPage(title, text, postedAt, noReprint);
     }
 
     static Element content(Document doc, ReviewSite site) {
-        for (String css : site == ReviewSite.VELOG ? VELOG_CONTENT : TISTORY_CONTENT) {
+        List<String> selectors = switch (site) {
+            case VELOG -> VELOG_CONTENT;
+            case TISTORY -> TISTORY_CONTENT;
+            case SINAGONG -> SINAGONG_CONTENT;
+            case MACHUDA -> MACHUDA_CONTENT;
+        };
+        for (String css : selectors) {
             Element e = doc.selectFirst(css);
             if (e != null && !e.text().isBlank()) return e;
         }
@@ -75,6 +94,21 @@ public final class PostPageParser {
     }
 
     static LocalDate postedAt(Document doc, ReviewSite site, LocalDate today) {
+        if (site == ReviewSite.SINAGONG) {
+            // 글 화면에는 작성일이 없고 "시험 응시일"만 있다 → 응시일을 글 날짜로 쓴다 (최근 3년 판정 기준)
+            for (Element th : doc.select("div.board_view_wrap .row .th")) {
+                if (!th.text().contains("시험 응시일")) continue;
+                Element td = th.nextElementSibling();
+                LocalDate d = td == null ? null : fromText(td.text(), today);
+                if (d != null) return d;
+            }
+            return null;   // 못 찾으면 목록의 작성일로 보충 (ReviewCollectServiceImpl.analyze)
+        }
+        if (site == ReviewSite.MACHUDA) {
+            // 글 머리의 "2026/03/05" (분류 · 제목 다음 줄). 본문보다 앞에 있어 처음 나오는 날짜가 작성일이다
+            Element main = doc.selectFirst("main");
+            return main == null ? null : fromText(main.text(), today);
+        }
         for (String css : List.of("meta[property=article:published_time]", "meta[name=article:published_time]",
                 "meta[itemprop=datePublished]", "meta[property=og:regDate]", "meta[name=date]")) {
             LocalDate d = toDate(meta(doc, css));

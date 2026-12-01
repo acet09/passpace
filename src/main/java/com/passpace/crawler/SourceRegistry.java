@@ -102,6 +102,38 @@ public class SourceRegistry {
             "전산회계 1급 합격 후기", "전산회계 2급 합격 후기", "전산회계 공부시간");
     static final String DEFAULTS_DONE_FILE_C = ".defaults-2026-11c.done";
 
+    /**
+     * [11-30] 새 5종 네이버 검색어 보강 — 11-25 측정(검색어 9개)과 같은 꼬리말로 맞춤.
+     * 네이버 검색은 검색어 1개에 약 1,100건까지만 주므로 검색어 수가 곧 모을 수 있는 글 수다.
+     * 전산회계는 필기·실기 구분이 없어 필기/실기 꼬리말 대신 독학·수기·공부시간만 붙인다.
+     * 기존 PC 에도 서버 시작 시 없는 것만 한 번 추가 (표시 파일 .defaults-2026-11d.done)
+     */
+    static final List<String> NEW_NAVER_KEYWORDS_2026_11D = List.of(
+            "산업안전기사 필기 합격 후기", "산업안전기사 실기 합격 후기", "산업안전기사 필기 후기",
+            "산업안전기사 실기 후기", "산업안전기사 독학 합격", "산업안전기사 합격 수기",
+            "컴활 2급 필기 합격 후기", "컴활 2급 실기 합격 후기", "컴활 2급 필기 후기",
+            "컴활 2급 실기 후기", "컴활 2급 합격 수기", "컴퓨터활용능력 2급 합격 후기",
+            "빅데이터분석기사 필기 합격 후기", "빅데이터분석기사 실기 합격 후기", "빅데이터분석기사 필기 후기",
+            "빅데이터분석기사 실기 후기", "빅데이터분석기사 독학 합격", "빅데이터분석기사 합격 수기",
+            "전산회계 1급 독학 합격", "전산회계 1급 합격 수기", "전산회계 1급 공부시간",
+            "전산회계 2급 독학 합격", "전산회계 2급 합격 수기", "전산회계 2급 공부시간");
+    static final String DEFAULTS_DONE_FILE_D = ".defaults-2026-11d.done";
+
+    /**
+     * [12-01] 시나공 시험후기 게시판 목록 (게시판 = 자격증 × 필기/실기). 11-30 확인 글 수 약 970건
+     *   컴활 1급 필기 197 · 실기 188 · 필기+실기 28 / 컴활 2급 필기 244 · 실기 164 · 필기+실기 91 / 정보처리기사 필기 55
+     * 기존 PC 에도 서버 시작 시 없는 것만 한 번 추가 (표시 파일 .defaults-2026-12a.done)
+     */
+    static final List<String> NEW_SINAGONG_BOARDS_2026_12A = List.of(
+            "https://www.sinagong.co.kr/community/003001001/exam-reviews",
+            "https://www.sinagong.co.kr/community/003001002/exam-reviews",
+            "https://www.sinagong.co.kr/community/003001003/exam-reviews",
+            "https://www.sinagong.co.kr/community/003002001/exam-reviews",
+            "https://www.sinagong.co.kr/community/003002002/exam-reviews",
+            "https://www.sinagong.co.kr/community/003002003/exam-reviews",
+            "https://www.sinagong.co.kr/community/001001001/exam-reviews");
+    static final String DEFAULTS_DONE_FILE_12A = ".defaults-2026-12a.done";
+
     // ---------------- [11-14] 네이버 검색 API 검색어 ----------------
     static final String NAVER_KEYWORD_FILE = "naver_keywords.txt";
     /** 화면·API 에서 네이버 검색어를 주소 모양으로 다루기 위한 앞부분 (파일에는 검색어만 저장, 삭제 API 공용) */
@@ -150,6 +182,7 @@ public class SourceRegistry {
                 save(listingFile, listingHeader, listings);
             }
             applyNewDefaultsOnce(dir, firstListing);
+            applyNewDefaultsOnce12A(dir);
             initNaverKeywords(dir);
             log.info("수집 범위: 목록 {}개, 글 주소 {}개 ({})", listings.size(), seeds.size(), dir);
         } catch (IOException e) {
@@ -176,6 +209,17 @@ public class SourceRegistry {
                 StandardCharsets.UTF_8);
     }
 
+    /** [12-01] 시나공 시험후기 게시판 목록을 목록 파일에 없는 것만 한 번 추가 */
+    private void applyNewDefaultsOnce12A(Path dir) throws IOException {
+        Path done = dir.resolve(DEFAULTS_DONE_FILE_12A);
+        if (Files.exists(done)) return;
+        boolean changed = false;
+        for (String u : NEW_SINAGONG_BOARDS_2026_12A) changed |= listings.add(u);
+        if (changed) save(listingFile, listingHeader, listings);
+        Files.writeString(done, "# 2026-12-01 시나공 시험후기 게시판 목록을 한 번 추가함. 지우면 서버 시작 시 다시 추가\n",
+                StandardCharsets.UTF_8);
+    }
+
     /** [11-14] 네이버 검색어: 처음 실행 시 resources/collect/naver_keywords.txt 를 data-dir 로 복사 */
     private void initNaverKeywords(Path dir) throws IOException {
         naverKeywordFile = dir.resolve(NAVER_KEYWORD_FILE);
@@ -183,6 +227,18 @@ public class SourceRegistry {
         read(naverKeywordFile, naverKeywordHeader, naverKeywords);
         applyNewDefaultsOnceB(dir);
         applyNewDefaultsOnceC(dir);
+        applyNewDefaultsOnceD(dir);
+    }
+
+    /** [11-30] 새 5종 네이버 검색어 보강을 네이버 파일에 없는 것만 한 번 추가 (처음 설치 PC 에도 적용) */
+    private void applyNewDefaultsOnceD(Path dir) throws IOException {
+        Path done = dir.resolve(DEFAULTS_DONE_FILE_D);
+        if (Files.exists(done)) return;
+        boolean n = false;
+        for (String k : NEW_NAVER_KEYWORDS_2026_11D) n |= naverKeywords.add(k);
+        if (n) save(naverKeywordFile, naverKeywordHeader, naverKeywords);
+        Files.writeString(done, "# 2026-11-30 새 5종 네이버 검색어 보강을 한 번 추가함. 지우면 서버 시작 시 다시 추가\n",
+                StandardCharsets.UTF_8);
     }
 
     /** [11-26] 빅분기·전산회계 검색어를 velog·티스토리·네이버 파일에 없는 것만 한 번 추가 (처음 설치 PC 에도 적용) */
@@ -338,7 +394,7 @@ public class SourceRegistry {
             return new AddResult(0, 0, dup, invalid, "파일 저장 실패: " + e.getMessage());
         }
         String msg = "목록 주소 " + addedL + "개, 글 주소 " + addedS + "개 추가 · 이미 있음 " + dup + "개"
-                + (invalid.isEmpty() ? "" : " · 넣지 않음 " + invalid.size() + "개 (velog·티스토리 글 주소, velog 태그·검색 화면, 티스토리 RSS 만 가능)");
+                + (invalid.isEmpty() ? "" : " · 넣지 않음 " + invalid.size() + "개 (velog·티스토리·시나공 시험후기·맞추다 합격 수기 글 주소, velog 태그·검색 화면, 티스토리 RSS, 시나공 시험후기 목록만 가능)");
         return new AddResult(addedL, addedS, dup, invalid, msg);
     }
 
@@ -357,6 +413,7 @@ public class SourceRegistry {
         if (site.get() == ReviewSite.VELOG && (path.startsWith("/tags/") || (path.equals("/search") && uri.getRawQuery() != null)))
             return "LISTING";
         if (site.get() == ReviewSite.TISTORY && path.equals("/rss")) return "LISTING";
+        if (site.get() == ReviewSite.SINAGONG && ReviewSite.SINAGONG_BOARD.matcher(path).matches()) return "LISTING";
         return null;
     }
 

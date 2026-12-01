@@ -49,7 +49,7 @@ passpace:
     author-salt: "passpace-default-salt"  # 작성자 해시용. 팀 실제 값은 application-local.yml 에 (공유 저장소에 올리지 않음)
 
   # [JWT] 관리자 비밀번호(passpace.admin.password)는 없앴다.
-  #       관리자 = USERS.role 이 'ADMIN' 인 회원 (db/08_add_user_role.sql 의 UPDATE 한 줄로 지정)
+  #       관리자 = USERS.role 이 'ADMIN' 인 회원 (db/02_seed.sql 맨 아래 UPDATE 한 줄로 지정)
 
   # [동건] 외부 LLM(Claude API) 설정 — 예전 로컬 LLM(Ollama)을 대신한다
   claude:

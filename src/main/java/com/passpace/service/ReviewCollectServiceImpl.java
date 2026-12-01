@@ -144,7 +144,7 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         this.maxPerRun = maxPerRun;
     }
 
-    /** [11-16] 과목 언급 저장소. 테이블(db/10)이 없어도 저장소 쪽에서 건너뛰므로 수집은 그대로 동작한다 */
+    /** [11-16] 과목 언급 저장소. 테이블이 없어도 저장소 쪽에서 건너뛰므로 수집은 그대로 동작한다 */
     @Autowired(required = false)
     void setSubjectMentions(JdbcReviewSubjectMentionRepository subjectMentions) {
         this.subjectMentions = subjectMentions;
@@ -268,13 +268,21 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         return true;
     }
 
-    private static ReviewSite parseSite(String site) {
-        if (site == null || site.isBlank() || "ALL".equalsIgnoreCase(site)) return null;
-        try {
-            return ReviewSite.valueOf(site.trim().toUpperCase());
-        } catch (IllegalArgumentException e) {
-            return null;
+    /**
+     * 수집할 사이트. "ALL"·빈 값 → null(전체), "VELOG" 처럼 하나, [12-01] "VELOG,SINAGONG" 처럼 쉼표로 여러 개.
+     * 모르는 이름은 버리고, 남는 것이 없으면 전체로 본다 (예전 동작과 같음)
+     */
+    static Set<ReviewSite> parseSite(String site) {
+        if (site == null || site.isBlank() || "ALL".equalsIgnoreCase(site.trim())) return null;
+        Set<ReviewSite> picked = java.util.EnumSet.noneOf(ReviewSite.class);
+        for (String part : site.split(",")) {
+            try {
+                picked.add(ReviewSite.valueOf(part.trim().toUpperCase()));
+            } catch (IllegalArgumentException ignored) {
+                // 모르는 사이트 이름
+            }
         }
+        return picked.isEmpty() || picked.size() == ReviewSite.values().length ? null : picked;
     }
 
     /**
@@ -296,7 +304,7 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         // 사이트별 허용 확인 → 대기열 준비
         Map<ReviewSite, Long> sourceIds = new EnumMap<>(ReviewSite.class);
         for (ReviewSite site : ReviewSite.values()) {
-            if (run.only != null && site != run.only) continue;
+            if (run.only != null && !run.only.contains(site)) continue;
             Permission p = permissions.check(site);
             if (!p.allowed()) {
                 run.notes.add(p.reason());
@@ -330,6 +338,9 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
             }
             if (run.queues.containsKey(ReviewSite.TISTORY)) {
                 finders.add(startFinder(run, ReviewSite.TISTORY, () -> findTistory(run)));
+            }
+            if (run.queues.containsKey(ReviewSite.SINAGONG)) {
+                finders.add(startFinder(run, ReviewSite.SINAGONG, () -> findSinagong(run)));
             }
 
         } else {
@@ -435,6 +446,53 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         run.velogPhase = null;
         run.notes.add("velog 목록 " + ok + "개 읽음(1시간 안에 읽은 목록 " + cached + "개는 저장된 결과 사용)"
                 + (fail > 0 ? ", 실패 " + fail + "개" : "") + " → 새 후보 " + found + "건");
+    }
+
+    /** [12-01] 시나공 시험후기 게시판 1개에서 읽을 최대 쪽 수 (1쪽 20건, 가장 큰 게시판이 13쪽) */
+    private static final int SINAGONG_MAX_PAGES = 20;
+
+    /**
+     * [12-01] 시나공 시험후기 게시판: 등록된 게시판 목록을 1쪽부터 차례로 읽는다 (?page=N).
+     *  - 글이 없는 쪽이 나오거나, 한 쪽의 글이 모두 3년보다 오래되면 그 게시판은 끝 (목록은 최신순)
+     *  - 맞추다는 목록이 스크립트로 그려져 찾지 않는다 (글 주소를 직접 등록한 것만 수집)
+     */
+    private void findSinagong(Run run) {
+        List<String> boards = sources.listings().stream()
+                .filter(u -> ReviewSite.of(u).orElse(null) == ReviewSite.SINAGONG).toList();
+        LocalDate oldest = LocalDate.now().minusYears(3);
+        int b = 0, pages = 0, fail = 0, found = 0;
+        boards:
+        for (String board : boards) {
+            b++;
+            String base = board.contains("?") ? board.substring(0, board.indexOf('?')) : board;
+            for (int page = 1; page <= SINAGONG_MAX_PAGES; page++) {
+                if (finderShouldStop(run, ReviewSite.SINAGONG)) break boards;
+                run.sinagongPhase = "시나공 게시판 " + b + "/" + boards.size() + " · " + page + "쪽";
+                ListingRead r = readListing(page == 1 ? base : base + "?page=" + page, ReviewSite.SINAGONG);
+                if (r.error != null) {
+                    fail++;
+                    if (r.stop) {
+                        run.stoppedSites.putIfAbsent(ReviewSite.SINAGONG, "시나공 목록 읽기 중 접근 제한(" + r.error + ")");
+                        break boards;
+                    }
+                    break;
+                }
+                pages++;
+                if (r.candidates.isEmpty()) break;
+                boolean anyRecent = false;
+                for (Candidate c : r.candidates) {
+                    if (c.listedDate() != null && c.listedDate().isBefore(oldest)) continue;   // 3년 초과는 글을 열지 않는다
+                    anyRecent = true;
+                    if (offer(run, c)) found++;
+                }
+                if (!anyRecent) break;
+            }
+        }
+        run.sinagongPhase = null;
+        if (!boards.isEmpty()) {
+            run.notes.add("시나공 게시판 " + boards.size() + "개 · " + pages + "쪽 읽음" + (fail > 0 ? ", 실패 " + fail + "개" : "")
+                    + " → 새 후보 " + found + "건");
+        }
     }
 
     /** 티스토리: 등록된 RSS + (켜면) 아는 블로그 RSS 자동 확장 */
@@ -639,7 +697,8 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
     /** 실행 1회의 상태 (여러 스레드가 함께 씀) */
     private static final class Run {
         final int target;
-        final ReviewSite only;
+        /** 수집할 사이트 (null = 전체) */
+        final Set<ReviewSite> only;
         final String mode;
         final boolean tistoryRss;
         final boolean tistorySearch;
@@ -647,7 +706,7 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         /** 사이트별 후보 찾기가 아직 진행 중인지 */
         final Map<ReviewSite, java.util.concurrent.atomic.AtomicBoolean> discovering = new ConcurrentHashMap<>();
         final Set<String> seen = ConcurrentHashMap.newKeySet();
-        volatile String velogPhase, tistoryPhase;
+        volatile String velogPhase, tistoryPhase, sinagongPhase;
         /** [11-14] "자격증코드|상태" → 건수 (자격증별 건수 API) */
         final Map<String, AtomicInteger> certCounts = new ConcurrentHashMap<>();
         volatile boolean targetReached;
@@ -667,7 +726,7 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         /** 접근 제한(403·429·쉬는 중)으로 멈춘 사이트와 이유 */
         final Map<ReviewSite, String> stoppedSites = new ConcurrentHashMap<>();
 
-        Run(int target, ReviewSite only, String mode, boolean tistoryRss, boolean tistorySearch) {
+        Run(int target, Set<ReviewSite> only, String mode, boolean tistoryRss, boolean tistorySearch) {
             this.target = target;
             this.only = only;
             this.mode = mode;
@@ -681,6 +740,7 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
             List<String> parts = new ArrayList<>();
             if (velogPhase != null) parts.add(velogPhase);
             if (tistoryPhase != null) parts.add(tistoryPhase);
+            if (sinagongPhase != null) parts.add(sinagongPhase);
             return parts.isEmpty() ? "글 수집 중" : "후보 찾는 중 (" + String.join(" · ", parts) + ") + 글 수집 중";
         }
 
@@ -716,7 +776,8 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
             bySite.forEach((s, c) -> sites.put(s.name(), "저장 " + c.success.get() + "(VALID " + c.valid.get()
                     + "), 건너뜀 " + c.skipped.get() + ", 실패 " + c.failed.get()));
             Instant end = finishedAt == null ? Instant.now() : finishedAt;
-            return new CollectJobStatus(state, only == null ? "ALL" : only.name(), shownTarget(), candidates.get(),
+            return new CollectJobStatus(state, only == null ? "ALL"
+                    : only.stream().map(ReviewSite::name).collect(java.util.stream.Collectors.joining(",")), shownTarget(), candidates.get(),
                     processed.get(), sum(c -> c.success), sum(c -> c.valid), sum(c -> c.skipped),
                     sum(c -> c.failed), oldSkipped.get(), sites, startedAt.toString(),
                     Duration.between(startedAt, end).toSeconds(), message(), mode, failedUrls.size(), phase());
@@ -820,7 +881,7 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         }
         Optional<ReviewSite> site = ReviewSite.of(u);
         if (site.isEmpty()) {
-            return new ListingInspect(u, 0, List.of(), "velog·티스토리 주소가 아닙니다.");
+            return new ListingInspect(u, 0, List.of(), "velog·티스토리·시나공·맞추다 주소가 아닙니다.");
         }
         Permission p = permissions.check(site.get());
         if (!p.allowed()) {
@@ -887,7 +948,7 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         }
         Optional<Long> certId = examRoundRepository.findCertificationId(code.get());
         if (certId.isEmpty()) {
-            return Analysis.skip(url, code.get(), postedAt, "CERTIFICATIONS 에 " + code.get() + " 없음 (db/03_seed.sql, 컴활 1급·ADsP 는 db/09, 산업안전기사·컴활 2급은 db/13, 빅분기·전산회계는 db/15)");
+            return Analysis.skip(url, code.get(), postedAt, "CERTIFICATIONS 에 " + code.get() + " 없음 (db/02_seed.sql)");
         }
 
         // [11-26] 빅분기·전산회계: 다른 자격증과 섞인 글이면 그 자격증 구간만 판정 (기존 4종은 본문 그대로)
