@@ -249,14 +249,47 @@ final _certs = [
     RegExp(r'ADsP|데이터\s*분석\s*준\s*전문가', caseSensitive: false),
     (n) => n == 'ADsP',
   ),
-  // "컴활 2급"만 말한 경우는 제외. 급수를 말하지 않으면 1급으로 본다.
+  // "컴활 2급"은 2급. 급수를 말하지 않으면 1급으로 본다.
   _Cert(
     'CA1',
     RegExp(r'(?:컴활|컴퓨터\s*활용\s*능력)(?!\s*2\s*급)'),
     (n) => n == '컴퓨터활용능력 1급 필기',
     (n) => n == '컴퓨터활용능력 1급 실기',
   ),
+  // [12-02] 산업안전기사 · 컴퓨터활용능력 2급 · 빅데이터분석기사
+  _Cert(
+    'CA2',
+    RegExp(r'(?:컴활|컴퓨터\s*활용\s*능력)\s*2\s*급'),
+    (n) => n == '컴퓨터활용능력 2급 필기',
+    (n) => n == '컴퓨터활용능력 2급 실기',
+  ),
+  _Cert(
+    'SAFETY',
+    RegExp(r'산업\s*안전\s*기사|산안기'),
+    (n) => n == '산업안전기사 필기',
+    (n) => n == '산업안전기사 실기',
+  ),
+  _Cert(
+    'BIGDATA',
+    RegExp(r'빅분기|빅데이터\s*분석\s*기사'),
+    (n) => n == '빅데이터분석기사 필기',
+    (n) => n == '빅데이터분석기사 실기',
+  ),
 ];
+
+/// 지원하는 자격증 이름 (안내 문구용).
+const supportedCertNames =
+    '정처기, SQLD, ADsP, 컴활 1급·2급, 산업안전기사, 빅데이터분석기사';
+
+// 카탈로그의 시험 이름이 어느 자격증의 것인가 (모르면 null).
+String? _certOfExamName(String name) {
+  for (final cert in _certs) {
+    if (cert.written(name) || (cert.practical?.call(name) ?? false)) {
+      return cert.id;
+    }
+  }
+  return null;
+}
 
 /// 한 번에 묶을 수 있는 자격증 수 (같은 자격증의 필기·실기는 1개).
 const maxChatPlanCerts = 3;
@@ -383,14 +416,30 @@ class ChatPlanSetup {
   );
 
   /// 질문에서 종목을 고르고, 날짜가 적혀 있으면 공부 기간에 먼저 넣는다.
+  ///
+  /// [goals]는 서버(상담 도우미)가 질문에서 읽은 시험 이름이다. 값이 있으면 그 시험으로 카드를 열고
+  /// ("에스큐엘디", "빅분기 준비"처럼 단어 목록에 없는 말도 읽힌다), 없으면 앱이 질문 글에서 직접 찾는다.
+  /// [goalMinutes]는 서버가 읽은 시험 이름별 하루 시간(분)이다. 있으면 자격증별 시간으로 넣는다.
   factory ChatPlanSetup.from(
     String message,
     Catalog catalog,
     ChatPlanInputs inputs,
-    DateTime today,
-  ) {
-    final asking = certsInMessage(message);
-    if (asking.length > maxChatPlanCerts) {
+    DateTime today, {
+    List<String>? goals,
+    Map<String, int>? goalMinutes,
+  }) {
+    final named = goals == null
+        ? const <CatalogExam>[]
+        : catalog.exams.where((e) => goals.contains(e.name)).toList();
+    final asking = named.isEmpty
+        ? certsInMessage(message)
+        : const <({String id, bool written, bool practical})>[];
+    // 같은 자격증의 필기·실기는 1개로 센다.
+    final namedCerts = named
+        .map((e) => _certOfExamName(e.name) ?? e.name)
+        .toSet()
+        .length;
+    if (asking.length > maxChatPlanCerts || namedCerts > maxChatPlanCerts) {
       throw const ApiError(
         '자격증은 한 번에 $maxChatPlanCerts개까지 묶을 수 있어요 (같은 자격증의 필기·실기는 1개로 셉니다). '
         '질문의 자격증을 줄여 다시 말씀해 주세요.',
@@ -398,6 +447,9 @@ class ChatPlanSetup {
     }
     // 이 시험이 질문의 어느 자격증에 해당하는가 (해당 없으면 null).
     String? certOf(CatalogExam e) {
+      if (named.isNotEmpty) {
+        return named.contains(e) ? _certOfExamName(e.name) ?? e.name : null;
+      }
       for (final entry in asking) {
         final cert = _certs.firstWhere((c) => c.id == entry.id);
         if (entry.written && cert.written(e.name) ||
@@ -411,7 +463,7 @@ class ChatPlanSetup {
     final active = catalog.exams.where((e) => certOf(e) != null).toList();
     if (active.isEmpty) {
       throw const ApiError(
-        '현재 지원하는 자격증(정처기 필기·실기, SQLD, ADsP, 컴활 1급 필기·실기)을 찾지 못했어요.',
+        '현재 지원하는 자격증($supportedCertNames)을 찾지 못했어요.',
       );
     }
     final limit = plusDays(today, 540);
@@ -434,11 +486,22 @@ class ChatPlanSetup {
     // 자격증마다 시간이 적혀 있으면 나눠 넣고, 아니면 하루 총 시간으로 읽는다.
     // 한 자격증의 필기·실기를 함께 고르면 어느 쪽 시간인지 알 수 없어 나누지 않는다.
     final each = examMinutesInMessage(message);
-    final own = [for (final e in active) each[certOf(e)]];
+    // 서버가 시험마다 시간을 읽어 줬으면 그 값을 쓴다 (이름을 틀리게 써도 읽힌다).
+    final told = named.isEmpty ? null : goalMinutes;
+    final own = [
+      for (final e in active)
+        told != null && validDailyMinutes(told[e.name])
+            ? told[e.name]
+            : told == null
+            ? each[certOf(e)]
+            : null,
+    ];
     final ownTotal = own.fold(0, (sum, n) => sum + (n ?? 0));
     final oneEach =
         active.length >= 2 &&
-        active.map(certOf).toSet().length == active.length &&
+        // 서버가 시험마다 읽어 준 시간은 필기·실기를 함께 골라도 어느 쪽 것인지 분명하다.
+        (told != null ||
+            active.map(certOf).toSet().length == active.length) &&
         ownTotal <= 960;
     final divided = oneEach && !own.contains(null);
     // 둘 이상에는 시간을 적고 일부만 빠뜨렸으면, 적은 것은 넣어 두고 빠진 자격증만 카드에서 묻는다
@@ -590,6 +653,16 @@ class ChatPlanSetup {
               final end? => isoDay(end),
               null => null,
             },
+            // 자격증별 시간을 쓰는 중이면 이 시험의 하루 시간.
+            'dailyMinutes': each ? inputs.examMinutes[exam.key] : null,
+            // 과목과 지금 고른 이해도 → "모델링은 처음이에요" 같은 말을 과목에 맞춰 읽는다.
+            'subjects': [
+              for (final s in exam.subjects)
+                {
+                  'name': s['name'],
+                  'level': inputs.goals[exam.key]!.familiarity[s['name']],
+                },
+            ],
           },
       ],
       'dailyMinutes':
@@ -602,6 +675,26 @@ class ChatPlanSetup {
           : null,
       'split': each,
       'calculated': result != null,
+      // 계산 결과 요약 → "왜 부족해요?" 같은 질문에 이 숫자로 답한다.
+      if (result?.plan case final plan?)
+        'result': {
+          'requiredMinutes': plan.requiredMinutes,
+          'shortfallMinutes': plan.missingMinutes,
+          'feasible': plan.feasible,
+          'minimumDailyMinutes': plan.minimumDailyMinutes,
+          'additionalDailyMinutes': plan.additionalDailyMinutes,
+          'studyDays': plan.days
+              .where((d) => (d['allocatedMinutes'] as int? ?? 0) > 0)
+              .length,
+          'goals': [
+            for (final g in plan.goals)
+              {
+                'key': g['key'],
+                'requiredMinutes': g['remainingMinutes'],
+                'shortfallMinutes': g['shortfallMinutes'],
+              },
+          ],
+        },
     };
   }
 
@@ -614,13 +707,30 @@ class ChatPlanSetup {
         for (final e in (change.weekdayMinutes ?? const <int, int>{}).entries)
           if (validDailyMinutes(e.value)) e.key: e.value,
       };
+      // 자격증별 시간: 이 카드의 모든 시험에 30~960분, 합 960분 이하일 때만 바꾼다.
+      final perExam = change.examMinutes ?? const <String, int>{};
+      final wholeCard =
+          exams.length >= 2 &&
+          exams.every((e) => validDailyMinutes(perExam[e.key])) &&
+          exams.fold(0, (sum, e) => sum + perExam[e.key]!) <= 960;
       if (perDay.isNotEmpty) {
         inputs.split = false;
         inputs.byWeekday = true;
         inputs.setDayMinutes(perDay);
         confirmed.add(stepTime);
         changed = true;
-      } else {
+      } else if (wholeCard) {
+        inputs.byWeekday = false;
+        inputs.split = true;
+        for (final e in exams) {
+          inputs.examMinutes[e.key] = perExam[e.key]!;
+        }
+        confirmed.add(stepTime);
+        // 요일별 시간에서 돌아오면 요일 단계가 다시 생긴다. 쓰던 요일을 그대로 둔다.
+        if (inputs.weekdays.isNotEmpty) confirmed.add(stepDays);
+        changed = true;
+      }
+      if (perDay.isEmpty) {
         // 자격증별 시간을 쓰는 카드는 하루 총 시간으로 덮어쓰지 않는다.
         if (validDailyMinutes(change.dailyMinutes) && !splits(inputs)) {
           inputs.byWeekday = false;
@@ -654,6 +764,21 @@ class ChatPlanSetup {
       }
       if (period && datesChosen(inputs)) confirmed.add(stepPeriod);
       changed = changed || period;
+      // 이해도: 이 카드의 시험·과목일 때만 바꾸고, 그 시험의 과목을 모두 골랐으면 답한 것으로 본다.
+      for (final l in change.levels) {
+        final exam = exams.where((e) => e.key == l.key).firstOrNull;
+        final goal = inputs.goals[l.key];
+        if (exam == null ||
+            goal == null ||
+            l.level < 1 ||
+            l.level > 3 ||
+            !exam.subjects.any((s) => s['name'] == l.subject)) {
+          continue;
+        }
+        goal.familiarity[l.subject] = l.level;
+        if (answered(stepLevel(exam), inputs)) confirmed.add(stepLevel(exam));
+        changed = true;
+      }
       if (changed) editing = null;
     });
     return changed;

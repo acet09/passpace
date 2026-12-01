@@ -135,7 +135,7 @@ class ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  /// 서버가 읽은 조정 요청(시간·요일·기간)을 카드에 반영하고, 입력이 끝난 카드면 바로 다시 계산한다.
+  /// 서버가 읽은 조정 요청(시간·요일·기간·과목 이해도)을 카드에 반영하고, 입력이 끝난 카드면 바로 다시 계산한다.
   /// 카드는 이 답변 아래로 옮겨, 조정한 말 바로 밑에서 바뀐 계획을 보게 한다.
   Future<void> _applyChange(
     _Turn turn,
@@ -237,6 +237,8 @@ class ChatScreenState extends State<ChatScreen> {
         catalog,
         planInputs,
         dayInSeoul(),
+        goals: turn.reply?.planGoals,
+        goalMinutes: turn.reply?.planGoalMinutes,
       );
     } catch (e) {
       turn.planError = e is ApiError ? e.message : '과목 목록을 불러오지 못했어요.';
@@ -301,13 +303,14 @@ class ChatScreenState extends State<ChatScreen> {
                     children: [
                       const PageTitle(
                         '무엇이 궁금한가요?',
-                        description: '자격증 공부 순서나 과목별 학습 방법을 물어보세요.',
+                        description: '공부 방법, 내 진행 상황, 계획 조정을 물어보세요.',
                       ),
                       const SizedBox(height: 12),
                       for (final q in [
                         'SQLD는 어떤 과목부터 공부할까요?',
-                        '하루 2시간이면 정보처리기사 필기를 어떻게 준비할까요?',
                         '기출문제와 이론 공부는 어떻게 병행할까요?',
+                        '내 학습계획, 지금 잘 따라가고 있나요?',
+                        '최근 일주일 공부를 요약해 주세요.',
                       ])
                         Material(
                           color: Colors.transparent,
@@ -463,6 +466,9 @@ class ChatScreenState extends State<ChatScreen> {
                     conversation: () =>
                         turns.contains(turn) ? conversation : null,
                     onSaved: widget.onPlanSaved,
+                    onAsk: () => send(
+                      '이 계획 결과를 설명해 주세요. 부족하면 어떻게 조정하면 좋을까요?',
+                    ),
                   ),
                 if (turn.planNote case final note?)
                   Padding(

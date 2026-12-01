@@ -310,7 +310,8 @@ void main() {
     expect(read('정처기 필기 실기 둘 다'), 'IPE 필기 실기');
     expect(read('데이터분석 준전문가 준비'), 'ADSP 필기');
     expect(read('컴퓨터활용능력 1급 실기 계획'), 'CA1 실기');
-    expect(read('컴활 2급 계획'), '');
+    // [12-02] 컴활 2급도 지원한다.
+    expect(read('컴활 2급 계획'), 'CA2 필기');
 
     final catalog = Catalog.from({
       'goals': [

@@ -247,12 +247,27 @@ class Reply {
 
   /// 열려 있는 계획 카드에 반영할 변경 (조정 요청이 아니면 null).
   final PlanChange? planChange;
+
+  /// 서버가 질문에서 읽은, 계획 카드를 열 시험 이름 (없으면 앱이 질문 글에서 찾는다).
+  final List<String>? planGoals;
+
+  /// 서버가 질문에서 읽은 시험 이름별 하루 시간(분). 자격증마다 시간을 따로 말했을 때만 온다.
+  final Map<String, int>? planGoalMinutes;
   Reply.from(Json j)
     : conversation = j['conId'] as int,
       answer = j['answer'] as String,
       llm = j['llmUsed'] == true,
       notice = j['notice'] as String?,
       planChange = PlanChange.from(j['planChange']),
+      planGoals = j['planGoals'] is List
+          ? (j['planGoals'] as List).whereType<String>().toList()
+          : null,
+      planGoalMinutes = j['planGoalMinutes'] is Json
+          ? {
+              for (final e in (j['planGoalMinutes'] as Json).entries)
+                if (e.value is int) e.key: e.value as int,
+            }
+          : null,
       sources = strings(j['sources']);
 }
 
@@ -268,11 +283,19 @@ class PlanChange {
 
   /// 시험 key별 공부 기간. 바꾸지 않는 쪽 날짜는 null.
   final List<({String key, DateTime? start, DateTime? end})> periods;
+
+  /// 과목별 이해도 변경 (level: 1=낯섦, 2=보통, 3=익숙함).
+  final List<({String key, String subject, int level})> levels;
+
+  /// 시험 key별 하루 시간(분). 있으면 자격증별 시간으로 바꾼다 (카드의 모든 시험이 들어 있다).
+  final Map<String, int>? examMinutes;
   const PlanChange({
     this.dailyMinutes,
     this.weekdays,
     this.weekdayMinutes,
     this.periods = const [],
+    this.levels = const [],
+    this.examMinutes,
   });
 
   /// 모양이 맞지 않는 값은 버린다. 반영할 것이 하나도 없으면 null.
@@ -282,6 +305,8 @@ class PlanChange {
     final days = value['weekdays'];
     final perDay = value['weekdayMinutes'];
     final periods = value['periods'];
+    final levels = value['levels'];
+    final perExam = value['examMinutes'];
     bool day(Object? d) => d is int && d >= 1 && d <= 7;
     final change = PlanChange(
       dailyMinutes: daily is int ? daily : null,
@@ -305,11 +330,34 @@ class PlanChange {
                 end: DateTime.tryParse(p['endDate'] as String? ?? ''),
               ),
       ],
+      levels: [
+        if (levels is List)
+          for (final l in levels)
+            if (l is Json &&
+                l['key'] is String &&
+                l['subject'] is String &&
+                l['level'] is int &&
+                (l['level'] as int) >= 1 &&
+                (l['level'] as int) <= 3)
+              (
+                key: l['key'] as String,
+                subject: l['subject'] as String,
+                level: l['level'] as int,
+              ),
+      ],
+      examMinutes: perExam is Json && perExam.isNotEmpty
+          ? {
+              for (final e in perExam.entries)
+                if (e.value is int) e.key: e.value as int,
+            }
+          : null,
     );
     return change.dailyMinutes == null &&
             change.weekdays == null &&
             (change.weekdayMinutes?.isEmpty ?? true) &&
-            change.periods.isEmpty
+            change.periods.isEmpty &&
+            change.levels.isEmpty &&
+            (change.examMinutes?.isEmpty ?? true)
         ? null
         : change;
   }

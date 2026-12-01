@@ -61,6 +61,226 @@ void main() {
     expect(change.periods.single.end, DateTime(2027, 4, 7));
   });
 
+  test('과목 이해도를 카드 상태에 싣고, 받은 이해도 변경을 그 과목에만 반영한다', () {
+    final inputs = ChatPlanInputs();
+    addTearDown(inputs.dispose);
+    final setup = ChatPlanSetup.from(
+      'SQLD 계획 세워줘. 하루 2시간',
+      Catalog.from({
+        'goals': [
+          {
+            'key': 'db-2-WRITTEN',
+            'certificationName': 'SQLD',
+            'suggestedExamDate': '2027-03-07',
+            'subjects': [
+              {'name': '데이터 모델링의 이해', 'baseHours': 7.6},
+              {'name': 'SQL 기본 및 활용', 'baseHours': 11.4},
+            ],
+          },
+        ],
+        'notices': [],
+      }),
+      inputs,
+      DateTime(2026, 12, 1),
+    );
+    final exam = setup.exams.single;
+    expect(rows(rows(setup.cardState(inputs)['exams']).single['subjects']), [
+      {'name': '데이터 모델링의 이해', 'level': null},
+      {'name': 'SQL 기본 및 활용', 'level': null},
+    ]);
+
+    final change = PlanChange.from({
+      'levels': [
+        {'key': 'db-2-WRITTEN', 'subject': '데이터 모델링의 이해', 'level': 1},
+        {'key': 'db-2-WRITTEN', 'subject': '없는 과목', 'level': 2},
+        {'key': 'db-2-WRITTEN', 'subject': 'SQL 기본 및 활용', 'level': 7},
+        {'key': '다른 시험', 'subject': 'SQL 기본 및 활용', 'level': 3},
+      ],
+    })!;
+    // 범위 밖 값은 읽을 때 버린다.
+    expect(change.levels, hasLength(3));
+    expect(setup.apply(change, inputs), isTrue);
+    expect(inputs.goals['db-2-WRITTEN']!.familiarity, {'데이터 모델링의 이해': 1});
+    // 아직 안 고른 과목이 남아 있으면 이해도 질문은 끝나지 않는다.
+    expect(setup.confirmed, isNot(contains(ChatPlanSetup.stepLevel(exam))));
+
+    expect(
+      setup.apply(
+        const PlanChange(
+          levels: [(key: 'db-2-WRITTEN', subject: 'SQL 기본 및 활용', level: 3)],
+        ),
+        inputs,
+      ),
+      isTrue,
+    );
+    expect(setup.confirmed, contains(ChatPlanSetup.stepLevel(exam)));
+    expect(
+      rows(rows(setup.cardState(inputs)['exams']).single['subjects']).last,
+      {'name': 'SQL 기본 및 활용', 'level': 3},
+    );
+    // 이 카드에 없는 과목만 온 변경은 반영한 것이 없다.
+    expect(
+      setup.apply(
+        const PlanChange(
+          levels: [(key: 'db-2-WRITTEN', subject: '없는 과목', level: 1)],
+        ),
+        inputs,
+      ),
+      isFalse,
+    );
+  });
+
+  test('새 3종을 질문에서 찾고, 서버가 읽어 준 시험 이름으로도 카드를 연다', () {
+    expect(certsInMessage('빅분기 필기 계획 짜줘').single.id, 'BIGDATA');
+    expect(certsInMessage('산업안전기사 실기 준비').single, (
+      id: 'SAFETY',
+      written: false,
+      practical: true,
+    ));
+    // 2급은 2급, 급수를 말하지 않으면 1급
+    expect(certsInMessage('컴활 2급 계획').single.id, 'CA2');
+    expect(certsInMessage('컴활 계획').single.id, 'CA1');
+
+    Json goal(String key, String name) => {
+      'key': key,
+      'certificationName': name,
+      'suggestedExamDate': '2027-03-07',
+      'subjects': [],
+    };
+    final catalog = Catalog.from({
+      'goals': [
+        goal('db-2-WRITTEN', 'SQLD'),
+        goal('db-7-WRITTEN', '빅데이터분석기사 필기'),
+        goal('db-7-PRACTICAL', '빅데이터분석기사 실기'),
+        goal('db-5-WRITTEN', '산업안전기사 필기'),
+        goal('db-6-WRITTEN', '컴퓨터활용능력 2급 필기'),
+      ],
+      'notices': [],
+    });
+    final today = DateTime(2026, 12, 2);
+    ChatPlanSetup open(String message, [List<String>? goals]) {
+      final inputs = ChatPlanInputs();
+      addTearDown(inputs.dispose);
+      return ChatPlanSetup.from(message, catalog, inputs, today, goals: goals);
+    }
+
+    expect(open('빅분기 필기랑 컴활 2급 계획').exams.map((e) => e.name), [
+      '빅데이터분석기사 필기',
+      '컴퓨터활용능력 2급 필기',
+    ]);
+    // 단어 목록에 없는 말: 앱은 못 찾지만 서버가 읽어 준 이름으로 연다.
+    expect(() => open('에스큐엘디 계획 짜줘'), throwsA(isA<ApiError>()));
+    expect(open('에스큐엘디 계획 짜줘', ['SQLD']).exams.single.name, 'SQLD');
+    expect(
+      open('빅데이터 기사 필기 실기 둘 다', [
+        '빅데이터분석기사 필기',
+        '빅데이터분석기사 실기',
+      ]).exams,
+      hasLength(2),
+    );
+    // 서버 목록이 비었거나 카탈로그에 없는 이름이면 질문 글에서 찾는다.
+    expect(open('SQLD 계획', []).exams.single.name, 'SQLD');
+    expect(open('SQLD 계획', ['없는 시험']).exams.single.name, 'SQLD');
+    // 자격증은 3개까지 (필기·실기는 1개로 센다).
+    expect(
+      () => open('전부', [
+        'SQLD',
+        '빅데이터분석기사 필기',
+        '산업안전기사 필기',
+        '컴퓨터활용능력 2급 필기',
+      ]),
+      throwsA(isA<ApiError>()),
+    );
+    expect(Reply.from({'conId': 1, 'answer': '답', 'planGoals': ['SQLD', 3]}).planGoals, ['SQLD']);
+    expect(Reply.from({'conId': 1, 'answer': '답'}).planGoals, isNull);
+  });
+
+  test('서버가 읽어 준 자격증별 시간으로 카드를 열고, 말로 바꾼 자격증별 시간을 반영한다', () {
+    Json goal(String key, String name) => {
+      'key': key,
+      'certificationName': name,
+      'suggestedExamDate': '2027-03-07',
+      'subjects': [],
+    };
+    final catalog = Catalog.from({
+      'goals': [
+        goal('db-2-WRITTEN', 'SQLD'),
+        goal('db-5-WRITTEN', '산업안전기사 필기'),
+      ],
+      'notices': [],
+    });
+    final today = DateTime(2026, 12, 2);
+    final inputs = ChatPlanInputs();
+    addTearDown(inputs.dispose);
+    // 이름을 틀리게 써서 앱은 시간을 한쪽만 읽지만, 서버가 읽어 준 값으로 둘 다 넣는다.
+    final setup = ChatPlanSetup.from(
+      '에스큐엘디 1시간, 산안기 2시간 계획',
+      catalog,
+      inputs,
+      today,
+      goals: ['SQLD', '산업안전기사 필기'],
+      goalMinutes: {'SQLD': 60, '산업안전기사 필기': 120},
+    );
+    expect(inputs.split, isTrue);
+    expect(inputs.examMinutes, {'db-2-WRITTEN': 60, 'db-5-WRITTEN': 120});
+    expect(setup.dailyTotal(inputs), 180);
+    expect(setup.confirmed, contains(ChatPlanSetup.stepTime));
+    // 카드 상태에 시험별 시간이 실린다.
+    expect(
+      rows(setup.cardState(inputs)['exams']).map((e) => e['dailyMinutes']),
+      [60, 120],
+    );
+    expect(setup.buildRequest(inputs)['dailyMinutes'], 180);
+
+    // "SQLD는 90분으로": 서버는 카드의 모든 시험 값을 채워 보낸다.
+    final change = PlanChange.from({
+      'examMinutes': {'db-2-WRITTEN': 90, 'db-5-WRITTEN': 120},
+    })!;
+    expect(setup.apply(change, inputs), isTrue);
+    expect(inputs.examMinutes['db-2-WRITTEN'], 90);
+    // 한 시험만 있거나 합이 960분을 넘으면 반영하지 않는다.
+    expect(
+      setup.apply(const PlanChange(examMinutes: {'db-2-WRITTEN': 30}), inputs),
+      isFalse,
+    );
+    expect(
+      setup.apply(
+        const PlanChange(
+          examMinutes: {'db-2-WRITTEN': 600, 'db-5-WRITTEN': 600},
+        ),
+        inputs,
+      ),
+      isFalse,
+    );
+    expect(inputs.examMinutes, {'db-2-WRITTEN': 90, 'db-5-WRITTEN': 120});
+
+    // 나누지 않던 카드도 말로 나눌 수 있다.
+    final plain = ChatPlanInputs();
+    addTearDown(plain.dispose);
+    final shared = ChatPlanSetup.from(
+      'SQLD랑 산업안전기사 필기 하루 2시간 계획',
+      catalog,
+      plain,
+      today,
+    );
+    expect(plain.split, isFalse);
+    expect(shared.apply(change, plain), isTrue);
+    expect(plain.split, isTrue);
+    expect(shared.dailyTotal(plain), 210);
+    // 서버가 일부 시험의 시간만 줬으면 나누지 않는다.
+    final partial = ChatPlanInputs();
+    addTearDown(partial.dispose);
+    ChatPlanSetup.from(
+      '에스큐엘디랑 산안기 계획',
+      catalog,
+      partial,
+      today,
+      goals: ['SQLD', '산업안전기사 필기'],
+      goalMinutes: {'SQLD': 60},
+    );
+    expect(partial.split, isFalse);
+  });
+
   test('계획 카드의 상태를 보내고, 받은 변경을 카드 입력에 반영한다', () {
     final today = DateTime(2026, 12, 1);
     final inputs = ChatPlanInputs();
@@ -78,6 +298,8 @@ void main() {
           'name': 'SQLD',
           'startDate': '2026-12-01',
           'endDate': '2027-03-07',
+          'dailyMinutes': null,
+          'subjects': [],
         },
       ],
       'dailyMinutes': 120,

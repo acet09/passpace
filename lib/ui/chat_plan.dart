@@ -19,6 +19,9 @@ class ChatPlanCard extends StatefulWidget {
   final ChatPlanInputs inputs;
   final int? Function() conversation;
   final VoidCallback? onSaved;
+
+  /// 계산 결과를 상담 도우미에게 물어본다 (없으면 버튼을 보이지 않는다).
+  final VoidCallback? onAsk;
   const ChatPlanCard(
     this.api,
     this.setup,
@@ -26,6 +29,7 @@ class ChatPlanCard extends StatefulWidget {
     super.key,
     required this.conversation,
     this.onSaved,
+    this.onAsk,
   });
   @override
   State<ChatPlanCard> createState() => _ChatPlanCardState();
@@ -755,15 +759,24 @@ class _ChatPlanCardState extends State<ChatPlanCard> {
               ),
             ],
             if (setup.error != null) AlertText(setup.error!),
-            if (setup.result case final r?)
+            if (setup.result case final r?) ...[
               _PlanResult(
                 r,
                 setup,
                 key: resultKey,
                 request: setup.request!,
                 onSave: setup.saved ? null : _save,
-              )
-            else
+              ),
+              if (widget.onAsk != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: setup.busy ? null : widget.onAsk,
+                    icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
+                    label: const Text('이 결과를 AI에게 물어보기'),
+                  ),
+                ),
+            ] else
               SizedBox(key: resultKey),
           ],
         ),
