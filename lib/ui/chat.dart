@@ -136,16 +136,28 @@ class ChatScreenState extends State<ChatScreen> {
   }
 
   /// 서버가 읽은 조정 요청(시간·요일·기간)을 카드에 반영하고, 입력이 끝난 카드면 바로 다시 계산한다.
+  /// 카드는 이 답변 아래로 옮겨, 조정한 말 바로 밑에서 바뀐 계획을 보게 한다.
   Future<void> _applyChange(
     _Turn turn,
     ChatPlanSetup card,
     PlanChange change,
   ) async {
     if (!card.apply(change, planInputs)) return;
+    // 바뀐 카드를 이 답변 바로 아래로 옮겨 보여 준다 (위로 올라가 찾지 않아도 되게).
+    setState(() {
+      for (final earlier in turns) {
+        if (earlier.plan == card && earlier != turn) {
+          earlier
+            ..plan = null
+            ..planNote = '이 계획 카드는 조정한 답변 아래로 옮겼어요.';
+        }
+      }
+      turn.plan = card;
+    });
     final id = conversation;
     if (card.current(planInputs) != null || id == null) {
       setState(
-        () => turn.planNote = '위 계획 카드에 반영했어요. 남은 질문에 답하면 계산할 수 있어요.',
+        () => turn.planNote = '계획 카드에 반영했어요. 남은 질문에 답하면 계산할 수 있어요.',
       );
       return;
     }
@@ -161,9 +173,9 @@ class ChatScreenState extends State<ChatScreen> {
         ..result = result
         ..saved = false
         ..saveNote = null;
-      turn.planNote = '위 계획 카드를 바뀐 값으로 다시 계산했어요.';
+      turn.planNote = '계획 카드를 바뀐 값으로 다시 계산했어요.';
     } catch (e) {
-      turn.planNote = '위 계획 카드에 반영했지만 다시 계산하지 못했어요: ${friendly(e)}';
+      turn.planNote = '계획 카드에 반영했지만 다시 계산하지 못했어요: ${friendly(e)}';
     } finally {
       card.busy = false;
       if (mounted) setState(() {});

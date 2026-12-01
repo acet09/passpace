@@ -257,9 +257,16 @@ void main() {
     expect(previews.last['studyWeekdays'], [1, 2, 3, 4, 5]);
     expect(previews.last['dailyMinutes'], 120);
     expect(find.text('공부 요일을 월~금으로 바꿨어요.'), findsOneWidget);
-    expect(find.text('위 계획 카드를 바뀐 값으로 다시 계산했어요.'), findsOneWidget);
+    expect(find.text('계획 카드를 바뀐 값으로 다시 계산했어요.'), findsOneWidget);
     expect(find.text('계산 요약 2'), findsOneWidget);
     expect(find.text('월·화·수·목·금'), findsOneWidget);
+    // 카드는 하나뿐이고, 조정한 답변 바로 아래로 옮겨 보여 준다.
+    expect(find.text('자동 학습계획'), findsOneWidget);
+    expect(find.text('이 계획 카드는 조정한 답변 아래로 옮겼어요.'), findsOneWidget);
+    expect(
+      t.getTopLeft(find.text('자동 학습계획')).dy,
+      greaterThan(t.getTopLeft(find.text('공부 요일을 월~금으로 바꿨어요.')).dy),
+    );
     // 앱의 요일 정규식 안내는 겹쳐 나오지 않는다.
     expect(find.textContaining('공부 요일을 바꿨어요:'), findsNothing);
 
