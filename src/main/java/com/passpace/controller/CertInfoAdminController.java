@@ -23,7 +23,7 @@ public class CertInfoAdminController {
         this.service = service;
     }
 
-    @Operation(summary = "자격증 정보 수집", description = "큐넷 자격정보·합격률·산업안전기사 일정을 수집. 수집 안 되는 값은 db/14 고정값 유지")
+    @Operation(summary = "자격증 정보 수집", description = "큐넷 자격정보·합격률·산업안전기사 일정을 수집. 수집 안 되는 값은 db/02_seed.sql 고정값 유지")
     @PostMapping("/cert-info")
     public ResponseEntity<ResponseDto<Map<String, List<String>>>> collect() {
         return ResponseUtil.SUCCESS(Map.of("lines", service.collect()));

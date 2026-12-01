@@ -85,12 +85,15 @@ db/  01_schema(= passpace_erd.sql) → 02_schema_ext → 03_seed (04 는 더미 
 CREATE USER IF NOT EXISTS 'passpace'@'localhost' IDENTIFIED BY 'passpace';
 GRANT ALL ON passpace_merged.* TO 'passpace'@'localhost';
 ```
-그다음 `db/01_schema.sql` → `db/02_schema_ext.sql` → `db/03_seed.sql` → `db/08_add_user_role.sql` → `db/09_review_sources.sql` → `db/10_review_subject_mentions.sql` → `db/11_provisional_subject_ratio.sql` 을 차례로 열고 **스크립트 실행(Alt+X)**.
-- 09 는 컴활 1급·ADsP 자격증·과목 행, 10 은 후기별 과목 언급 테이블(REVIEW_SUBJECT_MENTIONS), 11 은 ADsP·컴활 과목 비율 8줄이다 (6-1장). 셋 다 여러 번 실행해도 안전하다
-- 08 은 JWT 권한(`USERS.role`) 칸을 만든다. 관리자 화면을 쓰려면 08 파일 맨 아래 `UPDATE ... role = 'ADMIN'` 줄에 내 아이디를 넣어 따로 실행하고 **다시 로그인**
-- `01_schema.sql` 은 팀 기준 `passpace_erd.sql` 과 같은 내용이다. 이미 passpace_erd.sql 을 실행했다면 01 은 건너뛰고 02, 03 만 실행
-- 01 실행 결과 `table_count 20`, 03 실행 결과 `dummy_reviews 48` 이면 성공
-- 01 을 다시 실행하면 모든 테이블이 지워지고 새로 만들어진다 (그 뒤 02, 03 도 다시)
+그다음 DBeaver 에서 아래 파일을 차례로 열고 **스크립트 실행(Alt+X)**.
+1. `db/01_schema.sql` — 전체 테이블 23개 (다시 실행하면 모든 테이블을 지우고 새로 만든다)
+2. `db/02_seed.sql` — 기준 데이터: 출처 9 · 자격증 9종 · 과목 34 · 참고 학습시간 잠정값 18 · 자격증 정보 · 합격률 고정값
+3. (선택) `db/03_projected_2027_schedule.sql` — 관리자 화면에서 2026 일정을 수집한 뒤, 2027 예상 일정 만들기
+- 성공 확인: 01 결과 `table_count 23`, 02 결과 `9 / 34 / 18 / 9 / 14 / 24`
+- 관리자 지정: 회원가입 후 `02_seed.sql` 맨 아래 `UPDATE ... role = 'ADMIN'` 줄에 내 아이디를 넣어 따로 실행하고 **다시 로그인**
+- **11-30 이전에 만든 DB**(팀원 로컬·도커 서버)는 다시 만들 필요 없이 `db/update/` 의 파일만 한 번 실행 (예: `1130_remove_related_major.sql` 유사전공 삭제)
+- 배포(도커) DB 를 데이터 덤프(`90_passpace_data.sql`)로 채울 때는 `01_schema.sql` + 덤프만 넣는다 (02 는 덤프에 이미 들어 있음). 01 의 칸 순서는 덤프와 맞춰 두었으니 바꾸지 말 것
+- 11-30 에 옛 `02~18` 파일을 위 세 파일로 합쳤다 (옛 파일은 git 기록에 있음, 테스트용 더미 후기 48건은 뺌)
 
 ### 3-3. 설정
 `src/main/resources/application-local.yml.example` 을 같은 폴더에 `application-local.yml` 로 복사하고 DB 비밀번호·API 키·모델명을 적는다. (공유 금지)

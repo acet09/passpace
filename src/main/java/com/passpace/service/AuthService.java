@@ -66,7 +66,7 @@ public class AuthService {
                 request.nickname(),
                 request.email(),
                 request.majorType());
-        // role 은 DB 기본값 'USER' 로 들어간다 (db/08_add_user_role.sql) — 회원가입으로 ADMIN 을 만들 수 없다
+        // role 은 DB 기본값 'USER' 로 들어간다 (USERS.role) — 회원가입으로 ADMIN 을 만들 수 없다
         return new SignupResponseDto(userId);
     }
 

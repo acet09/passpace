@@ -93,7 +93,7 @@ public class SubjectMentionBackfillService {
      */
     public String startAuto() {
         if (!mentions.tableExists()) {
-            return "REVIEW_SUBJECT_MENTIONS 테이블이 없습니다. db/10_review_subject_mentions.sql 을 먼저 실행하세요.";
+            return "REVIEW_SUBJECT_MENTIONS 테이블이 없습니다. db/01_schema.sql 을 먼저 실행하세요.";
         }
         if (running.get() || !autoRunning.compareAndSet(false, true)) {
             return "이미 실행 중입니다. 끝난 뒤 다시 누르세요.";
@@ -149,7 +149,7 @@ public class SubjectMentionBackfillService {
     private Result runBatch(int limit) {
         int n = Math.max(1, Math.min(limit, MAX_LIMIT));
         if (!mentions.tableExists()) {
-            return new Result("REVIEW_SUBJECT_MENTIONS 테이블이 없습니다. db/10_review_subject_mentions.sql 을 먼저 실행하세요.",
+            return new Result("REVIEW_SUBJECT_MENTIONS 테이블이 없습니다. db/01_schema.sql 을 먼저 실행하세요.",
                     0, 0, 0, 0, 0, 0, null, List.of());
         }
         if (!running.compareAndSet(false, true)) {

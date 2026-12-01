@@ -11,10 +11,10 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * [용성 · 11-16] REVIEW_SUBJECT_MENTIONS (db/10) JDBC 구현 — 후기별 과목 언급 저장.
+ * [용성 · 11-16] REVIEW_SUBJECT_MENTIONS JDBC 구현 — 후기별 과목 언급 저장.
  *
  * 안전장치
- *  - 이 테이블이 없는 DB(아직 db/10 을 실행하지 않은 팀원 PC)에서도 후기 수집은 그대로 동작한다.
+ *  - 이 테이블이 없는 DB(이 테이블이 생기기 전 옛 DB)에서도 후기 수집은 그대로 동작한다.
  *    저장에 실패하면 경고 로그를 한 번만 남기고 0건으로 넘어간다 (후기 저장에는 영향 없음)
  *  - 후기를 지우면 이 테이블의 줄은 DB 가 자동으로 지운다 (ON DELETE CASCADE)
  */
@@ -30,7 +30,7 @@ public class JdbcReviewSubjectMentionRepository {
         this.jdbc = jdbc;
     }
 
-    /** db/10 을 실행해 테이블이 있는지 */
+    /** REVIEW_SUBJECT_MENTIONS 테이블이 있는지 */
     public boolean tableExists() {
         try {
             Integer n = jdbc.queryForObject("""
@@ -98,7 +98,7 @@ public class JdbcReviewSubjectMentionRepository {
 
     private void warnOnce(DataAccessException e) {
         if (warned.compareAndSet(false, true)) {
-            log.warn("과목 언급 저장 건너뜀 (db/10_review_subject_mentions.sql 실행 여부 확인): {}", e.getMostSpecificCause().getMessage());
+            log.warn("과목 언급 저장 건너뜀 (db/01_schema.sql 실행 여부 확인): {}", e.getMostSpecificCause().getMessage());
         }
     }
 }
