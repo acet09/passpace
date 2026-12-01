@@ -147,6 +147,17 @@ class AdminFixture {
           'candidates': 100,
         });
       }
+      // [11-29] 네이버 본문 재판정
+      if (path == '/admin/collect/rejudge/targets') {
+        return adminResponse({'NAVER_BLOG': 12, 'NAVER_CAFE': 0, 'NO_TIME': 3});
+      }
+      if (path == '/admin/collect/rejudge/status' ||
+          path == '/admin/collect/rejudge/cancel') {
+        return adminResponse(sampleJob);
+      }
+      if (path == '/admin/collect/rejudge/start') {
+        return adminResponse({...sampleJob, 'state': 'RUNNING', 'mode': 'NAVER_BLOG'});
+      }
       if (path.startsWith('/admin/collect/naver/')) {
         return adminResponse({
           'job': sampleJob,

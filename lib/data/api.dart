@@ -13,6 +13,8 @@ import 'whole_plan.dart';
 
 const emulatorOrigin = 'http://10.0.2.2:8080';
 const usbOrigin = 'http://127.0.0.1:8080';
+// 팀 서버 (A-PC Docker, Tailscale). 서버 PC가 바뀌면 이 값과 network_security_config.xml 2곳을 함께 바꾼다
+const teamServerOrigin = 'http://100.112.211.106:8102';
 const configuredOrigin = String.fromEnvironment(
   'PASS_PACE_API_URL',
   defaultValue: kDebugMode ? emulatorOrigin : '',

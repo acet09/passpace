@@ -16,7 +16,7 @@ class _EditProfileState extends State<EditProfile> {
   late final profile = widget.session.user!;
   late final name = TextEditingController(text: profile.name),
       email = TextEditingController(text: profile.email);
-  late String? major = majors.entries
+  late String? major = majorChoices.entries
       .where((e) => e.value == profile.major)
       .firstOrNull
       ?.key;
@@ -86,7 +86,7 @@ class _EditProfileState extends State<EditProfile> {
                     initialValue: major,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: '전공 구분'),
-                    items: majors.entries
+                    items: majorChoices.entries
                         .map(
                           (e) => DropdownMenuItem(
                             value: e.key,

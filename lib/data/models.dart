@@ -8,6 +8,9 @@ Json object(Object? value) {
 List<Json> rows(Object? value) => (value as List).map(object).toList();
 List<String> strings(Object? value) => (value as List? ?? []).cast<String>();
 const majors = {'MAJOR': '전공', 'RELATED': '유사전공', 'NON_MAJOR': '비전공'};
+
+/// [11-30] 유사전공 삭제: 가입·내 정보에서 고를 수 있는 전공 구분 (예전 값 표시는 위 majors 로)
+const majorChoices = {'MAJOR': '전공', 'NON_MAJOR': '비전공'};
 const levels = ['낯섦', '보통', '익숙함'];
 const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
 
