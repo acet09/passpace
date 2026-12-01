@@ -8,6 +8,7 @@ import com.passpace.dto.chat.ChatDtos.ComposedAnswer;
 import com.passpace.dto.chat.ChatDtos.ExtractedCondition;
 import com.passpace.dto.chat.ChatDtos.PlanNumbers;
 import com.passpace.dto.chat.ChatDtos.StatsSummary;
+import com.passpace.repository.ChatPlanStore;
 import com.passpace.repository.ChatRepository;
 import com.passpace.service.AnswerComposer.AnswerContext;
 import com.passpace.jwt.JwtPrincipal;
@@ -33,7 +34,8 @@ import java.util.Optional;
  * [동건] 챗봇 전체 흐름 (기획안 5.3 연동 구조). 로그인 사용자만 들어온다 (컨트롤러에서 확인).
  *   ⓪ 대화방 준비 + 앞 질문 불러오기 → 이번 질문 저장
  *   ⓪-1 [상담 도우미] 분명한 계획 요청이 아니거나 계획 카드가 열려 있으면 LLM 이 요청 종류를 읽는다
- *        (일반 학습 질문에 답하기 / 계획 카드 열기 / 카드의 시간·요일·기간 조정 / 범위 밖은 정해진 문구)
+ *        (일반 학습 질문에 답하기 / 계획 카드 열기 / 카드의 시간·요일·기간·이해도 조정 / 범위 밖은 정해진 문구)
+ *        내 학습 현황(지금 쓰는 계획·학습기록)을 함께 보여 줘 진행 상황·밀린 계획도 상담한다
  *        꺼져 있거나 실패하면 아래 흐름 그대로 (ChatAssistant 참고)
  *   ① 조건 추출 (이번 질문 정규식 → 앞 질문 → 단서가 있으면 LLM)
  *      학습 계획 질문이 아니면 계산하지 않고 안내만 한다 (과목을 물으면 DB 과목 목록)
@@ -58,6 +60,7 @@ public class ChatServiceImpl implements ChatService {
     private final StatsAnalyzer statsAnalyzer;
     private final AnswerComposer answerComposer;
     private final ChatRepository chatRepository;
+    private final ChatPlanStore planStore;                // 내 학습 현황 (지금 쓰는 계획·학습기록 읽기)
     private final UserStudyProfileQuery profileQuery;     // 공통 계약 (구현: 한결)
     private final StudyReferenceQuery referenceQuery;     // 공통 계약 (구현: 용성) - 과목 비율
     private final PlanCalculator planCalculator = new PlanCalculator();
@@ -67,13 +70,14 @@ public class ChatServiceImpl implements ChatService {
     public ChatServiceImpl(ConditionExtractor conditionExtractor, StatsAnalyzer statsAnalyzer,
                            AnswerComposer answerComposer, ChatRepository chatRepository,
                            UserStudyProfileQuery profileQuery, StudyReferenceQuery referenceQuery,
-                           ChatAssistant assistant,
+                           ChatAssistant assistant, ChatPlanStore planStore,
                            @Value("${passpace.certification-code}") String examCode) {
         this.assistant = assistant;
         this.conditionExtractor = conditionExtractor;
         this.statsAnalyzer = statsAnalyzer;
         this.answerComposer = answerComposer;
         this.chatRepository = chatRepository;
+        this.planStore = planStore;
         this.profileQuery = profileQuery;
         this.referenceQuery = referenceQuery;
         this.examCode = examCode;
@@ -116,25 +120,26 @@ public class ChatServiceImpl implements ChatService {
         // 종목을 제시하며 학습계획을 요청하면 Java 통합 플래너에서 계산하도록
         // 빠른 사전 이해도 선택을 연다. 이 경로는 LLM 조건 추출을 호출하지 않는다.
         boolean certMention = mentionsSqlD(message) || message.contains("정처기")
-                || message.contains("정보처리기사") || mentionsAdsp(message) || mentionsComputer1(message);
+                || message.contains("정보처리기사") || mentionsAdsp(message) || mentionsComputer1(message)
+                || mentionsComputer2(message) || mentionsSafety(message) || mentionsBigData(message);
         boolean planMention = message.contains("계획") || message.contains("공부")
                 || message.contains("준비") || message.contains("따고") || message.contains("따려")
                 || message.contains("시간 분배") || message.contains("시간배분");
 
         // [상담 도우미] 아래의 단어 규칙만으로는 엉뚱하게 갈리던 질문과, 계획 카드 조정 요청을 LLM 이 읽는다.
         //  - 분명한 요청은 지금처럼 LLM 없이 바로 처리한다:
-        //    "SQLD 계획 짜줘"(카드 열기), "3월 20일 시험, 하루 2시간"(Java 계산), 컴활 2급(미지원 안내)
+        //    "SQLD 계획 짜줘"(카드 열기), "3월 20일 시험, 하루 2시간"(Java 계산)
         //  - 계획 카드가 열려 있으면(앱이 plan 을 보냄) 조정 요청일 수 있으므로 항상 LLM 이 읽는다
         //  - 꺼져 있거나 실패하면 아무 일도 하지 않고 아래의 예전 흐름으로 내려간다
         PlanCard card = ChatAssistant.sanitize(request.plan());
         boolean hasCondition = current.examDate() != null || current.dailyMinutes() != null || current.examDatePast();
         boolean clearRequest = card == null && (
-                (COMPUTER2_WORD.matcher(message).find() && !mentionsComputer1(message))
-                        || (certMention && planMention && EXPLICIT_PLAN.matcher(message).find())
+                (certMention && planMention && EXPLICIT_PLAN.matcher(message).find())
                         || (!certMention && isPlan && (hasCondition || followUp)));
         if (!clearRequest && assistant.enabled()) {
             ChatAssistant.Result result = assistant.reply(message, turns, card,
-                    chatRepository.findPassCriteria(certId).orElse(null), today).orElse(null);
+                    chatRepository.findPassCriteria(certId).orElse(null),
+                    progress(loginUser.getUserId(), today), today).orElse(null);
             if (result != null) {
                 switch (result.intent()) {
                     case ANSWER, ADJUST_PLAN -> {
@@ -143,7 +148,14 @@ public class ChatServiceImpl implements ChatService {
                                 result.change());
                     }
                     case OPEN_PLAN_CARD -> {
-                        // 앱은 질문 글에서 자격증을 찾아 카드를 연다. 이름이 없으면 열 수 없으므로 되묻는다.
+                        // [12-02] 상담 도우미가 읽은 시험 이름을 앱에 알려 준다 → "에스큐엘디", "빅분기"처럼
+                        //         단어 목록에 없는 말로 써도 카드가 열린다. 못 읽었으면 예전처럼 앱이 질문 글에서 찾는다.
+                        if (!result.goals().isEmpty()) {
+                            chatRepository.insertMessage(conId, "assistant", AUTO_PLAN_TEXT);
+                            return new ChatResponse(AUTO_PLAN_TEXT, conId, 0, false, null, List.of(),
+                                    "AUTO_PLAN_SETUP", false, null, result.goals(),
+                                    result.goalMinutes().isEmpty() ? null : result.goalMinutes());
+                        }
                         return certMention ? reply(conId, AUTO_PLAN_TEXT, "AUTO_PLAN_SETUP")
                                 : reply(conId, WHICH_CERT_TEXT, null);
                     }
@@ -170,10 +182,18 @@ public class ChatServiceImpl implements ChatService {
             return reply(conId, "ADsP는 데이터 이해, 데이터분석 기획, 데이터분석 3과목입니다. "
                     + "'ADsP 계획 세워줘'라고 입력하면 직접 계산할 수 있어요.", null);
         }
-        if (COMPUTER2_WORD.matcher(message).find() && !mentionsComputer1(message)) {
-            // 지원하지 않는 자격증을 정보처리기사 계획으로 계산해 버리지 않게 막는다
-            return reply(conId, "컴퓨터활용능력 2급은 아직 지원하지 않습니다. "
-                    + "지금은 정보처리기사, SQLD, ADsP, 컴퓨터활용능력 1급 계획을 만들 수 있어요.", null);
+        // [12-02] 산업안전기사·빅데이터분석기사·컴활 2급도 별도 자격증이다 (상담 도우미가 꺼져 있을 때의 안내).
+        if (mentionsSafety(message)) {
+            return reply(conId, "산업안전기사는 필기 6과목과 실기 1과목입니다. "
+                    + "'산업안전기사 필기 계획 세워줘'라고 입력하면 직접 계산할 수 있어요.", null);
+        }
+        if (mentionsBigData(message)) {
+            return reply(conId, "빅데이터분석기사는 필기 4과목(빅데이터 분석 기획, 빅데이터 탐색, 빅데이터 모델링, "
+                    + "빅데이터 결과 해석)과 실기 1과목입니다. '빅분기 필기 계획 세워줘'라고 입력하면 직접 계산할 수 있어요.", null);
+        }
+        if (mentionsComputer2(message) && !mentionsComputer1(message)) {
+            return reply(conId, "컴퓨터활용능력 2급은 필기 2과목(컴퓨터 일반, 스프레드시트 일반)과 "
+                    + "실기 1과목(스프레드시트 실무)입니다. '컴활 2급 필기 계획 세워줘'라고 입력하면 직접 계산할 수 있어요.", null);
         }
         if (mentionsComputer1(message)) {
             return reply(conId, "컴퓨터활용능력 1급은 필기 3과목(컴퓨터 일반, 스프레드시트 일반, 데이터베이스 일반)과 "
@@ -229,6 +249,25 @@ public class ChatServiceImpl implements ChatService {
     }
 
     /**
+     * [12-02] 상담 도우미에 보여 줄 내 학습 현황: 지금 쓰는 계획, 밀린 시간, 최근 학습기록.
+     * 밀린 시간의 기준은 홈 화면의 재편성 추천과 같다. 읽지 못하면 null (그 자료 없이 답한다).
+     */
+    private String progress(long userId, LocalDate today) {
+        try {
+            ChatPlanStore.ReplanSource plan = planStore.findActiveForReplan(userId);
+            Map<LocalDate, Integer> doneByDay = planStore.doneByDay(userId,
+                    today.minusDays(StudyProgressBrief.PATTERN_DAYS), today);
+            if (plan == null || plan.tasks().isEmpty())
+                return StudyProgressBrief.describe(null, List.of(), 0, Map.of(), doneByDay, today);
+            return StudyProgressBrief.describe(plan.planName(), plan.tasks(),
+                    planStore.doneMinutes(userId, plan.startDate(), today),
+                    planStore.doneBySubject(userId, plan.planId()), doneByDay, today);
+        } catch (org.springframework.dao.DataAccessException e) {
+            return null;
+        }
+    }
+
+    /**
      * [11-22] 과목 비율: 통합 플래너(applyReference)와 같은 StudyReference.subjects() 의 시간을 쓴다 (수집 데이터 기반).
      * 값이 없거나 조회에 실패하면 빈 값 → PlanCalculator 가 예전처럼 과목을 똑같이 나눈다.
      */
@@ -259,7 +298,8 @@ public class ChatServiceImpl implements ChatService {
     }
 
     /** 기본 안내. 범위 밖 질문에도 LLM 이 쓴 문장 대신 이 문구로 답한다. */
-    private static final String GUIDE_TEXT = "정보처리기사 필기·실기, SQLD, ADsP, 컴퓨터활용능력 1급 학습계획을 도와드릴 수 있어요. "
+    private static final String GUIDE_TEXT = "정보처리기사, SQLD, ADsP, 컴퓨터활용능력 1급·2급, 산업안전기사, "
+            + "빅데이터분석기사 학습계획을 도와드릴 수 있어요. "
             + "자격증은 3개까지 묶을 수 있습니다. 예: '정처기 필기랑 SQLD, ADsP 같이 계획 짜줘'. "
             + "'통합 학습계획' 탭에서 자격증별 시험일과 과목별 사전 이해도를 직접 고를 수도 있어요. "
             + "단일 정보처리기사 계획은 시험일을 알려 주시면 학습 프로필의 하루 가능시간을 먼저 확인합니다.";
@@ -269,14 +309,16 @@ public class ChatServiceImpl implements ChatService {
     private static final String AUTO_PLAN_TEXT = "말씀하신 자격증의 학습계획을 계산할게요. "
             + "2027년 시험일정이 확정되지 않은 경우 2026년 일정의 월/일을 옮긴 가상 목표일을 사용합니다. "
             + "먼저 하루 전체 공부 가능시간을 직접 선택한 뒤, 과목별 사전 이해도를 클릭해 주세요. "
-            + "자격증은 한 번에 3개까지 묶을 수 있고(정처기·SQLD·ADsP·컴활 1급), 묶은 자격증은 선택한 하루 시간을 "
+            + "자격증은 한 번에 3개까지 묶을 수 있고, 묶은 자격증은 선택한 하루 시간을 "
             + "함께 사용하며 나머지 시간 배분은 Java가 계산합니다.";
 
     private static final String WHICH_CERT_TEXT = "어떤 자격증의 학습계획을 만들까요? "
-            + "정보처리기사, SQLD, ADsP, 컴퓨터활용능력 1급 중에서 말씀해 주세요. 예: 'SQLD 계획 짜줘'.";
+            + "정보처리기사, SQLD, ADsP, 컴퓨터활용능력 1급·2급, 산업안전기사, 빅데이터분석기사 중에서 말씀해 주세요. "
+            + "예: 'SQLD 계획 짜줘'.";
 
     private static final String UNSUPPORTED_TEXT = "말씀하신 자격증은 아직 지원하지 않습니다. "
-            + "지금은 정보처리기사, SQLD, ADsP, 컴퓨터활용능력 1급의 학습 상담과 계획을 도와드릴 수 있어요.";
+            + "지금은 정보처리기사, SQLD, ADsP, 컴퓨터활용능력 1급·2급, 산업안전기사, 빅데이터분석기사의 "
+            + "학습 상담과 계획을 도와드릴 수 있어요.";
 
     /** 계획을 만들어 달라는 뜻이 분명한 말 → LLM 없이 바로 계획 카드를 연다 */
     private static final java.util.regex.Pattern EXPLICIT_PLAN =
@@ -289,7 +331,7 @@ public class ChatServiceImpl implements ChatService {
 
     private static final java.util.regex.Pattern ADSP_WORD =
             java.util.regex.Pattern.compile("(?i)ADsP|데이터\\s*분석\\s*준\\s*전문가");
-    /** "컴활 2급"만 말한 경우는 지원 대상(1급)이 아니다. 급수를 말하지 않으면 1급으로 본다. */
+    /** "컴활 2급"은 2급이다. 급수를 말하지 않으면 1급으로 본다. */
     private static final java.util.regex.Pattern COMPUTER1_WORD =
             java.util.regex.Pattern.compile("(?:컴활|컴퓨터\\s*활용\\s*능력)(?!\\s*2\\s*급)");
 
@@ -299,6 +341,23 @@ public class ChatServiceImpl implements ChatService {
     /** chatbot.js 의 자격증 찾기 규칙과 같아야 한다 (서버가 플래너를 열었는데 화면이 자격증을 못 찾는 일 방지). */
     static boolean mentionsAdsp(String message) {
         return message != null && ADSP_WORD.matcher(message).find();
+    }
+
+    private static final java.util.regex.Pattern SAFETY_WORD =
+            java.util.regex.Pattern.compile("산업\\s*안전\\s*기사|산안기");
+    private static final java.util.regex.Pattern BIGDATA_WORD =
+            java.util.regex.Pattern.compile("빅분기|빅데이터\\s*분석\\s*기사");
+
+    static boolean mentionsComputer2(String message) {
+        return message != null && COMPUTER2_WORD.matcher(message).find();
+    }
+
+    static boolean mentionsSafety(String message) {
+        return message != null && SAFETY_WORD.matcher(message).find();
+    }
+
+    static boolean mentionsBigData(String message) {
+        return message != null && BIGDATA_WORD.matcher(message).find();
     }
 
     static boolean mentionsComputer1(String message) {

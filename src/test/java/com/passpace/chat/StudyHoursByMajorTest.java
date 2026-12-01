@@ -104,10 +104,15 @@ class StudyHoursByMajorTest {
                 .catalog(loginUser(MajorType.NON_MAJOR)).getBody()).getData();
         // 기존 3개의 이름·키·순서는 그대로, 새 자격증은 그 뒤에 붙는다
         assertEquals(List.of("demo-SQLD-WRITTEN", "demo-IPE-WRITTEN", "demo-IPE-PRACTICAL",
-                        "demo-ADSP-WRITTEN", "demo-CA1-WRITTEN", "demo-CA1-PRACTICAL"),
+                        "demo-ADSP-WRITTEN", "demo-CA1-WRITTEN", "demo-CA1-PRACTICAL",
+                        // [12-02] 산업안전기사·컴활 2급·빅데이터분석기사
+                        "demo-SAFETY-WRITTEN", "demo-SAFETY-PRACTICAL", "demo-CA2-WRITTEN", "demo-CA2-PRACTICAL",
+                        "demo-BIGDATA-WRITTEN", "demo-BIGDATA-PRACTICAL"),
                 catalog.goals().stream().map(MultiGoalPlannerController.GoalCatalog::key).toList());
         assertEquals(List.of("SQLD", "정보처리기사 필기 (2027~)", "정보처리기사 실기",
-                        "ADsP", "컴퓨터활용능력 1급 필기", "컴퓨터활용능력 1급 실기"),
+                        "ADsP", "컴퓨터활용능력 1급 필기", "컴퓨터활용능력 1급 실기",
+                        "산업안전기사 필기", "산업안전기사 실기", "컴퓨터활용능력 2급 필기", "컴퓨터활용능력 2급 실기",
+                        "빅데이터분석기사 필기", "빅데이터분석기사 실기"),
                 catalog.goals().stream().map(MultiGoalPlannerController.GoalCatalog::certificationName).toList());
         for (var goal : catalog.goals()) {
             assertFalse(goal.subjects().isEmpty());

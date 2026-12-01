@@ -18,6 +18,9 @@ class StudyHoursEvidenceTest {
         assertEquals(1, e.baselineAuthors());
         assertEquals(23.93, e.subjects().stream().mapToDouble(
                 StudyHoursEvidence.SubjectEstimate::hours).sum(), 0.02);
+        // [12-02] 합쳐진 '소프트웨어 개발'만 두 배가 되지 않게 4과목 균등 분배
+        assertEquals(1, e.subjects().stream().map(StudyHoursEvidence.SubjectEstimate::hours).distinct().count());
+        assertEquals(5.98, e.subjects().get(0).hours(), 0.001);
         assertTrue(e.warning().contains("평균"));
     }
 
@@ -76,6 +79,29 @@ class StudyHoursEvidenceTest {
             assertTrue(e.baselineAuthors() < 50);
             assertTrue(e.observations().stream().allMatch(o -> o.url().startsWith("https://")));
             assertTrue(e.subjects().stream().allMatch(s -> s.hours() > 0));
+            assertTrue(e.warning().contains("50명"));
+        }
+    }
+
+    @Test
+    void newThreeCertificatesUseCollectedMedianSplitEvenlyAndAreMarkedProvisional() {
+        // [12-02] 산업안전기사·컴활 2급·빅데이터분석기사: 수집 후기 중앙값을 과목 수대로 나눈 잠정값
+        var safety = StudyHoursEvidence.industrialSafetyWritten();
+        assertEquals(6, safety.subjects().size());
+        assertEquals(59.5, safety.referenceTotalHours());
+        assertEquals(1, safety.subjects().stream().map(StudyHoursEvidence.SubjectEstimate::hours).distinct().count());
+        assertEquals(List.of("컴퓨터 일반", "스프레드시트 일반"), StudyHoursEvidence.computerLiteracy2Written()
+                .subjects().stream().map(StudyHoursEvidence.SubjectEstimate::name).toList());
+        assertEquals(List.of(7.0, 7.0, 7.0, 7.0), StudyHoursEvidence.bigDataWritten()
+                .subjects().stream().map(StudyHoursEvidence.SubjectEstimate::hours).toList());
+        for (var e : List.of(safety, StudyHoursEvidence.industrialSafetyPractical(),
+                StudyHoursEvidence.computerLiteracy2Written(), StudyHoursEvidence.computerLiteracy2Practical(),
+                StudyHoursEvidence.bigDataWritten(), StudyHoursEvidence.bigDataPractical())) {
+            assertTrue(StudyHoursEvidence.usesOfficialWeights(e));
+            assertEquals(e.referenceTotalHours(), e.subjects().stream().mapToDouble(
+                    StudyHoursEvidence.SubjectEstimate::hours).sum(), 0.05);
+            assertTrue(e.subjects().stream().allMatch(s -> s.directAuthorCount() == 0 && s.hours() > 0));
+            assertTrue(e.baselineAuthors() < 50);
             assertTrue(e.warning().contains("50명"));
         }
     }

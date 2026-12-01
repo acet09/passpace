@@ -7,6 +7,10 @@ import com.passpace.client.ClaudeClient;
 import com.passpace.dto.chat.ChatDtos.ChatTurn;
 import com.passpace.dto.chat.ChatDtos.PlanCard;
 import com.passpace.dto.chat.ChatDtos.PlanCardExam;
+import com.passpace.dto.chat.ChatDtos.PlanCardGoalResult;
+import com.passpace.dto.chat.ChatDtos.PlanCardResult;
+import com.passpace.dto.chat.ChatDtos.PlanCardSubject;
+import com.passpace.dto.chat.ChatDtos.PlanLevel;
 import com.passpace.dto.chat.ChatDtos.PlanChange;
 import com.passpace.dto.chat.ChatDtos.PlanPeriod;
 import com.passpace.error.exception.LlmUnavailableException;
@@ -34,6 +38,8 @@ import java.util.TreeSet;
  * [동건] 상담 도우미: 정해진 문구로만 답하던 자리와 계획 카드 조정 요청을 LLM 이 읽는다.
  *
  *  - LLM 은 "무슨 요청인가(intent)"와 답변 문장, 계획 카드에서 바꿀 값만 낸다 (JSON 스키마 강제, 1회 호출)
+ *  - [12-02] 내 학습 현황(지금 쓰는 계획·학습기록, StudyProgressBrief)과 계획 카드의 계산 결과·과목 이해도도 함께 보여 준다
+ *    → 진행 상황·밀린 계획 상담, 계산 결과 해설, 말로 이해도 바꾸기
  *  - 계획 숫자는 여기서 계산하지 않는다. 바꿀 값은 Java 가 범위를 확인한 것만 앱으로 보내고, 계산은 기존 플래너가 한다
  *  - 범위 밖 질문·지원하지 않는 자격증은 LLM 이 쓴 문장을 쓰지 않고 ChatServiceImpl 의 정해진 문구로 답한다
  *  - 답변에 자료에 없는 숫자가 있으면 1회 다시 요청하고, 그래도 있으면 버린다 (NumberGuard)
@@ -46,9 +52,38 @@ public class ChatAssistant {
     /** LLM 이 고르는 요청 종류 */
     public enum Intent { ANSWER, OPEN_PLAN_CARD, TEXT_PLAN, ADJUST_PLAN, UNSUPPORTED_CERT, OUT_OF_SCOPE }
 
-    /** @param change ADJUST_PLAN 일 때만 값이 있다 */
-    public record Result(Intent intent, String answer, PlanChange change) {
+    /**
+     * @param change ADJUST_PLAN 일 때만 값이 있다
+     * @param goals  OPEN_PLAN_CARD 일 때 질문에서 읽은 시험 이름 ({@link #GOAL_NAMES} 중에서, 못 읽었으면 빈 목록)
+     * @param goalMinutes 시험 이름 → 하루 시간(분). 질문에서 자격증마다 시간을 따로 말했을 때만 (goals 의 모든 시험, 아니면 빈 값)
+     */
+    public record Result(Intent intent, String answer, PlanChange change, List<String> goals,
+                         Map<String, Integer> goalMinutes) {
+        public Result(Intent intent, String answer, PlanChange change) {
+            this(intent, answer, change, List.of(), Map.of());
+        }
     }
+
+    private record Goal(String name, StudyHoursEvidence.CertificateEstimate estimate) {
+    }
+
+    /** 지원 시험 (플래너 카탈로그 MultiGoalPlannerController.SPECS 와 같은 이름이어야 한다 — 테스트로 확인) */
+    private static final List<Goal> GOALS = List.of(
+            new Goal("정보처리기사 필기 (2027~)", StudyHoursEvidence.informationProcessingWritten2027()),
+            new Goal("정보처리기사 실기", StudyHoursEvidence.informationProcessingPractical()),
+            new Goal("SQLD", StudyHoursEvidence.sqld()),
+            new Goal("ADsP", StudyHoursEvidence.adsp()),
+            new Goal("컴퓨터활용능력 1급 필기", StudyHoursEvidence.computerLiteracy1Written()),
+            new Goal("컴퓨터활용능력 1급 실기", StudyHoursEvidence.computerLiteracy1Practical()),
+            new Goal("산업안전기사 필기", StudyHoursEvidence.industrialSafetyWritten()),
+            new Goal("산업안전기사 실기", StudyHoursEvidence.industrialSafetyPractical()),
+            new Goal("컴퓨터활용능력 2급 필기", StudyHoursEvidence.computerLiteracy2Written()),
+            new Goal("컴퓨터활용능력 2급 실기", StudyHoursEvidence.computerLiteracy2Practical()),
+            new Goal("빅데이터분석기사 필기", StudyHoursEvidence.bigDataWritten()),
+            new Goal("빅데이터분석기사 실기", StudyHoursEvidence.bigDataPractical()));
+
+    /** 상담 도우미가 고를 수 있는 시험 이름 */
+    static final List<String> GOAL_NAMES = GOALS.stream().map(Goal::name).toList();
 
     /** 계획 카드에서 고를 수 있는 가장 먼 끝낼 날짜 (앱의 날짜 선택 범위와 같다) */
     static final int MAX_PLAN_DAYS = 540;
@@ -57,6 +92,9 @@ public class ChatAssistant {
     private static final long MAX_TOKENS = 2500;
     private static final int TURN_CHARS = 600;
     private static final int MAX_CARD_EXAMS = 6;
+    private static final int MAX_CARD_SUBJECTS = 12;
+    /** 계획 한 건의 시간(분) 상한: 540일 × 하루 960분 */
+    private static final int MAX_PLAN_MINUTES = MAX_PLAN_DAYS * 960;
 
     private static final Logger log = LoggerFactory.getLogger(ChatAssistant.class);
 
@@ -83,12 +121,13 @@ public class ChatAssistant {
      * @param history      같은 대화방의 앞 대화 (오래된 것부터, 이번 질문은 빼고)
      * @param card         {@link #sanitize} 를 거친 계획 카드 (없으면 null)
      * @param passCriteria 정보처리기사 합격 기준 문장 (DB, 없으면 null)
+     * @param progress     내 학습 현황 글 ({@link StudyProgressBrief}, 읽지 못했으면 null)
      * @return 쓸 수 있는 결과가 없으면 빈 값 → 호출한 쪽은 예전 흐름으로 답한다
      */
     public Optional<Result> reply(String message, List<ChatTurn> history, PlanCard card,
-                                  String passCriteria, LocalDate today) {
+                                  String passCriteria, String progress, LocalDate today) {
         if (!enabled()) return Optional.empty();
-        String content = userContent(message, history, card, passCriteria, today);
+        String content = userContent(message, history, card, passCriteria, progress, today);
         Set<String> allowed = numberGuard.allowedNumbers(content);
         try {
             Optional<Result> result = ask(content, card, today);
@@ -130,10 +169,16 @@ public class ChatAssistant {
 
     static String userContent(String message, List<ChatTurn> history, PlanCard card,
                               String passCriteria, LocalDate today) {
+        return userContent(message, history, card, passCriteria, null, today);
+    }
+
+    static String userContent(String message, List<ChatTurn> history, PlanCard card,
+                              String passCriteria, String progress, LocalDate today) {
         StringBuilder sb = new StringBuilder("[자료]\n")
                 .append("오늘: ").append(today).append(" (")
                 .append(today.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.KOREAN)).append(")\n")
                 .append(facts(today, passCriteria));
+        sb.append("\n[내 학습 현황]\n").append(progress == null || progress.isBlank() ? "자료 없음\n" : progress);
         sb.append("\n[이전 대화]\n");
         if (history == null || history.isEmpty()) sb.append("없음\n");
         else for (ChatTurn turn : history) {
@@ -148,15 +193,7 @@ public class ChatAssistant {
 
     /** 지원 자격증의 과목·잠정 기준시간·임시 목표일. 플래너 카탈로그와 같은 근거를 쓴다. */
     static String facts(LocalDate today, String passCriteria) {
-        record Goal(String name, StudyHoursEvidence.CertificateEstimate estimate) {
-        }
-        List<Goal> goals = List.of(
-                new Goal("정보처리기사 필기 (2027~)", StudyHoursEvidence.informationProcessingWritten2027()),
-                new Goal("정보처리기사 실기", StudyHoursEvidence.informationProcessingPractical()),
-                new Goal("SQLD", StudyHoursEvidence.sqld()),
-                new Goal("ADsP", StudyHoursEvidence.adsp()),
-                new Goal("컴퓨터활용능력 1급 필기", StudyHoursEvidence.computerLiteracy1Written()),
-                new Goal("컴퓨터활용능력 1급 실기", StudyHoursEvidence.computerLiteracy1Practical()));
+        List<Goal> goals = GOALS;
         StringBuilder sb = new StringBuilder("지원 시험과 과목 (괄호 안은 잠정 기준시간, 합격 보장 시간이 아님):\n");
         for (Goal goal : goals) {
             sb.append("- ").append(goal.name()).append(": ");
@@ -169,6 +206,10 @@ public class ChatAssistant {
             if (suggestion != null && suggestion.targetDate() != null)
                 sb.append(" / 임시 목표일 ").append(suggestion.targetDate()).append(" (공식 시험일 아님)");
             else if (suggestion != null) sb.append(" / ").append(suggestion.notice());
+            // 과목이 여럿이면 합계도 적어 둔다 (LLM 이 더해서 새 숫자를 만들지 않게)
+            if (goal.estimate().subjects().size() > 1)
+                sb.append(" / 과목 합계 ").append(AnswerComposer.num(Math.round(goal.estimate().subjects().stream()
+                        .mapToDouble(StudyHoursEvidence.SubjectEstimate::hours).sum() * 10) / 10.0)).append("시간");
             sb.append("\n");
         }
         sb.append("정보처리기사 합격 기준: ")
@@ -182,13 +223,15 @@ public class ChatAssistant {
         for (PlanCardExam exam : card.exams())
             sb.append("- key=").append(exam.key()).append(" / ").append(exam.name())
                     .append(" / 공부 시작일 ").append(exam.startDate() == null ? "미정" : exam.startDate())
-                    .append(" / 끝낼 날짜 ").append(exam.endDate() == null ? "미정" : exam.endDate()).append("\n");
+                    .append(" / 끝낼 날짜 ").append(exam.endDate() == null ? "미정" : exam.endDate())
+                    .append(exam.dailyMinutes() == null ? "" : " / 이 시험의 하루 시간 " + exam.dailyMinutes() + "분").append("\n")
+                    .append(describeSubjects(exam));
         if (card.weekdayMinutes() != null && !card.weekdayMinutes().isEmpty()) {
             sb.append("시간 방식: 요일별 시간 (적히지 않은 요일은 쉬는 날)\n");
             card.weekdayMinutes().forEach((day, minutes) ->
                     sb.append("  ").append(dayName(day)).append("(").append(day).append("): ").append(minutes).append("분\n"));
         } else if (Boolean.TRUE.equals(card.split())) {
-            sb.append("시간 방식: 자격증별 시간 (채팅에서 바꿀 수 없음)\n");
+            sb.append("시간 방식: 자격증별 시간\n");
         } else {
             sb.append("시간 방식: 하루 공부시간 ")
                     .append(card.dailyMinutes() == null ? "미정" : card.dailyMinutes() + "분").append("\n");
@@ -196,8 +239,44 @@ public class ChatAssistant {
         if (card.weekdays() != null && !card.weekdays().isEmpty())
             sb.append("공부 요일: ").append(card.weekdays()).append(" (1=월 … 7=일)\n");
         sb.append(Boolean.TRUE.equals(card.calculated()) ? "상태: 한 번 계산한 카드\n" : "상태: 아직 계산하지 않은 카드\n");
+        if (card.result() != null) sb.append(describe(card.result(), card));
         return sb.toString();
     }
+
+    private static String describeSubjects(PlanCardExam exam) {
+        if (exam.subjects() == null || exam.subjects().isEmpty()) return "";
+        List<String> items = new ArrayList<>();
+        for (PlanCardSubject s : exam.subjects())
+            items.add(s.name() + "=" + (s.level() == null ? "아직 안 고름" : s.level() + "(" + LEVEL_NAMES[s.level() - 1] + ")"));
+        return "  과목 이해도: " + String.join(", ", items) + "\n";
+    }
+
+    /** 계산 결과 요약. Java(플래너)가 계산한 값을 앱이 옮겨 적은 것이다. */
+    private static String describe(PlanCardResult r, PlanCard card) {
+        StringBuilder sb = new StringBuilder("계산 결과 (지금 카드 값으로 계산한 것. 카드 값을 바꾸면 다시 계산됨):\n");
+        if (r.requiredMinutes() != null)
+            sb.append("  필요한 공부시간 합계 ").append(StudyProgressBrief.minutes(r.requiredMinutes())).append("\n");
+        if (r.studyDays() != null) sb.append("  공부가 배정된 날 ").append(r.studyDays()).append("일\n");
+        int shortfall = r.shortfallMinutes() == null ? 0 : r.shortfallMinutes();
+        sb.append("  ").append(Boolean.FALSE.equals(r.feasible()) || shortfall > 0
+                ? "기간 안에 다 배정하지 못함: 배정하지 못한 시간 " + StudyProgressBrief.minutes(shortfall)
+                : "기간 안에 모두 배정됨 (부족한 시간 없음)").append("\n");
+        if (r.minimumDailyMinutes() != null && r.additionalDailyMinutes() != null && r.additionalDailyMinutes() > 0)
+            sb.append("  부족하지 않으려면 하루 합계 최소 ").append(StudyProgressBrief.minutes(r.minimumDailyMinutes()))
+                    .append(" 필요 (지금보다 하루 ").append(StudyProgressBrief.minutes(r.additionalDailyMinutes())).append(" 더)\n");
+        if (r.goals() != null)
+            for (PlanCardGoalResult g : r.goals()) {
+                PlanCardExam exam = card.exams().stream().filter(e -> e.key().equals(g.key())).findFirst().orElse(null);
+                if (exam == null) continue;
+                sb.append("  - ").append(exam.name()).append(": 필요 ")
+                        .append(StudyProgressBrief.minutes(g.requiredMinutes() == null ? 0 : g.requiredMinutes()))
+                        .append(" / 배정하지 못한 시간 ")
+                        .append(StudyProgressBrief.minutes(g.shortfallMinutes() == null ? 0 : g.shortfallMinutes())).append("\n");
+            }
+        return sb.toString();
+    }
+
+    private static final String[] LEVEL_NAMES = {"낯섦", "보통", "익숙함"};
 
     /** 반영할 변경을 글로 적는다 → 답변이 이 숫자("180분", "3시간", 날짜)를 말하는 것은 허용한다 */
     static String describe(PlanChange change) {
@@ -209,6 +288,10 @@ public class ChatAssistant {
             change.weekdayMinutes().forEach((day, minutes) -> sb.append(day).append(' ').append(minutesText(minutes)).append(' '));
         if (change.periods() != null)
             for (PlanPeriod p : change.periods()) sb.append(p.startDate()).append(' ').append(p.endDate()).append(' ');
+        if (change.examMinutes() != null) {
+            change.examMinutes().values().forEach(minutes -> sb.append(minutesText(minutes)).append(' '));
+            sb.append(minutesText(change.examMinutes().values().stream().mapToInt(Integer::intValue).sum())).append(' ');
+        }
         return sb.toString();
     }
 
@@ -247,8 +330,16 @@ public class ChatAssistant {
             if (exam == null || exam.key() == null || exam.key().isBlank() || exam.name() == null) continue;
             if (exams.size() == MAX_CARD_EXAMS) break;
             LocalDate start = date(exam.startDate()), end = date(exam.endDate());
+            List<PlanCardSubject> subjects = new ArrayList<>();
+            if (exam.subjects() != null)
+                for (PlanCardSubject s : exam.subjects()) {
+                    if (s == null || s.name() == null || s.name().isBlank() || subjects.size() == MAX_CARD_SUBJECTS) continue;
+                    subjects.add(new PlanCardSubject(oneLine(s.name(), 60),
+                            s.level() != null && s.level() >= 1 && s.level() <= 3 ? s.level() : null));
+                }
             exams.add(new PlanCardExam(oneLine(exam.key(), 60), oneLine(exam.name(), 60),
-                    start == null ? null : start.toString(), end == null ? null : end.toString()));
+                    start == null ? null : start.toString(), end == null ? null : end.toString(), subjects,
+                    Boolean.TRUE.equals(card.split()) && validMinutes(exam.dailyMinutes()) ? exam.dailyMinutes() : null));
         }
         if (exams.isEmpty()) return null;
         Map<String, Integer> perDay = null;
@@ -262,7 +353,26 @@ public class ChatAssistant {
         List<Integer> weekdays = card.weekdays() == null ? List.of()
                 : card.weekdays().stream().filter(d -> d != null && d >= 1 && d <= 7).distinct().sorted().toList();
         return new PlanCard(exams, validMinutes(card.dailyMinutes()) ? card.dailyMinutes() : null, weekdays,
-                perDay, Boolean.TRUE.equals(card.split()), Boolean.TRUE.equals(card.calculated()));
+                perDay, Boolean.TRUE.equals(card.split()), Boolean.TRUE.equals(card.calculated()),
+                Boolean.TRUE.equals(card.calculated()) ? sanitize(card.result()) : null);
+    }
+
+    /** 계산 결과는 0 이상, 계획 한 건이 가질 수 있는 시간 이하의 값만 남긴다. */
+    private static PlanCardResult sanitize(PlanCardResult r) {
+        if (r == null) return null;
+        List<PlanCardGoalResult> goals = new ArrayList<>();
+        if (r.goals() != null)
+            for (PlanCardGoalResult g : r.goals())
+                if (g != null && g.key() != null && goals.size() < MAX_CARD_EXAMS)
+                    goals.add(new PlanCardGoalResult(oneLine(g.key(), 60), amount(g.requiredMinutes(), MAX_PLAN_MINUTES),
+                            amount(g.shortfallMinutes(), MAX_PLAN_MINUTES)));
+        return new PlanCardResult(amount(r.requiredMinutes(), MAX_PLAN_MINUTES), amount(r.shortfallMinutes(), MAX_PLAN_MINUTES),
+                r.feasible(), amount(r.minimumDailyMinutes(), 1440), amount(r.additionalDailyMinutes(), 1440),
+                amount(r.studyDays(), MAX_PLAN_DAYS + 1), goals);
+    }
+
+    private static Integer amount(Integer value, int max) {
+        return value != null && value >= 0 && value <= max ? value : null;
     }
 
     /** LLM 의 JSON 을 읽는다. 쓸 수 없으면 빈 값. */
@@ -275,8 +385,23 @@ public class ChatAssistant {
         }
         String answer = node.path("answer").asText("").strip();
         return switch (intent) {
-            case OPEN_PLAN_CARD, TEXT_PLAN, UNSUPPORTED_CERT, OUT_OF_SCOPE ->
-                    Optional.of(new Result(intent, "", null));
+            case OPEN_PLAN_CARD -> {
+                // 질문에서 읽은 시험: 지원 목록에 있는 이름만, 중복 없이
+                List<String> goals = new ArrayList<>();
+                for (JsonNode goal : node.path("planGoals"))
+                    if (GOAL_NAMES.contains(goal.asText("")) && !goals.contains(goal.asText())) goals.add(goal.asText());
+                // 자격증별 시간: 읽은 시험 모두에 30~960분이 있고 합이 960분 이하일 때만 쓴다 (일부만 있으면 버린다)
+                Map<String, Integer> minutes = new TreeMap<>();
+                for (JsonNode item : node.path("planGoalMinutes")) {
+                    String goal = item.path("goal").asText("");
+                    if (goals.contains(goal) && validMinutes(item.path("minutes").asInt(0)))
+                        minutes.putIfAbsent(goal, item.path("minutes").asInt());
+                }
+                boolean complete = goals.size() >= 2 && minutes.size() == goals.size()
+                        && minutes.values().stream().mapToInt(Integer::intValue).sum() <= MAX_DAILY;
+                yield Optional.of(new Result(intent, "", null, List.copyOf(goals), complete ? Map.copyOf(minutes) : Map.of()));
+            }
+            case TEXT_PLAN, UNSUPPORTED_CERT, OUT_OF_SCOPE -> Optional.of(new Result(intent, "", null));
             case ANSWER -> answer.isEmpty() ? Optional.empty() : Optional.of(new Result(intent, answer, null));
             case ADJUST_PLAN -> {
                 // 반영할 값이 하나도 없는데 "바꿨어요"라고 답하는 일을 막는다
@@ -287,7 +412,10 @@ public class ChatAssistant {
         };
     }
 
-    /** 범위를 벗어난 값은 버린다 (하루 30~960분, 요일 1~7, 끝낼 날짜는 오늘 뒤 540일 이내, 시작일 < 끝낼 날짜). */
+    /**
+     * 범위를 벗어난 값은 버린다 (하루 30~960분, 요일 1~7, 끝낼 날짜는 오늘 뒤 540일 이내, 시작일 < 끝낼 날짜,
+     * 이해도는 카드에 있는 시험·과목의 1~3).
+     */
     static PlanChange validChange(JsonNode node, PlanCard card, LocalDate today) {
         Integer daily = null;
         int minutes = node.path("dailyMinutes").asInt(0);
@@ -324,7 +452,43 @@ public class ChatAssistant {
             if (newStart != null && newEnd != null && !newStart.isBefore(newEnd)) continue;
             periods.add(new PlanPeriod(key, start == null ? null : start.toString(), end == null ? null : end.toString()));
         }
-        return new PlanChange(daily, weekdays, perDay.isEmpty() ? null : perDay, periods.isEmpty() ? null : periods);
+
+        List<PlanLevel> levels = new ArrayList<>();
+        for (JsonNode item : node.path("levels")) {
+            String key = item.path("examKey").asText(""), subject = item.path("subject").asText("").strip();
+            int level = item.path("level").asInt(0);
+            PlanCardExam exam = card.exams().stream().filter(e -> e.key().equals(key)).findFirst().orElse(null);
+            if (exam == null || exam.subjects() == null || level < 1 || level > 3) continue;
+            // 카드에 있는 과목 이름 그대로여야 한다. 지금 값과 같으면 바꿀 것이 없다.
+            PlanCardSubject current = exam.subjects().stream().filter(s -> s.name().equals(subject)).findFirst().orElse(null);
+            if (current == null || Integer.valueOf(level).equals(current.level())) continue;
+            if (levels.stream().anyMatch(l -> l.key().equals(key) && l.subject().equals(subject))) continue;
+            levels.add(new PlanLevel(key, subject, level));
+        }
+
+        // 자격증별 시간: 말한 시험만 바꾸고 나머지는 카드의 지금 값을 쓴다. 모든 시험의 시간이 정해지고
+        // 합이 960분 이하일 때만 반영한다. 요일별 시간과는 함께 쓸 수 없다 (요일별 시간이 우선).
+        Map<String, Integer> examMinutes = new TreeMap<>();
+        for (JsonNode item : node.path("examMinutes")) {
+            String key = item.path("examKey").asText("");
+            if (card.exams().stream().anyMatch(e -> e.key().equals(key)) && validMinutes(item.path("minutes").asInt(0)))
+                examMinutes.putIfAbsent(key, item.path("minutes").asInt());
+        }
+        if (!examMinutes.isEmpty() && perDay.isEmpty() && card.exams().size() >= 2 && card.weekdayMinutes() == null) {
+            boolean changed = false;
+            for (PlanCardExam exam : card.exams()) {
+                Integer given = examMinutes.get(exam.key());
+                if (given == null && exam.dailyMinutes() != null) examMinutes.put(exam.key(), exam.dailyMinutes());
+                else if (given != null && !given.equals(exam.dailyMinutes())) changed = true;
+            }
+            if (!changed || examMinutes.size() != card.exams().size()
+                    || examMinutes.values().stream().mapToInt(Integer::intValue).sum() > MAX_DAILY) examMinutes.clear();
+            else daily = null;   // 하루 총 시간은 자격증별 시간의 합으로 정해진다
+        } else {
+            examMinutes.clear();
+        }
+        return new PlanChange(daily, weekdays, perDay.isEmpty() ? null : perDay, periods.isEmpty() ? null : periods,
+                levels.isEmpty() ? null : levels, examMinutes.isEmpty() ? null : examMinutes);
     }
 
     private static boolean validMinutes(Integer minutes) {
@@ -344,6 +508,18 @@ public class ChatAssistant {
     private static final Map<String, Object> SCHEMA = Map.of(
             "type", "object",
             "properties", Map.of(
+                    "planGoals", Map.of("type", "array", "items", Map.of("type", "string", "enum", GOAL_NAMES)),
+                    "planGoalMinutes", Map.of("type", "array", "items", Map.of(
+                            "type", "object",
+                            "properties", Map.of("goal", Map.of("type", "string", "enum", GOAL_NAMES),
+                                    "minutes", Map.of("type", "integer")),
+                            "required", List.of("goal", "minutes"),
+                            "additionalProperties", false)),
+                    "examMinutes", Map.of("type", "array", "items", Map.of(
+                            "type", "object",
+                            "properties", Map.of("examKey", Map.of("type", "string"), "minutes", Map.of("type", "integer")),
+                            "required", List.of("examKey", "minutes"),
+                            "additionalProperties", false)),
                     "intent", Map.of("type", "string", "enum", List.of("ANSWER", "OPEN_PLAN_CARD", "TEXT_PLAN",
                             "ADJUST_PLAN", "UNSUPPORTED_CERT", "OUT_OF_SCOPE")),
                     "answer", Map.of("type", "string"),
@@ -359,7 +535,14 @@ public class ChatAssistant {
                             "properties", Map.of("examKey", Map.of("type", "string"),
                                     "startDate", Map.of("type", "string"), "endDate", Map.of("type", "string")),
                             "required", List.of("examKey", "startDate", "endDate"),
+                            "additionalProperties", false)),
+                    "levels", Map.of("type", "array", "items", Map.of(
+                            "type", "object",
+                            "properties", Map.of("examKey", Map.of("type", "string"),
+                                    "subject", Map.of("type", "string"), "level", Map.of("type", "integer")),
+                            "required", List.of("examKey", "subject", "level"),
                             "additionalProperties", false))),
-            "required", List.of("intent", "answer", "dailyMinutes", "weekdays", "weekdayMinutes", "periods"),
+            "required", List.of("intent", "answer", "planGoals", "planGoalMinutes", "dailyMinutes", "weekdays",
+                    "weekdayMinutes", "periods", "levels", "examMinutes"),
             "additionalProperties", false);
 }

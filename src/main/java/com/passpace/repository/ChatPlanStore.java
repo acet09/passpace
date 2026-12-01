@@ -241,6 +241,19 @@ public class ChatPlanStore {
         return sum == null ? 0 : sum;
     }
 
+    /** 날짜 → 그날 기록한 공부 시간(분). from 부터 to 까지(둘 다 포함), 할 일에 연결하지 않은 기록도 센다. */
+    public Map<LocalDate, Integer> doneByDay(long userId, LocalDate from, LocalDate to) {
+        Map<LocalDate, Integer> done = new java.util.HashMap<>();
+        jdbc.query("""
+                SELECT study_date, COALESCE(SUM(actual_minutes), 0) AS minutes FROM STUDY_SESSIONS
+                WHERE user_id = ? AND study_date >= ? AND study_date <= ?
+                GROUP BY study_date
+                """, rs -> {
+            done.put(rs.getObject("study_date", LocalDate.class), rs.getInt("minutes"));
+        }, userId, Date.valueOf(from), Date.valueOf(to));
+        return done;
+    }
+
     /** "자격증|과목" → 이 계획의 그 과목 할 일에 연결해 기록한 시간(분) */
     public Map<String, Integer> doneBySubject(long userId, long planId) {
         Map<String, Integer> done = new java.util.HashMap<>();

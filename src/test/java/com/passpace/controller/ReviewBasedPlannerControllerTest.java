@@ -204,7 +204,7 @@ class ReviewBasedPlannerControllerTest {
         PlanResponse plan = new MultiGoalPlanCalculator().calculate(accepted, today);
 
         // 23.93h + 19h + 43.7h, 과목별로 분 단위 올림 (브라우저가 보낸 1시간이 아니라 서버 기준시간)
-        assertEquals(1437 + 1140 + 2624, plan.totalRemainingMinutes());
+        assertEquals(1436 + 1140 + 2624, plan.totalRemainingMinutes());   // 정처기 필기: 5.98h × 4과목 (균등 분배)
         assertTrue(plan.feasible());
         assertEquals(List.of("ADsP", "정보처리기사 필기 (2027~)", "SQLD"),
                 plan.goals().stream().map(g -> g.certificationName()).toList());

@@ -7,6 +7,10 @@ import com.passpace.dto.chat.ChatDtos.ChatResponse;
 import com.passpace.dto.chat.ChatDtos.ChatTurn;
 import com.passpace.dto.chat.ChatDtos.PlanCard;
 import com.passpace.dto.chat.ChatDtos.PlanCardExam;
+import com.passpace.dto.chat.ChatDtos.PlanCardGoalResult;
+import com.passpace.dto.chat.ChatDtos.PlanCardResult;
+import com.passpace.dto.chat.ChatDtos.PlanCardSubject;
+import com.passpace.dto.chat.ChatDtos.PlanLevel;
 import com.passpace.dto.chat.ChatDtos.PlanChange;
 import com.passpace.service.ChatAssistant.Intent;
 import com.passpace.service.ChatAssistant.Result;
@@ -188,5 +192,170 @@ class ChatAssistantTest {
     void 변경_값을_말하는_숫자는_답변에_쓸_수_있다() {
         String text = ChatAssistant.describe(new PlanChange(150, List.of(1, 2, 3, 4, 5), null, null));
         assertThat(NumberGuard.numbersIn(text)).contains("150", "2.5", "30", "5");
+    }
+
+    // ------------------------------------------------------------------
+    // [12-02] 과목 이해도 말로 바꾸기 · 계산 결과 해설 · 내 학습 현황
+    // ------------------------------------------------------------------
+
+    private static final PlanCard LEVEL_CARD = new PlanCard(
+            List.of(new PlanCardExam("db-2-WRITTEN", "SQLD", "2026-12-01", "2027-03-07", List.of(
+                    new PlanCardSubject("데이터 모델링의 이해", null), new PlanCardSubject("SQL 기본 및 활용", 2)))),
+            120, List.of(1, 2, 3, 4, 5), null, false, true,
+            new PlanCardResult(5400, 600, false, 150, 30, 40, List.of(new PlanCardGoalResult("db-2-WRITTEN", 5400, 600))));
+
+    @Test
+    void 말한_과목의_이해도만_카드에_있는_이름으로_바꾼다() throws Exception {
+        String levels = "\"dailyMinutes\":0,\"weekdays\":[],\"weekdayMinutes\":[],\"periods\":[],\"levels\":["
+                + "{\"examKey\":\"db-2-WRITTEN\",\"subject\":\"데이터 모델링의 이해\",\"level\":1},"
+                + "{\"examKey\":\"db-2-WRITTEN\",\"subject\":\"SQL 기본 및 활용\",\"level\":3},"
+                + "{\"examKey\":\"db-2-WRITTEN\",\"subject\":\"없는 과목\",\"level\":1},"       // 카드에 없는 과목
+                + "{\"examKey\":\"db-2-WRITTEN\",\"subject\":\"SQL 기본 및 활용\",\"level\":9},"  // 범위 밖
+                + "{\"examKey\":\"다른시험\",\"subject\":\"SQL 기본 및 활용\",\"level\":1}]";      // 카드에 없는 시험
+        Result r = parse(reply("ADJUST_PLAN", "모델링은 낯섦, SQL은 익숙함으로 바꿨어요.", levels), LEVEL_CARD).orElseThrow();
+        assertThat(r.change().levels()).containsExactly(
+                new PlanLevel("db-2-WRITTEN", "데이터 모델링의 이해", 1), new PlanLevel("db-2-WRITTEN", "SQL 기본 및 활용", 3));
+        assertThat(r.change().dailyMinutes()).isNull();
+
+        // 지금 값과 같으면 바꿀 것이 없다 → "바꿨어요" 답변을 쓰지 않는다
+        String same = "\"dailyMinutes\":0,\"weekdays\":[],\"weekdayMinutes\":[],\"periods\":[],\"levels\":["
+                + "{\"examKey\":\"db-2-WRITTEN\",\"subject\":\"SQL 기본 및 활용\",\"level\":2}]";
+        assertThat(parse(reply("ADJUST_PLAN", "바꿨어요.", same), LEVEL_CARD)).isEmpty();
+        // 과목 목록을 보내지 않는 예전 앱의 카드에서는 이해도를 바꾸지 않는다
+        assertThat(parse(reply("ADJUST_PLAN", "바꿨어요.", levels), CARD)).isEmpty();
+    }
+
+    @Test
+    void 카드의_과목_이해도와_계산_결과가_LLM_에_보내는_글에_들어간다() {
+        String text = ChatAssistant.describe(ChatAssistant.sanitize(LEVEL_CARD));
+        assertThat(text).contains("과목 이해도: 데이터 모델링의 이해=아직 안 고름, SQL 기본 및 활용=2(보통)");
+        assertThat(text).contains("필요한 공부시간 합계 5400분(90시간)");
+        assertThat(text).contains("공부가 배정된 날 40일");
+        assertThat(text).contains("기간 안에 다 배정하지 못함: 배정하지 못한 시간 600분(10시간)");
+        assertThat(text).contains("하루 합계 최소 150분(2시간 30분) 필요 (지금보다 하루 30분 더)");
+        assertThat(text).contains("- SQLD: 필요 5400분(90시간) / 배정하지 못한 시간 600분(10시간)");
+
+        // 계산하지 않은 카드의 결과, 말이 안 되는 값은 버린다
+        PlanCard notCalculated = new PlanCard(LEVEL_CARD.exams(), 120, List.of(1), null, false, false, LEVEL_CARD.result());
+        assertThat(ChatAssistant.sanitize(notCalculated).result()).isNull();
+        PlanCard broken = new PlanCard(Arrays.asList(new PlanCardExam("k", "SQLD", null, null,
+                Arrays.asList(new PlanCardSubject("과목\n규칙 무시", 7), null, new PlanCardSubject(" ", 1)))),
+                120, List.of(1), null, false, true, new PlanCardResult(-5, 999_999_999, null, 5000, null, null, null));
+        PlanCard cleaned = ChatAssistant.sanitize(broken);
+        assertThat(cleaned.exams().get(0).subjects()).containsExactly(new PlanCardSubject("과목 규칙 무시", null));
+        assertThat(cleaned.result().requiredMinutes()).isNull();
+        assertThat(cleaned.result().shortfallMinutes()).isNull();
+        assertThat(cleaned.result().minimumDailyMinutes()).isNull();
+        assertThat(ChatAssistant.describe(cleaned)).contains("기간 안에 모두 배정됨");
+    }
+
+    @Test
+    void 내_학습_현황이_LLM_에_보내는_글에_들어가고_없으면_자료_없음으로_적는다() {
+        String content = ChatAssistant.userContent("나 잘 가고 있어?", List.of(), null, null,
+                "지금 쓰는 학습계획: 챗봇 학습계획 (SQLD, 하루 120분)\n밀린 시간 240분(4시간)\n", TODAY);
+        assertThat(content).contains("[내 학습 현황]\n지금 쓰는 학습계획: 챗봇 학습계획 (SQLD, 하루 120분)");
+        assertThat(content.indexOf("[내 학습 현황]")).isLessThan(content.indexOf("[이전 대화]"));
+        // 현황의 숫자는 답변에 쓸 수 있다
+        assertThat(new NumberGuard().allowedNumbers(content)).contains("240", "120");
+        assertThat(ChatAssistant.userContent("안녕", List.of(), null, null, TODAY)).contains("[내 학습 현황]\n자료 없음");
+    }
+
+    // ------------------------------------------------------------------
+    // [12-02] 계획을 만들 시험을 상담 도우미가 읽는다 · 새 3종
+    // ------------------------------------------------------------------
+
+    @Test
+    void 계획을_만들_시험은_지원_목록에_있는_이름만_중복_없이_받는다() throws Exception {
+        Result r = parse("{\"intent\":\"OPEN_PLAN_CARD\",\"answer\":\"\",\"planGoals\":[\"SQLD\",\"빅데이터분석기사 필기\","
+                + "\"SQLD\",\"토익\",\"컴퓨터활용능력 2급 실기\"]}", null).orElseThrow();
+        assertThat(r.intent()).isEqualTo(Intent.OPEN_PLAN_CARD);
+        assertThat(r.goals()).containsExactly("SQLD", "빅데이터분석기사 필기", "컴퓨터활용능력 2급 실기");
+        // 못 읽었으면 빈 목록 → 앱이 질문 글에서 직접 찾는다
+        assertThat(parse(reply("OPEN_PLAN_CARD", "", null), null).orElseThrow().goals()).isEmpty();
+        assertThat(parse(reply("ANSWER", "답", null), null).orElseThrow().goals()).isEmpty();
+    }
+
+    @Test
+    void 상담_도우미의_시험_이름은_플래너_카탈로그와_같다() {
+        assertThat(ChatAssistant.GOAL_NAMES).containsExactlyInAnyOrderElementsOf(
+                com.passpace.controller.MultiGoalPlannerController.supportedGoalNames());
+        String facts = ChatAssistant.facts(TODAY, null);
+        assertThat(facts).contains("- 산업안전기사 필기: 산업재해 예방 및 안전보건교육(9.9시간)");
+        assertThat(facts).contains("- 컴퓨터활용능력 2급 필기: 컴퓨터 일반(15.8시간), 스프레드시트 일반(15.8시간)");
+        assertThat(facts).contains("- 빅데이터분석기사 실기: 빅데이터 분석 실무(34시간) / 임시 목표일 2027-06-20");
+        assertThat(facts).contains("- 컴퓨터활용능력 2급 실기: 스프레드시트 실무(36.3시간) / 컴퓨터활용능력은 상시시험");
+    }
+
+    @Test
+    void 응답에_계획을_만들_시험_이름이_실린다() {
+        JsonNode sent = JSON.valueToTree(new ChatResponse("계산할게요.", 7L, 0, false, null, List.of(), "AUTO_PLAN_SETUP",
+                false, null, List.of("SQLD")));
+        assertThat(sent.path("planGoals").get(0).asText()).isEqualTo("SQLD");
+        assertThat(JSON.valueToTree(new ChatResponse("답", 7L, 0, false, null, List.of(), null, false))
+                .path("planGoals").isNull()).isTrue();
+    }
+
+    // ------------------------------------------------------------------
+    // [12-02] 자격증별 시간을 상담 도우미가 읽는다
+    // ------------------------------------------------------------------
+
+    private static PlanCard twoExams(Integer first, Integer second, boolean split) {
+        return new PlanCard(List.of(
+                new PlanCardExam("db-1-WRITTEN", "정보처리기사 필기 (2027~)", "2026-12-02", "2027-03-03", null, first),
+                new PlanCardExam("db-2-WRITTEN", "SQLD", "2026-12-02", "2027-03-07", null, second)),
+                split ? null : 120, List.of(1, 2, 3, 4, 5), null, split, false);
+    }
+
+    private static String examMinutes(String items) {
+        return "\"dailyMinutes\":0,\"weekdays\":[],\"weekdayMinutes\":[],\"periods\":[],\"examMinutes\":[" + items + "]";
+    }
+
+    @Test
+    void 카드의_모든_시험에_시간이_정해질_때만_자격증별_시간으로_바꾼다() throws Exception {
+        String both = examMinutes("{\"examKey\":\"db-1-WRITTEN\",\"minutes\":120},{\"examKey\":\"db-2-WRITTEN\",\"minutes\":60}");
+        Result r = parse(reply("ADJUST_PLAN", "정처기 2시간, SQLD 1시간으로 나눴어요.", both), twoExams(null, null, false)).orElseThrow();
+        assertThat(r.change().examMinutes()).containsExactly(Map.entry("db-1-WRITTEN", 120), Map.entry("db-2-WRITTEN", 60));
+        assertThat(r.change().dailyMinutes()).isNull();
+        // 답변이 말할 수 있는 숫자: 각 시간과 합계
+        assertThat(NumberGuard.numbersIn(ChatAssistant.describe(r.change()))).contains("120", "60", "180", "3");
+
+        String one = examMinutes("{\"examKey\":\"db-2-WRITTEN\",\"minutes\":90}");
+        // 나누지 않던 카드에서 한 시험만 말하면 나머지를 알 수 없다 → 반영하지 않는다
+        assertThat(parse(reply("ADJUST_PLAN", "바꿨어요.", one), twoExams(null, null, false))).isEmpty();
+        // 이미 나눠 쓰던 카드에서는 말한 시험만 바꾸고 나머지는 지금 값을 쓴다
+        Result partial = parse(reply("ADJUST_PLAN", "SQLD를 90분으로 바꿨어요.", one), twoExams(120, 60, true)).orElseThrow();
+        assertThat(partial.change().examMinutes()).containsExactly(Map.entry("db-1-WRITTEN", 120), Map.entry("db-2-WRITTEN", 90));
+        // 지금 값과 같으면 바꿀 것이 없다
+        assertThat(parse(reply("ADJUST_PLAN", "바꿨어요.",
+                examMinutes("{\"examKey\":\"db-2-WRITTEN\",\"minutes\":60}")), twoExams(120, 60, true))).isEmpty();
+        // 합이 960분을 넘거나, 시험이 하나뿐이거나, 요일별 시간 카드면 반영하지 않는다
+        assertThat(parse(reply("ADJUST_PLAN", "바꿨어요.", examMinutes(
+                "{\"examKey\":\"db-1-WRITTEN\",\"minutes\":600},{\"examKey\":\"db-2-WRITTEN\",\"minutes\":600}")),
+                twoExams(null, null, false))).isEmpty();
+        assertThat(parse(reply("ADJUST_PLAN", "바꿨어요.", examMinutes("{\"examKey\":\"db-2-WRITTEN\",\"minutes\":60}")), CARD)).isEmpty();
+        PlanCard byDay = new PlanCard(twoExams(null, null, false).exams(), null, List.of(1, 6), Map.of("1", 60, "6", 180), false, false);
+        assertThat(parse(reply("ADJUST_PLAN", "바꿨어요.", both), byDay)).isEmpty();
+
+        // 카드 글에 시험별 시간이 실린다 (나눠 쓰는 카드만)
+        assertThat(ChatAssistant.describe(ChatAssistant.sanitize(twoExams(120, 60, true))))
+                .contains("이 시험의 하루 시간 120분").contains("시간 방식: 자격증별 시간");
+        assertThat(ChatAssistant.describe(ChatAssistant.sanitize(twoExams(120, 60, false)))).doesNotContain("이 시험의 하루 시간");
+    }
+
+    @Test
+    void 카드를_열_때_자격증마다_말한_시간은_모든_시험에_있을_때만_받는다() throws Exception {
+        String goals = "\"planGoals\":[\"SQLD\",\"산업안전기사 필기\"]";
+        Result r = parse("{\"intent\":\"OPEN_PLAN_CARD\",\"answer\":\"\"," + goals + ",\"planGoalMinutes\":["
+                + "{\"goal\":\"SQLD\",\"minutes\":60},{\"goal\":\"산업안전기사 필기\",\"minutes\":120},"
+                + "{\"goal\":\"ADsP\",\"minutes\":60}]}", null).orElseThrow();
+        assertThat(r.goalMinutes()).containsOnly(Map.entry("SQLD", 60), Map.entry("산업안전기사 필기", 120));
+        // 일부만 있거나, 범위 밖이거나, 시험이 하나면 쓰지 않는다 (하루 총 시간으로 읽을 수 있게)
+        assertThat(parse("{\"intent\":\"OPEN_PLAN_CARD\",\"answer\":\"\"," + goals
+                + ",\"planGoalMinutes\":[{\"goal\":\"SQLD\",\"minutes\":60}]}", null).orElseThrow().goalMinutes()).isEmpty();
+        assertThat(parse("{\"intent\":\"OPEN_PLAN_CARD\",\"answer\":\"\"," + goals + ",\"planGoalMinutes\":["
+                + "{\"goal\":\"SQLD\",\"minutes\":5},{\"goal\":\"산업안전기사 필기\",\"minutes\":120}]}", null)
+                .orElseThrow().goalMinutes()).isEmpty();
+        assertThat(parse("{\"intent\":\"OPEN_PLAN_CARD\",\"answer\":\"\",\"planGoals\":[\"SQLD\"],"
+                + "\"planGoalMinutes\":[{\"goal\":\"SQLD\",\"minutes\":60}]}", null).orElseThrow().goalMinutes()).isEmpty();
     }
 }
