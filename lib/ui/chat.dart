@@ -91,7 +91,16 @@ class ChatScreenState extends State<ChatScreen> {
     });
     bottom();
     try {
-      final reply = await widget.api.chat(text, conversation);
+      // 가장 최근에 연 계획 카드의 상태를 함께 보낸다 → 서버가 "주말은 빼줘" 같은 조정 요청을 읽는다.
+      final card = turns
+          .map((t) => t.plan)
+          .whereType<ChatPlanSetup>()
+          .lastOrNull;
+      final reply = await widget.api.chat(
+        text,
+        conversation,
+        plan: card == null || card.busy ? null : card.cardState(planInputs),
+      );
       if (!mounted) return;
       setState(() {
         turn.reply = reply;
@@ -99,7 +108,11 @@ class ChatScreenState extends State<ChatScreen> {
       });
       if (reply.notice == autoPlanNotice) {
         await _openPlan(turn);
-      } else {
+      } else if (reply.planChange case final change? when card != null) {
+        await _applyChange(turn, card, change);
+      } else if (!reply.llm) {
+        // 서버가 질문을 읽지 못했으면(상담 도우미 꺼짐·실패 → 기본 안내) 앱이 요일만 직접 읽는다.
+        // AI 가 읽고 바꿀 것이 없다고 답한 질문("주말에 몰아서 해도 될까요?")은 건드리지 않는다.
         _applyWeekdays(turn);
       }
     } catch (e) {
@@ -119,6 +132,41 @@ class ChatScreenState extends State<ChatScreen> {
           _reveal(turn);
         }
       }
+    }
+  }
+
+  /// 서버가 읽은 조정 요청(시간·요일·기간)을 카드에 반영하고, 입력이 끝난 카드면 바로 다시 계산한다.
+  Future<void> _applyChange(
+    _Turn turn,
+    ChatPlanSetup card,
+    PlanChange change,
+  ) async {
+    if (!card.apply(change, planInputs)) return;
+    final id = conversation;
+    if (card.current(planInputs) != null || id == null) {
+      setState(
+        () => turn.planNote = '위 계획 카드에 반영했어요. 남은 질문에 답하면 계산할 수 있어요.',
+      );
+      return;
+    }
+    try {
+      final request = card.buildRequest(planInputs);
+      setState(() {
+        card.busy = true;
+        card.error = null;
+      });
+      final result = await widget.api.previewChat(request, id);
+      card
+        ..request = request
+        ..result = result
+        ..saved = false
+        ..saveNote = null;
+      turn.planNote = '위 계획 카드를 바뀐 값으로 다시 계산했어요.';
+    } catch (e) {
+      turn.planNote = '위 계획 카드에 반영했지만 다시 계산하지 못했어요: ${friendly(e)}';
+    } finally {
+      card.busy = false;
+      if (mounted) setState(() {});
     }
   }
 

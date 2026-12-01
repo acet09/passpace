@@ -241,10 +241,73 @@ class Reply {
   final bool llm;
   final List<String> sources;
   final String? notice;
+
+  /// 열려 있는 계획 카드에 반영할 변경 (조정 요청이 아니면 null).
+  final PlanChange? planChange;
   Reply.from(Json j)
     : conversation = j['conId'] as int,
       answer = j['answer'] as String,
       llm = j['llmUsed'] == true,
       notice = j['notice'] as String?,
+      planChange = PlanChange.from(j['planChange']),
       sources = strings(j['sources']);
+}
+
+/// 서버가 "계획 카드를 이렇게 바꿔라"고 보낸 값. 범위는 서버가 확인했고, 바꾸지 않는 항목은 null·빈 목록.
+class PlanChange {
+  final int? dailyMinutes;
+
+  /// 바꾼 뒤의 공부 요일 (1=월 … 7=일).
+  final Set<int>? weekdays;
+
+  /// 요일별 시간(요일 → 분). 있으면 요일별 시간으로 바꾸고, 여기 없는 요일은 쉬는 날.
+  final Map<int, int>? weekdayMinutes;
+
+  /// 시험 key별 공부 기간. 바꾸지 않는 쪽 날짜는 null.
+  final List<({String key, DateTime? start, DateTime? end})> periods;
+  const PlanChange({
+    this.dailyMinutes,
+    this.weekdays,
+    this.weekdayMinutes,
+    this.periods = const [],
+  });
+
+  /// 모양이 맞지 않는 값은 버린다. 반영할 것이 하나도 없으면 null.
+  static PlanChange? from(Object? value) {
+    if (value is! Json) return null;
+    final daily = value['dailyMinutes'];
+    final days = value['weekdays'];
+    final perDay = value['weekdayMinutes'];
+    final periods = value['periods'];
+    bool day(Object? d) => d is int && d >= 1 && d <= 7;
+    final change = PlanChange(
+      dailyMinutes: daily is int ? daily : null,
+      weekdays: days is List && days.isNotEmpty && days.every(day)
+          ? days.cast<int>().toSet()
+          : null,
+      weekdayMinutes: perDay is Json && perDay.isNotEmpty
+          ? {
+              for (final e in perDay.entries)
+                if (day(int.tryParse(e.key)) && e.value is int)
+                  int.parse(e.key): e.value as int,
+            }
+          : null,
+      periods: [
+        if (periods is List)
+          for (final p in periods)
+            if (p is Json && p['key'] is String)
+              (
+                key: p['key'] as String,
+                start: DateTime.tryParse(p['startDate'] as String? ?? ''),
+                end: DateTime.tryParse(p['endDate'] as String? ?? ''),
+              ),
+      ],
+    );
+    return change.dailyMinutes == null &&
+            change.weekdays == null &&
+            (change.weekdayMinutes?.isEmpty ?? true) &&
+            change.periods.isEmpty
+        ? null
+        : change;
+  }
 }

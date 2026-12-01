@@ -437,14 +437,21 @@ class PassApi {
           body: {'plan': form, 'conId': conversation},
         ),
       );
-  Future<Reply> chat(String message, int? conversation) async => Reply.from(
-    await _send(
-      'POST',
-      '/api/chat',
-      body: {'message': message, 'conId': conversation},
-      seconds: 205,
-    ),
-  );
+  /// [plan]: 열려 있는 계획 카드의 지금 상태. 보내면 서버가 "주말은 빼줘" 같은 조정 요청을
+  /// 이 값에 비추어 읽고, 바꿀 값을 [Reply.planChange]로 돌려준다.
+  Future<Reply> chat(String message, int? conversation, {Json? plan}) async =>
+      Reply.from(
+        await _send(
+          'POST',
+          '/api/chat',
+          body: {
+            'message': message,
+            'conId': conversation,
+            'plan': ?plan,
+          },
+          seconds: 205,
+        ),
+      );
 
   Future<StudyRecord> saveStudySession(
     DateTime date,

@@ -573,6 +573,92 @@ class ChatPlanSetup {
     return sum <= 960 ? sum : null;
   }
 
+  /// 서버에 질문과 함께 보내는 이 카드의 지금 상태 (조정 요청을 읽는 데 쓴다).
+  Json cardState(ChatPlanInputs inputs) {
+    final each = splits(inputs);
+    final days =
+        (inputs.byWeekday ? inputs.dayMinutes.keys : inputs.weekdays).toList()
+          ..sort();
+    return {
+      'exams': [
+        for (final exam in exams)
+          {
+            'key': exam.key,
+            'name': exam.name,
+            'startDate': isoDay(inputs.goals[exam.key]!.start),
+            'endDate': switch (inputs.goals[exam.key]!.end) {
+              final end? => isoDay(end),
+              null => null,
+            },
+          },
+      ],
+      'dailyMinutes':
+          !inputs.byWeekday && !each && validDailyMinutes(inputs.minutes)
+          ? inputs.minutes
+          : null,
+      'weekdays': days,
+      'weekdayMinutes': inputs.byWeekday
+          ? {for (final day in days) '$day': inputs.dayMinutes[day]}
+          : null,
+      'split': each,
+      'calculated': result != null,
+    };
+  }
+
+  /// 서버가 보낸 변경을 카드 입력에 반영한다. 반영한 것이 있으면 true.
+  /// 채팅으로 정한 단계는 답한 것으로 보고 다시 묻지 않는다 (카드에서 눌러 고칠 수는 있다).
+  bool apply(PlanChange change, ChatPlanInputs inputs) {
+    var changed = false;
+    inputs.update(() {
+      final perDay = {
+        for (final e in (change.weekdayMinutes ?? const <int, int>{}).entries)
+          if (validDailyMinutes(e.value)) e.key: e.value,
+      };
+      if (perDay.isNotEmpty) {
+        inputs.split = false;
+        inputs.byWeekday = true;
+        inputs.setDayMinutes(perDay);
+        confirmed.add(stepTime);
+        changed = true;
+      } else {
+        // 자격증별 시간을 쓰는 카드는 하루 총 시간으로 덮어쓰지 않는다.
+        if (validDailyMinutes(change.dailyMinutes) && !splits(inputs)) {
+          inputs.byWeekday = false;
+          inputs.split = false;
+          inputs.minutes = change.dailyMinutes;
+          confirmed.add(stepTime);
+          // 요일별 시간에서 돌아오면 요일 단계가 다시 생긴다. 쓰던 요일을 그대로 둔다.
+          if (inputs.weekdays.isNotEmpty) confirmed.add(stepDays);
+          changed = true;
+        }
+        final days = change.weekdays;
+        if (days != null && days.isNotEmpty) {
+          inputs.weekdays
+            ..clear()
+            ..addAll(days);
+          inputs.dayMinutes.removeWhere((day, _) => !days.contains(day));
+          confirmed.add(stepDays);
+          changed = true;
+        }
+      }
+      var period = false;
+      for (final p in change.periods) {
+        final goal = inputs.goals[p.key];
+        if (goal == null || !exams.any((e) => e.key == p.key)) continue;
+        final start = p.start ?? goal.start, end = p.end ?? goal.end;
+        if (end != null && !start.isBefore(end)) continue;
+        goal
+          ..start = start
+          ..end = end;
+        period = true;
+      }
+      if (period && datesChosen(inputs)) confirmed.add(stepPeriod);
+      changed = changed || period;
+      if (changed) editing = null;
+    });
+    return changed;
+  }
+
   bool familiarityChosen(ChatPlanInputs inputs) => exams.every(
     (e) => e.subjects.every(
       (s) => inputs.goals[e.key]?.familiarity[s['name']] != null,
