@@ -168,7 +168,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
     }
     if (data['tableReady'] == false) {
       return const Text(
-        '서버 DB에 과목 언급 테이블이 없어요. db/10_review_subject_mentions.sql 실행 후 다시 확인해 주세요.',
+        '서버 DB에 과목 언급 테이블이 없어요. db/01_schema.sql 실행 후 다시 확인해 주세요.',
         style: TextStyle(color: muted, height: 1.6),
       );
     }
@@ -338,7 +338,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
             action(
               '자격증 정보 수집',
               '/cert-info',
-              '공공 API에서 정보처리기사·산업안전기사의 시험 방식·문항 수·시간·합격 기준과 최근 회차별 합격률, 산업안전기사·빅데이터분석기사 시험일정을 가져와요. 응시료와 SQLD·ADsP·컴활·전산회계 정보는 수집 경로가 없어 미리 넣어 둔 값(db/14·15)을 그대로 써요.',
+              '공공 API에서 정보처리기사·산업안전기사의 시험 방식·문항 수·시간·합격 기준과 최근 회차별 합격률, 산업안전기사·빅데이터분석기사 시험일정을 가져와요. 응시료와 SQLD·ADsP·컴활·전산회계 정보는 수집 경로가 없어 미리 넣어 둔 값(db/02_seed.sql)을 그대로 써요.',
             ),
           ]),
           AdminSection('후기 기반 참고시간', info: 'reference', [
@@ -430,7 +430,7 @@ class _ReferenceResultScreenState extends State<_ReferenceResultScreen> {
   bool allMajors = false;
   static const _exams = {'WRITTEN': '필기', 'PRACTICAL': '실기'};
   static const _majors = {'MAJOR': '전공', 'NON_MAJOR': '비전공'};
-  /// CERTIFICATIONS.certification_id → 이름 (db/03·09 기준)
+  /// CERTIFICATIONS.certification_id → 이름 (db/02_seed.sql 기준)
   static const _certs = {
     1: '정보처리기사',
     2: 'SQLD',

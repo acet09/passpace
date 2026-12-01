@@ -127,44 +127,34 @@ void main() {
     expect(barColor(bar), teal);
     expect(t.widget<LinearProgressIndicator>(bar).value, .5);
     expect(barColor(other), secondAutomatic);
-    final homeCalendar = find.byKey(
-      const PageStorageKey('home-month-calendar'),
-    );
-    final toggle = find.byKey(
-      const PageStorageKey('home-month-calendar-toggle'),
-    );
-    final calendarTitle = find.text('월간 일정');
-    expect(homeCalendar, findsOneWidget);
-    expect(t.getTopLeft(toggle).dy, greaterThan(t.getBottomLeft(other).dy));
-    await tapStudy(t, calendarTitle);
-    expect(homeCalendar, findsNothing);
-    await tapStudy(t, calendarTitle);
-    final tomorrowCell = find.byKey(ValueKey('calendar-day-$tomorrow'));
-    await tapStudy(t, tomorrowCell);
-    final preview = find.byKey(const ValueKey('home-month-selected-day'));
+    final homeWeek = find.byKey(const PageStorageKey('home-week-schedule'));
+    expect(homeWeek, findsOneWidget);
+    expect(t.getTopLeft(homeWeek).dy, greaterThan(t.getBottomLeft(other).dy));
+    // 주간 일정: 날짜가 다음 주에 있으면 '다음 주'로 넘긴 뒤 누른다
+    Future<void> showDay(String iso) async {
+      final cell = find.byKey(ValueKey('home-week-day-$iso'));
+      if (cell.evaluate().isEmpty) {
+        await tapStudy(
+          t,
+          find.descendant(of: homeWeek, matching: find.byTooltip('다음 주')),
+        );
+      }
+      await tapStudy(t, cell);
+    }
+
+    await showDay(tomorrow);
+    final preview = find.byKey(const ValueKey('home-week-selected-day'));
     expect(
       find.descendant(of: preview, matching: find.text('2시간')),
       findsOneWidget,
     );
-    final coloredMarker = find.descendant(
-      of: tomorrowCell,
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is DecoratedBox &&
-            widget.decoration is BoxDecoration &&
-            (widget.decoration as BoxDecoration).color == teal,
-      ),
-    );
-    expect(coloredMarker, findsOneWidget);
-    await tapStudy(t, find.byKey(ValueKey('calendar-day-$emptyDay')));
+    await showDay(emptyDay);
     expect(
       find.descendant(of: preview, matching: find.text('계획된 학습 없음')),
       findsOneWidget,
     );
-    await tapStudy(t, calendarTitle);
-    expect(homeCalendar, findsNothing);
     final openSchedule = find.byKey(const ValueKey('home-open-schedule'));
-    expect(find.descendant(of: toggle, matching: openSchedule), findsOneWidget);
+    expect(find.descendant(of: homeWeek, matching: openSchedule), findsOneWidget);
     await tapStudy(t, openSchedule);
     expect(
       t

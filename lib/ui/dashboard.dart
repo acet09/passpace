@@ -638,7 +638,7 @@ class _DashboardState extends State<Dashboard>
           return const EmptyPanel(
             Icons.event_note_outlined,
             '계획된 학습 없음',
-            '월간 일정에서 다른 날짜의 과목을 볼 수 있어요.',
+            '이번 주 학습에서 다른 날짜의 과목을 볼 수 있어요.',
           );
         }
 
@@ -749,7 +749,7 @@ class _DashboardState extends State<Dashboard>
           else ...[
             taskList(),
             const SizedBox(height: 20),
-            _HomeMonthCalendar(
+            _HomeWeekSchedule(
               plan: plan,
               today: today,
               onOpenSchedule: (day) => openLearningPlan(day: day),
@@ -994,13 +994,14 @@ class WeekStrip extends StatelessWidget {
 
 enum _TaskAction { move, details, color }
 
-class _HomeMonthCalendar extends StatefulWidget {
+/// [11-29] 홈 주간 일정: 월~일 7칸에 날짜와 그날 계획 시간. 날짜를 누르면 그날 학습을 아래에 보여 준다
+class _HomeWeekSchedule extends StatefulWidget {
   final SavedPlan plan;
   final DateTime today;
   final Color? Function(StudyTask) subjectColor;
   final ValueChanged<DateTime> onOpenSchedule;
 
-  const _HomeMonthCalendar({
+  const _HomeWeekSchedule({
     required this.plan,
     required this.today,
     required this.subjectColor,
@@ -1008,119 +1009,212 @@ class _HomeMonthCalendar extends StatefulWidget {
   });
 
   @override
-  State<_HomeMonthCalendar> createState() => _HomeMonthCalendarState();
+  State<_HomeWeekSchedule> createState() => _HomeWeekScheduleState();
 }
 
-class _HomeMonthCalendarState extends State<_HomeMonthCalendar> {
+class _HomeWeekScheduleState extends State<_HomeWeekSchedule> {
   late DateTime selected = widget.today;
-  final expansion = ExpansibleController();
 
   @override
-  void didUpdateWidget(_HomeMonthCalendar oldWidget) {
+  void didUpdateWidget(_HomeWeekSchedule oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.plan.id != widget.plan.id || selected == oldWidget.today) {
       selected = widget.today;
     }
   }
 
-  @override
-  void dispose() {
-    expansion.dispose();
-    super.dispose();
-  }
+  static DateTime _monday(DateTime d) => plusDays(d, 1 - d.weekday);
 
   @override
   Widget build(BuildContext context) {
     final plan = widget.plan;
-    final date = PlanMonthCalendar.dateInPlan(plan, selected);
-    final tasks = plan.on(date);
-    final compact =
-        MediaQuery.sizeOf(context).width < 360 ||
-        MediaQuery.textScalerOf(context).scale(14) > 20;
+    final today = widget.today;
+    final mon = _monday(selected);
+    final thisWeek = mon == _monday(today);
+    final tasks = plan.on(selected);
     const scheduleKey = ValueKey('home-open-schedule');
-    void openSchedule() => widget.onOpenSchedule(date);
-    return ExpansionTile(
-      key: const PageStorageKey('home-month-calendar-toggle'),
-      controller: expansion,
-      initiallyExpanded: true,
-      tilePadding: EdgeInsets.zero,
-      childrenPadding: const EdgeInsets.only(bottom: 12),
-      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-      shape: const Border(top: BorderSide(color: line)),
-      collapsedShape: const Border(top: BorderSide(color: line)),
-      title: const Text('월간 일정', style: TextStyle(fontWeight: FontWeight.w700)),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (compact)
-            IconButton(
-              key: scheduleKey,
-              tooltip: '전체 일정',
-              onPressed: openSchedule,
-              icon: const Icon(Icons.event_note_outlined, color: blue),
-            )
-          else
-            TextButton(
-              key: scheduleKey,
-              onPressed: openSchedule,
-              child: const Text('전체 일정'),
-            ),
-          ListenableBuilder(
-            listenable: expansion,
-            builder: (context, child) => AnimatedRotation(
-              turns: expansion.isExpanded ? .5 : 0,
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 200),
-              child: child,
-            ),
-            child: const Icon(Icons.expand_more, size: 20),
-          ),
-        ],
+    return Container(
+      key: const PageStorageKey('home-week-schedule'),
+      padding: const EdgeInsets.only(top: 16, bottom: 12),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: line)),
       ),
-      children: [
-        PlanMonthCalendar(
-          key: const PageStorageKey('home-month-calendar'),
-          plan: plan,
-          selected: date,
-          today: widget.today,
-          onSelect: (date) => setState(() => selected = date),
-          subjectColor: widget.subjectColor,
-          showMonthSummary: false,
-        ),
-        if (selected != widget.today) ...[
-          const SizedBox(height: 12),
-          const Divider(),
-          Column(
-            key: const ValueKey('home-month-selected-day'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Heading('${shortDay(date)} 학습'),
-              if (tasks.isEmpty) const HelpText('계획된 학습 없음'),
-              for (final task in tasks)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
-                    children: [
-                      SubjectColorDot(widget.subjectColor(task) ?? blue),
-                      const SizedBox(width: 8),
-                      Expanded(flex: 3, child: Text(task.subject)),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          durationLabel(task.minutes),
-                          textAlign: TextAlign.end,
-                          style: const TextStyle(color: muted),
-                        ),
-                      ),
-                    ],
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    thisWeek ? '이번 주 학습' : '주간 학습',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
+              ),
+              TextButton(
+                key: scheduleKey,
+                onPressed: () => widget.onOpenSchedule(
+                  PlanMonthCalendar.dateInPlan(plan, selected),
+                ),
+                style: TextButton.styleFrom(foregroundColor: ink),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('전체 일정'),
+                    Icon(Icons.chevron_right_rounded, size: 20),
+                  ],
+                ),
+              ),
             ],
           ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${shortDay(mon)} – ${shortDay(plusDays(mon, 6))}',
+                  style: const TextStyle(color: muted, fontSize: 14),
+                ),
+              ),
+              IconButton(
+                tooltip: '이전 주',
+                visualDensity: VisualDensity.compact,
+                onPressed: () =>
+                    setState(() => selected = plusDays(selected, -7)),
+                icon: const Icon(Icons.chevron_left_rounded, size: 20),
+              ),
+              if (!thisWeek)
+                TextButton(
+                  onPressed: () => setState(() => selected = today),
+                  child: const Text('오늘', style: TextStyle(fontSize: 13)),
+                ),
+              IconButton(
+                tooltip: '다음 주',
+                visualDensity: VisualDensity.compact,
+                onPressed: () =>
+                    setState(() => selected = plusDays(selected, 7)),
+                icon: const Icon(Icons.chevron_right_rounded, size: 20),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: List.generate(7, (i) {
+              final d = plusDays(mon, i);
+              final minutes = plan
+                  .on(d)
+                  .fold<int>(0, (sum, task) => sum + task.minutes);
+              final isToday = d == today, isSelected = d == selected;
+              return Expanded(
+                child: Semantics(
+                  key: ValueKey('home-week-day-${isoDay(d)}'),
+                  button: true,
+                  selected: isSelected,
+                  label:
+                      '${shortDay(d)} ${weekdays[i]}요일${isToday ? ', 오늘' : ''}'
+                      '${minutes > 0 ? ', ${durationLabel(minutes)}' : ', 계획 없음'}',
+                  child: ExcludeSemantics(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => setState(() => selected = d),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Column(
+                          children: [
+                            Text(
+                              weekdays[i],
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: ink,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Container(
+                              width: 34,
+                              height: 34,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: isSelected && !isToday
+                                    ? pale
+                                    : Colors.transparent,
+                                border: isToday
+                                    ? Border.all(color: blue, width: 2)
+                                    : null,
+                              ),
+                              child: Text(
+                                '${d.day}',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: minutes > 0 || isToday
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                  color: ink,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                minutes > 0 ? durationLabel(minutes) : '–',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: minutes > 0
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
+                                  color: minutes > 0 ? ink : muted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+          if (selected != today) ...[
+            const SizedBox(height: 12),
+            const Divider(),
+            Column(
+              key: const ValueKey('home-week-selected-day'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Heading('${shortDay(selected)} 학습'),
+                if (tasks.isEmpty) const HelpText('계획된 학습 없음'),
+                for (final task in tasks)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        SubjectColorDot(widget.subjectColor(task) ?? blue),
+                        const SizedBox(width: 8),
+                        Expanded(flex: 3, child: Text(task.subject)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: Text(
+                            durationLabel(task.minutes),
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(color: muted),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
