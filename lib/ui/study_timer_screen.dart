@@ -12,8 +12,11 @@ import 'study_task_picker.dart';
 import 'subject_color_picker.dart';
 import 'study_timer_progress.dart';
 
+/// 배정 시간을 다 채우기 전에 저장할 때의 선택.
+enum _EarlyChoice { finish, stop, cancel }
+
 String studyTimerStatus(StudyTimer timer) => switch (timer.phase) {
-  StudyTimerPhase.idle => '시작할 준비가 됐어요',
+  StudyTimerPhase.idle => '시작 준비 완료',
   StudyTimerPhase.running => '측정 중',
   StudyTimerPhase.paused => '일시정지',
   StudyTimerPhase.saving => '저장 중',
@@ -52,7 +55,7 @@ class StudyTimerScreen extends StatefulWidget {
   final bool active;
   final bool Function()? canSave;
   final StudySubjectColor? colorForSubject;
-  const StudyTimerScreen(
+  StudyTimerScreen(
     this.session,
     this.timer, {
     super.key,
@@ -119,6 +122,7 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
           widget.session,
           date: timer.date ?? dayInSeoul(),
           selectedId: timer.task?.id,
+          assignedOnly: true,
           colorForSubject: widget.colorForSubject,
           onForbidden: () {
             widget.onForbidden();
@@ -136,9 +140,15 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
         owner = account,
         onSaved = widget.onSaved;
     if (widget.canSave?.call() == false) {
-      setState(() => error = '열려 있는 기록 입력을 마친 뒤 저장해 주세요.');
+      setState(() => error = '열려 있는 기록 입력을 마친 뒤 저장 가능');
       return;
     }
+    // [12-02] 배정 시간을 다 채우기 전에 저장하면 "조기 학습 종료 / 그만하기"를 고르게 한다.
+    //  - 조기 학습 종료: 이 분량을 끝낸 것으로 표시한다 (진행률 100%).
+    //    공부 시간은 잰 그대로 기록하고(통계도 실제 시간), 배정 시간도 바꾸지 않는다.
+    //  - 그만하기: 잰 시간만 기록한다 (진행률은 그만큼만 오른다)
+    final early = await _askEarlyFinish(clock.task, clock.minutes);
+    if (early == _EarlyChoice.cancel) return;
     if (!current || !await clock.beginSave()) return;
     if (!current) {
       await clock.rejected();
@@ -150,10 +160,40 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
       if (record.date != date ||
           record.minutes != minutes ||
           record.taskId != task?.id) {
-        throw const StudySaveUncertain();
+        throw StudySaveUncertain();
       }
       await clock.complete();
-      await restoreSavedTimerSubject(clock, task, session, owner);
+      final returning =
+          early == _EarlyChoice.stop && _pulled != null && _earlyRemaining < 0;
+      if (returning) {
+        // 타이머가 저장을 끝낸 뒤라야 계획을 바꿀 수 있다. 되돌린 과목은 오늘 할 일이 아니므로 선택을 남기지 않는다.
+        final back = _pulled!;
+        try {
+          await account.changePlanTask(
+            back.plan.id!,
+            back.task.id!,
+            back.plan.version,
+            date: back.task.carriedFrom,
+          );
+        } catch (_) {
+          // 기록은 이미 저장됐다. 되돌리기는 홈의 "원래 날짜로 되돌리기"로도 할 수 있다.
+        }
+      } else {
+        if (early == _EarlyChoice.finish &&
+            task != null &&
+            _earlyRemaining > 0) {
+          // 배정 시간과 공부 시간은 그대로 두고, 이 할 일을 끝낸 것으로만 표시한다.
+          try {
+            await account.completePlanTask(task.planId, task.id);
+          } catch (_) {
+            // 잰 시간은 이미 저장됐다. 완료 표시만 실패한 것이므로 알리고 넘어간다.
+            if (mounted) {
+              toast(context, '잰 시간은 저장, 완료 처리는 실패 · 홈에서 "학습 완료로 표시" 선택');
+            }
+          }
+        }
+        await restoreSavedTimerSubject(clock, task, session, owner);
+      }
       if (identical(owner, session.account)) {
         if (onSaved != null) {
           onSaved(record);
@@ -182,6 +222,94 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
     }
   }
 
+  /// [12-02] 연결한 과목의 오늘 분량을 이미 다 했는가 (100%). 그러면 새 측정을 시작하지 못한다.
+  bool _subjectDone = false;
+
+  /// 조기 종료를 골랐을 때 채울 남은 시간(분).
+  int _earlyRemaining = 0;
+
+  /// 미리 당겨 온 분량을 재는 중이면 그 계획과 할 일 ("그만하기"로 끝내면 원래 날짜로 되돌린다).
+  ({SavedPlan plan, StudyTask task})? _pulled;
+
+  /// 이 할 일의 배정 시간과 지금까지 기록을 읽어, 이번 기록을 더해도 모자라면 어떻게 끝낼지 묻는다.
+  /// 읽지 못하거나 이미 다 채웠으면 묻지 않고 [_EarlyChoice.stop] (잰 시간만 저장).
+  Future<_EarlyChoice> _askEarlyFinish(
+    StudyTaskChoice? task,
+    int minutes,
+  ) async {
+    _earlyRemaining = 0;
+    if (task == null || minutes <= 0 || task.status != 'ACTIVE') {
+      return _EarlyChoice.stop;
+    }
+    // 이 할 일의 배정 시간과, 지금까지 이 할 일에 기록한 시간(서버가 날짜와 상관없이 합한 값).
+    // 타이머 화면의 "오늘 누적"(그 날짜에 이 과목으로 기록한 시간)이 더 크면 그 값을 쓴다.
+    int planned = 0, done = 0;
+    _pulled = null;
+    try {
+      final plan = await account.saved();
+      if (plan == null || plan.id != task.planId) return _EarlyChoice.stop;
+      final found = plan.byDay.values
+          .expand((tasks) => tasks)
+          .where((t) => t.id == task.id)
+          .firstOrNull;
+      // 이미 조기 완료한 분량이면 다시 묻지 않는다.
+      if (found == null || found.minutes <= 0 || found.completed) {
+        return _EarlyChoice.stop;
+      }
+      planned = found.minutes;
+      done = found.done;
+      if (found.pulledAhead) _pulled = (plan: plan, task: found);
+      final date = timer.date ?? dayInSeoul();
+      final subject = task.subjectName?.trim() ?? '';
+      var sameDay = 0;
+      final page = await account.studySessions(date, date, pageSize: 100);
+      for (final record in page.items) {
+        if (record.planId == task.planId &&
+            (record.taskId == task.id ||
+                record.taskId == null &&
+                    record.subjectName?.trim() == subject)) {
+          sameDay += record.minutes;
+        }
+      }
+      if (sameDay > done) done = sameDay;
+    } catch (_) {
+      return _EarlyChoice.stop;
+    }
+    final remaining = planned - done - minutes;
+    if (!mounted || remaining <= 0) return _EarlyChoice.stop;
+    final choice = await showDialog<_EarlyChoice>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('배정 시간 남음'),
+        content: Text(
+          '배정 ${durationLabel(planned)} 중 ${durationLabel(done + minutes)} 공부 '
+          '(남은 시간 ${durationLabel(remaining)})\n\n'
+          '· 조기 학습 종료: 끝낸 것으로 표시 (진행률 100%), '
+          '공부 시간은 잰 만큼만 기록, 배정 시간 유지\n'
+          '· 그만하기: 잰 시간만 기록, 남은 양 유지',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, _EarlyChoice.cancel),
+            child: Text('취소'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, _EarlyChoice.stop),
+            child: Text('그만하기'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, _EarlyChoice.finish),
+            child: Text('조기 학습 종료'),
+          ),
+        ],
+      ),
+    );
+    if (choice == _EarlyChoice.finish) _earlyRemaining = remaining;
+    // 음수 = "그만하기"로 끝냈고 배정 시간이 남았다는 표시.
+    if (choice == _EarlyChoice.stop) _earlyRemaining = -remaining;
+    return choice ?? _EarlyChoice.cancel;
+  }
+
   Future<void> prepareNext() async {
     if (!current) return;
     final clock = timer,
@@ -198,16 +326,16 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('측정을 초기화할까요?'),
-          content: const Text('아직 저장하지 않은 측정 시간이 지워져요. 이미 저장한 학습기록은 그대로 유지돼요.'),
+          title: Text('측정 초기화'),
+          content: Text('저장하지 않은 측정 시간 삭제 · 저장한 학습기록은 유지'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('취소'),
+              child: Text('취소'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('초기화'),
+              child: Text('초기화'),
             ),
           ],
         ),
@@ -234,6 +362,9 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
     final readyToSave = paused && timer.available && timer.minutes > 0;
     final showMeasurementAction = !readyToSave && !saving && !timer.dayEnded;
     final remainingSeconds = timer.elapsed.inSeconds % 60;
+    // 이미 100%인 과목은 새로 재지 않는다 (과목 연결 없이 재는 것은 그대로 가능).
+    final doneToday =
+        phase == StudyTimerPhase.idle && timer.task != null && _subjectDone;
 
     return [
       if (showMeasurementAction)
@@ -241,17 +372,27 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
           StudyTimerPhase.running => '일시정지',
           StudyTimerPhase.idle => '측정 시작',
           _ => '계속 측정',
-        }, timer.available ? toggleMeasurement : null),
+        }, timer.available && !doneToday ? toggleMeasurement : null),
+      if (showMeasurementAction && doneToday)
+        Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            '오늘 분량 완료 · 더 하려면 홈의 "다음 분량 미리 하기" 이용',
+            key: ValueKey('timer-subject-done'),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: muted, fontSize: 13),
+          ),
+        ),
       if (paused || saving) ...[
-        if (showMeasurementAction) const SizedBox(height: 8),
+        if (showMeasurementAction) SizedBox(height: 8),
         OutlinedButton(
           onPressed: readyToSave ? save : null,
           style: readyToSave
               ? OutlinedButton.styleFrom(
                   backgroundColor: blue,
                   foregroundColor: Colors.white,
-                  side: const BorderSide(color: blue),
-                  textStyle: const TextStyle(
+                  side: BorderSide(color: blue),
+                  textStyle: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
@@ -260,11 +401,11 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
           child: Text(saving ? '저장 중…' : '기록 저장'),
         ),
         if (paused && (timer.minutes == 0 || remainingSeconds != 0)) ...[
-          const SizedBox(height: 8),
+          SizedBox(height: 8),
           HelpText(
             timer.minutes == 0
-                ? '1분 이상 측정하면 기록을 저장할 수 있어요.'
-                : '${durationLabel(timer.minutes)}을 저장해요. 남은 $remainingSeconds초는 제외돼요.',
+                ? '1분 이상 측정 시 기록 저장 가능'
+                : '${durationLabel(timer.minutes)} 저장 · 남은 $remainingSeconds초 제외',
           ),
         ],
       ],
@@ -274,10 +415,7 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
           spacing: 8,
           children: [
             if (readyToSave && !timer.dayEnded)
-              TextButton(
-                onPressed: toggleMeasurement,
-                child: const Text('계속 측정'),
-              ),
+              TextButton(onPressed: toggleMeasurement, child: Text('계속 측정')),
             if (phase != StudyTimerPhase.idle || timer.task != null)
               TextButton(
                 onPressed: timer.available ? reset : null,
@@ -298,14 +436,12 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
           !widget.active ||
           timer.phase != StudyTimerPhase.saving && !timer.storing,
       child: Scaffold(
-        appBar: widget.embedded ? null : AppBar(title: const Text('집중 타이머')),
+        appBar: widget.embedded ? null : AppBar(title: Text('집중 타이머')),
         body: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) => blocked
-                ? const ScrollBody(
-                    children: [
-                      AlertText('로그인 상태가 바뀌었어요. 이전 화면으로 돌아가 다시 확인해 주세요.'),
-                    ],
+                ? ScrollBody(
+                    children: [AlertText('로그인 상태 변경 · 이전 화면에서 다시 확인 필요')],
                   )
                 : ScrollBody(
                     children: [
@@ -316,27 +452,27 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                         style: TextButton.styleFrom(
                           alignment: AlignmentDirectional.centerStart,
                           foregroundColor: ink,
-                          backgroundColor: Colors.white,
+                          backgroundColor: surface,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16),
-                            side: const BorderSide(color: line),
+                            side: BorderSide(color: line),
                           ),
-                          padding: const EdgeInsets.symmetric(
+                          padding: EdgeInsets.symmetric(
                             horizontal: 14,
                             vertical: 10,
                           ),
                         ),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          padding: EdgeInsets.symmetric(vertical: 4),
                           child: Row(
                             children: [
-                              const Icon(Icons.menu_book_outlined, color: blue),
-                              const SizedBox(width: 12),
+                              Icon(Icons.menu_book_outlined, color: blue),
+                              SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text(
+                                    Text(
                                       '과목 선택',
                                       style: TextStyle(
                                         fontSize: 12,
@@ -347,12 +483,12 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                                       children: [
                                         if (taskColor case final color?) ...[
                                           SubjectColorDot(color),
-                                          const SizedBox(width: 8),
+                                          SizedBox(width: 8),
                                         ],
                                         Expanded(
                                           child: Text(
                                             timer.task?.name ?? '과목 연결 없음',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 16,
                                               fontWeight: FontWeight.w700,
                                             ),
@@ -363,12 +499,12 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                                   ],
                                 ),
                               ),
-                              const Icon(Icons.chevron_right),
+                              Icon(Icons.chevron_right),
                             ],
                           ),
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      SizedBox(height: 16),
                       if (timer.phase == StudyTimerPhase.running ||
                           timer.phase == StudyTimerPhase.paused)
                         Semantics(
@@ -376,17 +512,17 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                           child: Text(
                             studyTimerStatus(timer),
                             textAlign: TextAlign.center,
-                            style: const TextStyle(color: muted),
+                            style: TextStyle(color: muted),
                           ),
                         ),
                       if (timer.phase == StudyTimerPhase.saved) ...[
-                        const HelpText('학습기록을 저장했어요.'),
-                        const SizedBox(height: 8),
+                        HelpText('학습기록 저장 완료'),
+                        SizedBox(height: 8),
                         PrimaryAction(
                           '새 측정 준비',
                           timer.storing ? null : prepareNext,
                         ),
-                        const SizedBox(height: 14),
+                        SizedBox(height: 14),
                       ],
                       StudyTimerProgress(
                         api: account,
@@ -405,35 +541,35 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                             current &&
                             timer.phase != StudyTimerPhase.saving &&
                             timer.phase != StudyTimerPhase.uncertain,
+                        onDone: (done) {
+                          if (mounted && done != _subjectDone) {
+                            setState(() => _subjectDone = done);
+                          }
+                        },
                         onForbidden: () {
                           if (!current) return;
                           widget.onForbidden();
                           setState(() => blocked = true);
                         },
                       ),
-                      const SizedBox(height: 16),
+                      SizedBox(height: 16),
                       if (timer.error != null) AlertText(timer.error!),
                       if (error != null) AlertText(error!),
                       if (timer.notice != null) AlertText(timer.notice!),
                       if (timer.dayEnded)
-                        const AlertText(
-                          '날짜가 바뀌어 측정을 멈췄어요. 저장하거나 초기화한 뒤 새로 시작해 주세요.',
-                        ),
+                        AlertText('날짜가 바뀌어 측정 중지 · 저장 또는 초기화 후 새로 시작'),
                       if (timer.restoring)
-                        const Center(
+                        Center(
                           child: CircularProgressIndicator(
                             semanticsLabel: '타이머 불러오는 중',
                           ),
                         )
                       else if (timer.loadFailed) ...[
                         PrimaryAction('다시 불러오기', timer.restore),
-                        TextButton(
-                          onPressed: reset,
-                          child: const Text('타이머 초기화'),
-                        ),
+                        TextButton(onPressed: reset, child: Text('타이머 초기화')),
                       ] else if (timer.phase == StudyTimerPhase.uncertain) ...[
-                        const AlertText(
-                          '저장 결과를 확인하지 못했어요. 같은 기록이 있는지 목록을 확인해 주세요. 확인 전에는 다시 저장하지 않아요.',
+                        AlertText(
+                          '저장 결과 확인 실패 · 같은 기록이 있는지 목록에서 확인 필요 (확인 전 재저장 불가)',
                         ),
                         PrimaryAction(
                           '기록 목록에서 확인',
@@ -445,14 +581,14 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                         AlertText(widget.notificationNotice!),
                         TextButton(
                           onPressed: widget.onNotificationSettings,
-                          child: const Text('알림 설정'),
+                          child: Text('알림 설정'),
                         ),
                       ],
                       if (timer.phase == StudyTimerPhase.idle &&
                           timer.available &&
                           !timer.locked)
-                        const HelpText(
-                          '다른 앱을 열어도 측정이 이어지며 자정에 멈춰요. 일시정지 시간은 공부시간에서 빼요.',
+                        HelpText(
+                          '다른 앱을 열어도 측정 유지, 자정에 중지 · 일시정지 시간은 공부시간에서 제외',
                         ),
                     ],
                   ),

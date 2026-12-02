@@ -227,12 +227,9 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
               if (loading)
                 const AdminLoading()
               else ...[
-                Text(
-                  '${values.length}개 표시',
-                  style: const TextStyle(color: muted),
-                ),
+                Text('${values.length}개 표시', style: TextStyle(color: muted)),
                 if (values.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
                     child: Text(
                       '조건에 맞는 등록 항목이 없습니다.',
@@ -263,7 +260,7 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
                         const SizedBox(height: 6),
                         SelectableText(
                           url,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: muted,
                             fontSize: 12,
                             height: 1.5,
@@ -302,7 +299,7 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
               ],
             ]),
             AdminSection('후기 후보 확인', [
-              const Text(
+              Text(
                 '기존 수집 범위에서 후보를 탐색합니다. 미리보기는 후기를 저장하지 않습니다.',
                 style: TextStyle(color: muted, height: 1.6),
               ),

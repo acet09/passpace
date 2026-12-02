@@ -194,7 +194,7 @@ void main() {
     addTearDown(f.dispose);
     await showProgress(t, f, selected: false);
     expect(progress(t), 0);
-    expect(find.textContaining('과목을 선택하면'), findsOneWidget);
+    expect(find.textContaining('과목 선택 시'), findsOneWidget);
     expect(
       f.requests.where(
         (r) =>
@@ -242,7 +242,7 @@ void main() {
     addTearDown(f.dispose);
     await showProgress(t, f);
     expect(progress(t), 0);
-    expect(find.textContaining('구분할 수 없어요'), findsOneWidget);
+    expect(find.textContaining('확인 불가'), findsOneWidget);
   });
 
   testWidgets('조회 실패 후 다시 불러오며 원은 무한 로딩으로 회전하지 않는다', (t) async {
@@ -258,7 +258,7 @@ void main() {
     addTearDown(f.dispose);
     await showProgress(t, f);
     expect(progress(t), 0);
-    expect(find.textContaining('불러오지 못했어요'), findsOneWidget);
+    expect(find.textContaining('불러오기 실패'), findsOneWidget);
     fail = false;
     await t.tap(find.text('학습 시간 다시 불러오기'));
     await t.pumpAndSettle();

@@ -7,7 +7,7 @@ import 'design.dart';
 
 class EditProfile extends StatefulWidget {
   final Session session;
-  const EditProfile(this.session, {super.key});
+  EditProfile(this.session, {super.key});
   @override
   State<EditProfile> createState() => _EditProfileState();
 }
@@ -59,7 +59,7 @@ class _EditProfileState extends State<EditProfile> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: Scaffold(
-      appBar: AppBar(title: const Text('회원정보 수정')),
+      appBar: AppBar(title: Text('회원정보 수정')),
       body: SafeArea(
         child: Column(
           children: [
@@ -71,17 +71,17 @@ class _EditProfileState extends State<EditProfile> {
                     enabled: !busy,
                     maxLength: 50,
                     textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(labelText: '닉네임'),
+                    decoration: InputDecoration(labelText: '닉네임'),
                   ),
-                  const FieldGap(),
+                  FieldGap(),
                   TextField(
                     controller: email,
                     enabled: !busy,
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.done,
-                    decoration: const InputDecoration(labelText: '이메일'),
+                    decoration: InputDecoration(labelText: '이메일'),
                   ),
-                  const FieldGap(),
+                  FieldGap(),
                   DropdownButtonFormField<String>(
                     initialValue: major,
                     isExpanded: true,

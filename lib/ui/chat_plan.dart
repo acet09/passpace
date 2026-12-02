@@ -19,6 +19,9 @@ class ChatPlanCard extends StatefulWidget {
   final ChatPlanInputs inputs;
   final int? Function() conversation;
   final VoidCallback? onSaved;
+
+  /// 계산 결과를 상담 도우미에게 물어본다 (없으면 버튼을 보이지 않는다).
+  final VoidCallback? onAsk;
   const ChatPlanCard(
     this.api,
     this.setup,
@@ -26,6 +29,7 @@ class ChatPlanCard extends StatefulWidget {
     super.key,
     required this.conversation,
     this.onSaved,
+    this.onAsk,
   });
   @override
   State<ChatPlanCard> createState() => _ChatPlanCardState();
@@ -167,14 +171,23 @@ class _ChatPlanCardState extends State<ChatPlanCard> {
   Future<void> _save() async {
     final request = setup.request;
     if (request == null || setup.saving || setup.saved) return;
-    final activate = await askPlanSave(context, widget.api);
-    if (activate == null || !mounted) return;
+    final choice = await askPlanSaveNamed(
+      context,
+      widget.api,
+      suggested: suggestedPlanName(request),
+    );
+    if (choice == null || !mounted) return;
+    final activate = choice.activate;
     setState(() {
       setup.saving = true;
       setup.saveNote = null;
     });
     try {
-      final data = await widget.api.save(request, activate: activate);
+      final data = await widget.api.save(
+        request,
+        activate: activate,
+        name: choice.name,
+      );
       final days = data['days'];
       final count = days is int ? ' ($days일치)' : '';
       setup
@@ -220,65 +233,72 @@ class _ChatPlanCardState extends State<ChatPlanCard> {
           const SizedBox(height: 12),
           ...children,
           const SizedBox(height: 14),
-          PrimaryAction(ready ? '다음' : waiting, ready ? () => _next(step) : null),
+          PrimaryAction(
+            ready ? '다음' : waiting,
+            ready ? () => _next(step) : null,
+          ),
         ],
       ),
     );
   }
 
   // 답을 마친 단계: 한 줄 요약. 누르면 그 질문을 다시 연다.
-  Widget _answer(String step, String label, String value, {bool asked = false}) =>
-      Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: Material(
-          color: pale,
-          borderRadius: BorderRadius.circular(12),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: setup.busy ? null : () => _edit(step),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-              child: Row(
-                children: [
-                  const Icon(Icons.check_circle_rounded, size: 18, color: blue),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$label${asked ? ' · 질문에서 읽음' : ''}',
-                          style: const TextStyle(color: muted, fontSize: 12),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          value,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                            height: 1.45,
-                          ),
-                        ),
-                      ],
+  Widget _answer(
+    String step,
+    String label,
+    String value, {
+    bool asked = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Material(
+      color: pale,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: setup.busy ? null : () => _edit(step),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+          child: Row(
+            children: [
+              Icon(Icons.check_circle_rounded, size: 18, color: blue),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$label${asked ? ' · 질문에서 읽음' : ''}',
+                      style: TextStyle(color: muted, fontSize: 12),
                     ),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 6),
-                    child: Text(
-                      '수정',
-                      style: TextStyle(
-                        color: blue,
-                        fontSize: 13,
+                    const SizedBox(height: 2),
+                    Text(
+                      value,
+                      style: const TextStyle(
                         fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        height: 1.45,
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6),
+                child: Text(
+                  '수정',
+                  style: TextStyle(
+                    color: blue,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   // ---------------------------------------------------------------------------
   // ① 시간
@@ -720,9 +740,9 @@ class _ChatPlanCardState extends State<ChatPlanCard> {
           children: [
             Row(
               children: [
-                const Icon(Icons.event_note_rounded, size: 18, color: blue),
+                Icon(Icons.event_note_rounded, size: 18, color: blue),
                 const SizedBox(width: 7),
-                const Expanded(
+                Expanded(
                   child: Text(
                     '자동 학습계획',
                     style: TextStyle(
@@ -736,7 +756,7 @@ class _ChatPlanCardState extends State<ChatPlanCard> {
                   current == null
                       ? '질문 ${steps.length}개 완료'
                       : '질문 ${done + 1} / ${steps.length}',
-                  style: const TextStyle(color: muted, fontSize: 12),
+                  style: TextStyle(color: muted, fontSize: 12),
                 ),
               ],
             ),
@@ -755,15 +775,28 @@ class _ChatPlanCardState extends State<ChatPlanCard> {
               ),
             ],
             if (setup.error != null) AlertText(setup.error!),
-            if (setup.result case final r?)
+            if (setup.result case final r?) ...[
               _PlanResult(
                 r,
                 setup,
                 key: resultKey,
                 request: setup.request!,
                 onSave: setup.saved ? null : _save,
-              )
-            else
+              ),
+              _StrategySection(widget.api, r.plan, key: ValueKey(r)),
+              if (widget.onAsk != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: setup.busy ? null : widget.onAsk,
+                    icon: const Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      size: 16,
+                    ),
+                    label: const Text('이 결과를 AI에게 물어보기'),
+                  ),
+                ),
+            ] else
               SizedBox(key: resultKey),
           ],
         ),
@@ -776,10 +809,8 @@ class _Note extends StatelessWidget {
   final String text;
   const _Note(this.text);
   @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: const TextStyle(color: muted, fontSize: 13, height: 1.5),
-  );
+  Widget build(BuildContext context) =>
+      Text(text, style: TextStyle(color: muted, fontSize: 13, height: 1.5));
 }
 
 class _PlanResult extends StatelessWidget {
@@ -881,7 +912,9 @@ class _PlanResult extends StatelessWidget {
         if (plan.additionalDailyMinutes > 0 || plan.missingMinutes > 0)
           AlertText(
             [
-              plan.additionalDailyMinutes > 0 && byWeekday
+              plan.shortByRounding
+                  ? plan.roundingAdvice(byWeekday: byWeekday)
+                  : plan.additionalDailyMinutes > 0 && byWeekday
                   ? '현재 일정은 학습시간이 부족합니다. 공부하는 날마다 약 ${plan.additionalDailyMinutes}분씩 더 필요해요.'
                   : plan.additionalDailyMinutes > 0
                   ? '현재 일정은 학습시간이 부족합니다. 하루 합계로 최소 ${plan.minimumDailyMinutes}분이 필요합니다.'
@@ -891,11 +924,159 @@ class _PlanResult extends StatelessWidget {
             ].join('\n'),
           ),
         const SizedBox(height: 10),
-        const _Note(
-          '하루 공부 가능시간은 상한입니다. 선택한 요일에 50분 이상 블록으로 분산하며 마지막 잔여시간은 짧을 수 있습니다. '
-          '기출·복습 시간은 아직 추가 산정하지 않았습니다. 시험일은 가상 목표일일 수 있습니다.',
-        ),
+        const _Note('30분 단위로 배정해요. 기출·복습 시간은 따로 넣지 않았고, 시험일은 임시 날짜일 수 있어요.'),
       ],
+    );
+  }
+}
+
+/// [12-02] AI 학습 전략: 계산한 계획의 시험·과목·이해도를 보내 과목 공부 순서와 방법을 받는다.
+/// 근거는 합격 후기(학습 방식 분포, 과목이 어렵다는 언급)이고, 계획표의 시간은 바꾸지 않는다.
+class _StrategySection extends StatefulWidget {
+  final PassApi api;
+  final Preview plan;
+  const _StrategySection(this.api, this.plan, {super.key});
+  @override
+  State<_StrategySection> createState() => _StrategySectionState();
+}
+
+class _StrategySectionState extends State<_StrategySection> {
+  Json? strategy;
+  String? error;
+  bool loading = false;
+
+  Future<void> load() async {
+    if (loading) return;
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final result = await widget.api.strategy([
+        for (final g in widget.plan.goals)
+          {
+            'key': g['key'],
+            'certificationName': g['certificationName'],
+            'subjects': [
+              for (final s in rows(g['subjects']))
+                {
+                  'name': s['name'],
+                  'level': s['familiarity'],
+                  'minutes': s['remainingMinutes'],
+                },
+            ],
+          },
+      ]);
+      if (mounted) setState(() => strategy = result);
+    } catch (e) {
+      if (mounted) setState(() => error = friendly(e));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final found = strategy;
+    if (found == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: loading ? null : load,
+              icon: loading
+                  ? const SizedBox.square(
+                      dimension: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.auto_awesome_rounded, size: 16),
+              label: Text(loading ? '합격 후기를 읽고 있어요' : 'AI 학습 전략 보기'),
+            ),
+          ),
+          if (error != null) AlertText(error!),
+        ],
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Pane(
+        color: pale,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              found['llmUsed'] == true ? 'AI 학습 전략' : '기본 학습 전략',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: blue,
+              ),
+            ),
+            for (final g in rows(found['goals'])) ...[
+              const SizedBox(height: 10),
+              Text(
+                g['certificationName'] as String? ?? '',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                [
+                  for (final (i, name) in strings(g['order']).indexed)
+                    '${i + 1}. $name',
+                ].join('  →  '),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  height: 1.6,
+                ),
+              ),
+              // 순서만 먼저 보여 주고, 이유·방법·과목별 팁은 펼쳐서 본다.
+              Theme(
+                data: Theme.of(context)
+                    .copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 6),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  title: Text(
+                    '이유와 공부 방법 보기'
+                    '${g['reference'] == true ? ' · 참고용' : ''}',
+                    style: TextStyle(fontSize: 13, color: blue),
+                  ),
+                  children: [
+                    Text(
+                      g['orderReason'] as String? ?? '',
+                      style: const TextStyle(fontSize: 13, height: 1.6),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      g['method'] as String? ?? '',
+                      style: const TextStyle(fontSize: 13, height: 1.6),
+                    ),
+                    for (final t in rows(g['tips']))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          '· ${t['subject']}: ${t['tip']}',
+                          style: const TextStyle(fontSize: 13, height: 1.6),
+                        ),
+                      ),
+                    const SizedBox(height: 6),
+                    HelpText('근거: ${g['sampleLabel']}'),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            HelpText(found['notice'] as String? ?? ''),
+          ],
+        ),
+      ),
     );
   }
 }

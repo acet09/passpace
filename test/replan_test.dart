@@ -128,15 +128,15 @@ void main() {
         ),
       ),
     );
-    expect(find.text('계획이 밀렸어요. 일정을 다시 짤까요?'), findsOneWidget);
-    expect(find.textContaining('계획한 25시간 중 5시간을 기록'), findsOneWidget);
-    expect(find.textContaining('밀린 20시간은 전체 계획의 20%'), findsOneWidget);
+    expect(find.text('계획 지연 · 일정 재편성 추천'), findsOneWidget);
+    expect(find.textContaining('계획한 25시간 중 5시간 기록'), findsOneWidget);
+    expect(find.textContaining('밀린 20시간 (전체 계획의 20%)'), findsOneWidget);
     await t.tap(find.text('나중에'));
     expect(later, 1);
 
     await t.tap(find.text('다시 짠 일정 보기'));
     await t.pumpAndSettle();
-    expect(find.text('남은 공부를 오늘부터 다시 나눴어요'), findsOneWidget);
+    expect(find.text('남은 공부 오늘부터 재배정'), findsOneWidget);
     expect(find.text('95시간'), findsOneWidget);
     expect(find.textContaining('공부하는 날 2일'), findsOneWidget);
     // 날짜 순서대로 보여 준다.
@@ -145,7 +145,7 @@ void main() {
       lessThan(t.getTopLeft(find.text('SQLD · SQL · 90분')).dy),
     );
     // 기간 안에 다 넣지 못한 양은 숨기지 않는다.
-    expect(find.textContaining('2시간은 넣지 못했어요'), findsOneWidget);
+    expect(find.textContaining('2시간 배정 불가'), findsOneWidget);
     expect(calls, isEmpty);
 
     await t.tap(find.text('이 일정으로 바꾸기'));
@@ -157,7 +157,7 @@ void main() {
     await t.pumpAndSettle();
     expect(calls, ['POST /replan/accept', 'POST /replan/accept']);
     expect(result, isTrue);
-    expect(find.text('남은 공부를 오늘부터 다시 나눴어요'), findsNothing);
+    expect(find.text('남은 공부 오늘부터 재배정'), findsNothing);
     expect(t.takeException(), isNull);
   });
 }

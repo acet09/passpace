@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/api.dart';
+import '../data/models.dart' show isoDay;
 import '../data/session.dart';
 import '../data/study_models.dart';
 import 'design.dart';
@@ -8,7 +9,7 @@ import 'subject_color_picker.dart';
 
 class StudyTaskSelection {
   final StudyTaskChoice? task;
-  const StudyTaskSelection(this.task);
+  StudyTaskSelection(this.task);
 }
 
 class StudyTaskPicker extends StatefulWidget {
@@ -17,13 +18,18 @@ class StudyTaskPicker extends StatefulWidget {
   final int? selectedId;
   final VoidCallback onForbidden;
   final StudySubjectColor? colorForSubject;
-  const StudyTaskPicker(
+
+  /// [12-02] true = 그 날짜에 배정된 과목만 고를 수 있다 (타이머: 계획이 정한 순서대로 공부하도록).
+  /// false = 계획의 모든 과목 (지난 날짜의 기록을 직접 입력·수정할 때).
+  final bool assignedOnly;
+  StudyTaskPicker(
     this.session, {
     super.key,
     required this.date,
     required this.selectedId,
     required this.onForbidden,
     this.colorForSubject,
+    this.assignedOnly = false,
   });
   @override
   State<StudyTaskPicker> createState() => _StudyTaskPickerState();
@@ -85,17 +91,24 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
         if (!current(turn)) return;
         if (result.page != next ||
             result.items.any((t) => t.status != 'ACTIVE')) {
-          throw const FormatException('Unexpected plan choices');
+          throw FormatException('Unexpected plan choices');
         }
         all.addAll(result.items);
         if (!result.hasNext) break;
         if (next == 10000 || result.items.isEmpty) {
-          throw const FormatException('Incomplete plan choices');
+          throw FormatException('Incomplete plan choices');
         }
       }
       setState(() {
+        // [12-02] 오늘 배정된 과목만 연결할 수 있다 (계획이 정한 순서대로 공부하도록).
+        //         다른 분량을 미리 하려면 홈의 "다음 분량 미리 하기"로 오늘로 당겨 온다.
+        final today = isoDay(widget.date);
         items = distinctStudySubjects(
-          all,
+          all.where(
+            (t) =>
+                !widget.assignedOnly ||
+                t.scheduledDate != null && isoDay(t.scheduledDate!) == today,
+          ),
           widget.date,
           selectedId: widget.selectedId,
         );
@@ -127,30 +140,32 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('과목 연결')),
+    appBar: AppBar(title: Text('과목 연결')),
     body: SafeArea(
       child: blocked
-          ? const ScrollBody(
-              children: [AlertText('로그인 상태가 바뀌었어요. 이전 화면으로 돌아가 다시 확인해 주세요.')],
-            )
+          ? ScrollBody(children: [AlertText('로그인 상태 변경 · 이전 화면에서 다시 확인 필요')])
           : WidthLimit(
               child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                padding: EdgeInsets.fromLTRB(20, 12, 20, 28),
                 itemCount: items.length + 2,
                 itemBuilder: (context, index) {
                   if (index == 0) {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text(
-                          '공부한 과목을 선택해요',
+                        Text(
+                          '공부한 과목 선택',
                           style: TextStyle(
                             fontSize: 23,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        const SizedBox(height: 10),
-                        const HelpText('현재 학습계획의 과목만 한 번씩 보여드려요.'),
+                        SizedBox(height: 10),
+                        HelpText(
+                          widget.assignedOnly
+                              ? '이 날짜에 배정된 과목만 연결 가능 · 다른 분량은 홈의 "다음 분량 미리 하기" 이용'
+                              : '현재 학습계획의 과목만 한 번씩 표시',
+                        ),
                         const SizedBox(height: 16),
                         OutlinedButton(
                           onPressed: () => select(null),
@@ -160,7 +175,7 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
                         if (!loading && error == null)
                           Text(
                             '${items.length}개 과목',
-                            style: const TextStyle(color: muted),
+                            style: TextStyle(color: muted),
                           ),
                       ],
                     );
@@ -204,10 +219,10 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
                                   true)
                                 item.certificationName!,
                             ].join(' · '),
-                            style: const TextStyle(color: muted, height: 1.6),
+                            style: TextStyle(color: muted, height: 1.6),
                           ),
                           trailing: widget.selectedId == item.id
-                              ? const Icon(Icons.check_circle, color: blue)
+                              ? Icon(Icons.check_circle, color: blue)
                               : const Icon(Icons.chevron_right),
                         ),
                         const Divider(),
@@ -236,8 +251,8 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
                       if (!loading && error == null && items.isEmpty)
                         EmptyPanel(
                           Icons.link_outlined,
-                          '연결할 학습계획이 없어요',
-                          '학습계획을 저장한 뒤 선택하거나 과목 연결 없이 기록할 수 있어요.',
+                          widget.assignedOnly ? '오늘 배정된 과목 없음' : '연결할 학습계획 없음',
+                          '학습계획 저장 후 선택 또는 과목 연결 없이 기록 가능',
                         ),
                     ],
                   );

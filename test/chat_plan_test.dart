@@ -255,10 +255,10 @@ void main() {
       'SQLD': 60,
     });
     // 앞에서 이름만 나열한 것은 뒤의 시간과 묶지 않는다.
-    expect(
-      examMinutesInMessage('정처기 필기랑 SQLD 같이 계획 짜줘. 정처기 2시간 SQLD 1시간'),
-      {'IPE': 120, 'SQLD': 60},
-    );
+    expect(examMinutesInMessage('정처기 필기랑 SQLD 같이 계획 짜줘. 정처기 2시간 SQLD 1시간'), {
+      'IPE': 120,
+      'SQLD': 60,
+    });
 
     final catalog = Catalog.from({
       'goals': [
@@ -310,7 +310,8 @@ void main() {
     expect(read('정처기 필기 실기 둘 다'), 'IPE 필기 실기');
     expect(read('데이터분석 준전문가 준비'), 'ADSP 필기');
     expect(read('컴퓨터활용능력 1급 실기 계획'), 'CA1 실기');
-    expect(read('컴활 2급 계획'), '');
+    // [12-02] 컴활 2급도 지원한다.
+    expect(read('컴활 2급 계획'), 'CA2 필기');
 
     final catalog = Catalog.from({
       'goals': [
@@ -707,14 +708,14 @@ void main() {
     await t.pumpAndSettle();
     final apply = find.widgetWithText(FilledButton, '바로 사용');
     expect(t.widget<FilledButton>(apply).onPressed, isNull);
-    expect(find.textContaining('타이머 기록이 정리되기 전'), findsOneWidget);
+    expect(find.textContaining('타이머 기록 정리 전'), findsOneWidget);
     expect(find.text('목록에만 추가'), findsOneWidget);
     expect(savedQueries, isEmpty);
 
     expect(await timer.reset(), isTrue);
     await t.pumpAndSettle();
     expect(t.widget<FilledButton>(apply).onPressed, isNotNull);
-    expect(find.textContaining('타이머 기록이 정리되기 전'), findsNothing);
+    expect(find.textContaining('타이머 기록 정리 전'), findsNothing);
     expect(find.textContaining('교체'), findsNothing);
     await t.tap(find.text('바로 사용'));
     await t.pumpAndSettle();

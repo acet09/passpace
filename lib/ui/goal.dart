@@ -7,10 +7,10 @@ import 'design.dart';
 
 class GoalScreen extends StatelessWidget {
   final PassApi api;
-  const GoalScreen(this.api, {super.key});
+  GoalScreen(this.api, {super.key});
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('기본값 수정')),
+    appBar: AppBar(title: Text('기본값 수정')),
     body: SafeArea(
       child: LoadBox<GoalData>(
         load: api.goal,
@@ -23,7 +23,7 @@ class GoalScreen extends StatelessWidget {
 class _GoalForm extends StatefulWidget {
   final PassApi api;
   final GoalData data;
-  const _GoalForm(this.api, this.data);
+  _GoalForm(this.api, this.data);
   @override
   State<_GoalForm> createState() => _GoalFormState();
 }
@@ -98,14 +98,14 @@ class _GoalFormState extends State<_GoalForm> {
           Expanded(
             child: ScrollBody(
               children: [
-                const HelpText('새 계획에 사용할 시험일과 공부 시간을 저장해요.'),
-                const Heading('목표 시험'),
+                HelpText('새 계획에 사용할 시험일과 공부 시간을 저장해요.'),
+                Heading('목표 시험'),
                 DropdownButtonFormField<int>(
                   initialValue: round ?? 0,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: '시험 회차'),
+                  decoration: InputDecoration(labelText: '시험 회차'),
                   items: [
-                    const DropdownMenuItem(
+                    DropdownMenuItem(
                       value: 0,
                       child: Text('회차 미지정 · 날짜 직접 선택'),
                     ),
@@ -121,7 +121,7 @@ class _GoalFormState extends State<_GoalForm> {
                       : (v) => setState(() => round = v == 0 ? null : v),
                 ),
                 if (round == null) ...[
-                  const FieldGap(),
+                  FieldGap(),
                   DateField('목표 시험일', date, chooseDate),
                   if (date != null)
                     Align(
@@ -130,11 +130,11 @@ class _GoalFormState extends State<_GoalForm> {
                         onPressed: busy
                             ? null
                             : () => setState(() => date = null),
-                        child: const Text('날짜 지우기'),
+                        child: Text('날짜 지우기'),
                       ),
                     ),
                 ],
-                const Heading('하루 최대 학습 시간'),
+                Heading('하루 최대 학습 시간'),
                 TextField(
                   controller: minutes,
                   enabled: !busy,
@@ -143,15 +143,15 @@ class _GoalFormState extends State<_GoalForm> {
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(3),
                   ],
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: '공부할 수 있는 시간',
                     suffixText: '분',
                     helperText: '10~720분 · 선택 입력',
                   ),
                 ),
                 if (widget.data.subjects.isNotEmpty) ...[
-                  const Heading('과목별 사전 이해도'),
-                  const HelpText('현재 느끼는 정도를 선택해 주세요.'),
+                  Heading('과목별 사전 이해도'),
+                  HelpText('현재 느끼는 정도를 선택해 주세요.'),
                   const SizedBox(height: 13),
                 ],
                 for (final s in widget.data.subjects)

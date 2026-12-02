@@ -47,7 +47,10 @@ const adminInfoTopics = <String, AdminInfoTopic>{
     items: [
       ('블로그 · 카페 후기', '제목, 요약문, 주소, 작성일(블로그만), 블로거 아이디(익명 처리)'),
       ('검증 상태', '요약문뿐이라 모두 검토 대기(PENDING) 또는 제외(EXCLUDED)로 저장해요. 상태는 바꾸지 않아요'),
-      ('통계 사용 조건', '합격 · 시험 구분 · 공부시간 계산 가능 · 최근 3년(오래된 시험 연도 언급 제외) · 준비 90일 이하 · 하루 3시간 이하 · 작성자당 1건 · 박스플롯 이상치 제외'),
+      (
+        '통계 사용 조건',
+        '합격 · 시험 구분 · 공부시간 계산 가능 · 최근 3년(오래된 시험 연도 언급 제외) · 준비 90일 이하 · 하루 3시간 이하 · 작성자당 1건 · 박스플롯 이상치 제외',
+      ),
       ('통계 사용 방식', '크롤링 후기가 10건 미만인 그룹에만 보충해요. 그래도 부족할 때만 하루시간 추정값을 써요'),
       ('뉴스', '최신 뉴스 제목과 링크. 화면 참고용이며 DB에는 저장하지 않아요'),
     ],
@@ -60,7 +63,10 @@ const adminInfoTopics = <String, AdminInfoTopic>{
     summary: '자격증별 시험 회차와 날짜를 가져와요. 날짜가 바뀌면 변경 이력을 남겨요.',
     items: [
       ('정보처리기사', '공공데이터포털 (한국산업인력공단 시험일정 API): 회차, 접수 기간, 시험일, 합격 발표일'),
-      ('SQLD · ADsP', '공공데이터포털 (한국데이터산업진흥원 데이터 자격검정 시험 정보): 회차, 시험일, 접수 시작 · 마감일, 합격 발표일 (최근 2년, 일반검정)'),
+      (
+        'SQLD · ADsP',
+        '공공데이터포털 (한국데이터산업진흥원 데이터 자격검정 시험 정보): 회차, 시험일, 접수 시작 · 마감일, 합격 발표일 (최근 2년, 일반검정)',
+      ),
       ('dataq 수동 수집', '공공 API가 안 될 때 dataq 페이지에서 같은 일정을 보조로 가져와요'),
       ('컴활 1급', '상시시험이라 정해진 시험일이 없어 가져오지 않아요'),
     ],
@@ -109,9 +115,8 @@ class AdminInfoLink extends StatelessWidget {
       minimumSize: const Size(48, 36),
       foregroundColor: blue,
     ),
-    onPressed: () => Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => AdminInfoScreen(topic)),
-    ),
+    onPressed: () => Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (_) => AdminInfoScreen(topic))),
     child: const Text(
       '수집자료정보',
       style: TextStyle(
@@ -139,17 +144,25 @@ class AdminInfoScreen extends StatelessWidget {
                 children: [
                   Text(
                     t.title,
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: ink),
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: ink,
+                    ),
                   ),
                   const SizedBox(height: 8),
-                  Text(t.summary, style: const TextStyle(height: 1.6, color: ink)),
+                  Text(t.summary, style: TextStyle(height: 1.6, color: ink)),
                   const SizedBox(height: 16),
                   _row('가져오는 곳', t.source),
                   _row('저장 위치', t.storedIn),
                   const SizedBox(height: 16),
-                  const Text(
+                  Text(
                     '수집 · 생성 자료',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ink),
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: ink,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   for (final (label, desc) in t.items)
@@ -164,15 +177,24 @@ class AdminInfoScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(label, style: const TextStyle(fontWeight: FontWeight.w700, color: ink)),
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: ink,
+                            ),
+                          ),
                           const SizedBox(height: 4),
-                          Text(desc, style: const TextStyle(color: muted, height: 1.5)),
+                          Text(
+                            desc,
+                            style: TextStyle(color: muted, height: 1.5),
+                          ),
                         ],
                       ),
                     ),
                   if (t.note != null) ...[
                     const SizedBox(height: 8),
-                    Text(t.note!, style: const TextStyle(color: amber, height: 1.6)),
+                    Text(t.note!, style: TextStyle(color: amber, height: 1.6)),
                   ],
                 ],
               ),
@@ -187,9 +209,14 @@ class AdminInfoScreen extends StatelessWidget {
       children: [
         SizedBox(
           width: 88,
-          child: Text(label, style: const TextStyle(color: muted, fontWeight: FontWeight.w600)),
+          child: Text(
+            label,
+            style: TextStyle(color: muted, fontWeight: FontWeight.w600),
+          ),
         ),
-        Expanded(child: Text(value, style: const TextStyle(color: ink, height: 1.5))),
+        Expanded(
+          child: Text(value, style: TextStyle(color: ink, height: 1.5)),
+        ),
       ],
     ),
   );

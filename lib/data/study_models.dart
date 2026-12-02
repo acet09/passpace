@@ -61,7 +61,9 @@ class StudyTaskChoice {
       planId = _integer(data['planId'], 1, 0x7fffffffffffffff),
       planVersion = _integer(data['planVersion'], 1, 0x7fffffff),
       subjectId = _id(data['subjectId']),
-      planName = data['planName'] as String?,
+      planName = data['planName'] == null
+          ? null
+          : planTitle(data['planName'] as String),
       subjectName = data['subjectName'] as String?,
       certificationName = data['certificationName'] as String?,
       scheduledDate = data['scheduledDate'] == null
@@ -148,7 +150,16 @@ class StudyStats {
   final int totalMinutes;
   final List<StudyDay> days;
 
-  StudyStats._(this.start, this.end, this.totalMinutes, this.days);
+  /// [12-02] 기간 안에 배정된 할 일 중 배정 시간만큼 기록한 할 일의 비율(%). 배정된 할 일이 없으면 null.
+  final double? completionRate;
+
+  StudyStats._(
+    this.start,
+    this.end,
+    this.totalMinutes,
+    this.days, [
+    this.completionRate,
+  ]);
 
   factory StudyStats.from(Json data) {
     final start = studyDate(data['startDate']);
@@ -174,6 +185,14 @@ class StudyStats {
     if (days.last.date != end || checkedTotal != total) {
       throw const FormatException('Inconsistent study statistics');
     }
-    return StudyStats._(start, end, total, List.unmodifiable(days));
+    return StudyStats._(
+      start,
+      end,
+      total,
+      List.unmodifiable(days),
+      data['completionRate'] is num
+          ? (data['completionRate'] as num).toDouble()
+          : null,
+    );
   }
 }

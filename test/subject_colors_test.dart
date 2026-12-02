@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passpace_mobile/data/api.dart';
 import 'package:passpace_mobile/data/models.dart';
-import 'package:passpace_mobile/ui/design.dart' show muted;
+import 'package:passpace_mobile/ui/design.dart' show muted, lightPalette;
 import 'package:passpace_mobile/ui/subject_color_picker.dart';
 
 import 'study_records_test.dart' show tapStudy;
@@ -154,7 +154,10 @@ void main() {
       findsOneWidget,
     );
     final openSchedule = find.byKey(const ValueKey('home-open-schedule'));
-    expect(find.descendant(of: homeWeek, matching: openSchedule), findsOneWidget);
+    expect(
+      find.descendant(of: homeWeek, matching: openSchedule),
+      findsOneWidget,
+    );
     await tapStudy(t, openSchedule);
     expect(
       t
@@ -177,7 +180,7 @@ void main() {
     final storage = fixture.session.drafts as MemoryDraftStorage;
     storage.failWrites = true;
     await pick(501, '보라');
-    expect(find.text('과목 색상을 저장하지 못했어요.'), findsOneWidget);
+    expect(find.text('과목 색상 저장 실패'), findsOneWidget);
     expect(barColor(bar), teal);
     storage.failWrites = false;
     String colorName(Color? color) => SubjectColorChoice.values
@@ -213,7 +216,7 @@ void main() {
       teal,
     );
     await tapStudy(t, find.text('과목 연결 없음'));
-    expect(ringColor(), const Color(0xff3155c7));
+    expect(ringColor(), lightPalette.blue);
 
     fixture.planTasks.add({
       ...fixture.planTasks.first,

@@ -24,6 +24,9 @@ class StudyTimerProgress extends StatefulWidget {
   final double maxDiameter;
   final bool Function() canRead;
   final VoidCallback onForbidden;
+
+  /// [12-02] 이 과목의 그날 분량을 다 했는지(배정 시간 도달 또는 조기 완료) 알린다.
+  final ValueChanged<bool>? onDone;
   const StudyTimerProgress({
     super.key,
     required this.api,
@@ -34,6 +37,7 @@ class StudyTimerProgress extends StatefulWidget {
     required this.label,
     required this.canRead,
     required this.onForbidden,
+    this.onDone,
     this.active = true,
     this.phase = StudyTimerPhase.paused,
     this.maxDiameter = 320,
@@ -59,6 +63,9 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
   int epoch = 0;
   int? allocated, savedMinutes;
   bool loading = false, failed = false, refreshNeeded = false;
+
+  /// [12-02] 이 과목의 그날 분량을 조기 학습 종료로 끝냈는가 (홈과 같이 100%로 보여 준다).
+  bool finishedEarly = false;
   String? message;
   bool get pendingSave =>
       widget.phase == StudyTimerPhase.saving ||
@@ -129,12 +136,18 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
     return true;
   }
 
-  void finish(String text, {int? minutes, int? saved}) => setState(() {
-    message = text;
-    allocated = minutes;
-    savedMinutes = saved;
-    loading = false;
-  });
+  void finish(String text, {int? minutes, int? saved, bool early = false}) {
+    setState(() {
+      finishedEarly = early;
+      message = text;
+      allocated = minutes;
+      savedMinutes = saved;
+      loading = false;
+    });
+    widget.onDone?.call(
+      early || (minutes ?? 0) > 0 && (saved ?? 0) >= (minutes ?? 0),
+    );
+  }
 
   Future<void> load() async {
     if (!widget.active) return;
@@ -153,10 +166,10 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
       message = null;
     });
     if (task == null) {
-      finish('과목을 선택하면 배정 시간을 보여드려요.');
+      finish('과목 선택 시 배정 시간 표시');
       return;
     }
-    const chooseAgain = '현재 계획에서 과목을 다시 선택해 주세요.';
+    const chooseAgain = '현재 계획에서 과목 다시 선택 필요';
     if (task.status != 'ACTIVE') {
       finish(chooseAgain);
       return;
@@ -165,7 +178,7 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
       final plan = await api.saved();
       if (!current(turn, api)) return;
       if (plan == null) {
-        finish('현재 학습계획이 없어요.');
+        finish('현재 학습계획 없음');
         return;
       }
       if (plan.id != task.planId || plan.version != task.planVersion) {
@@ -208,7 +221,7 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
           .map((t) => t.subjectId)
           .toSet();
       if (subject.isEmpty || exam.isEmpty || ids.length != 1) {
-        finish('이 과목의 배정 시간을 구분할 수 없어요.');
+        finish('이 과목의 배정 시간 확인 불가');
         return;
       }
       final tasks = plan
@@ -226,10 +239,18 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
         isCurrent: () => current(turn, api),
       );
       if (!current(turn, api) || saved == null) return;
+      // [12-02] 같은 과목 분량이 그날 여러 개면(미리 당겨 온 분량 등) 연결한 분량 하나만 본다.
+      //         합쳐서 보면 끝낸 분량과 새 분량이 섞여 진행률이 틀어진다.
+      final own = tasks.where((t) => t.id == linked.id).firstOrNull;
+      if (tasks.length > 1 && own != null) {
+        finish('', minutes: own.minutes, saved: own.done, early: own.completed);
+        return;
+      }
       finish(
         minutes == 0 ? '이 날짜에 계획된 학습 없음' : '',
         minutes: minutes,
         saved: saved,
+        early: tasks.isNotEmpty && tasks.every((t) => t.completed),
       );
     } catch (e) {
       if (!current(turn, api)) return;
@@ -243,8 +264,8 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
         allocated = null;
         savedMinutes = null;
         message = e is StudyHistoryLinkError
-            ? '기록의 과목 연결을 확인해 주세요.'
-            : '학습 시간 정보를 불러오지 못했어요.';
+            ? '기록의 과목 연결 확인 필요'
+            : '학습 시간 정보 불러오기 실패';
       });
     }
   }
@@ -257,19 +278,21 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
         : widget.elapsed;
     final total = Duration(minutes: savedMinutes ?? 0) + elapsed;
     final value = minutes > 0
-        ? (total.inMilliseconds / (minutes * 60000)).clamp(0.0, 1.0)
+        ? finishedEarly
+              ? 1.0
+              : (total.inMilliseconds / (minutes * 60000)).clamp(0.0, 1.0)
         : 0.0;
     final percent = (value * 100).floor();
     final subjectColor = widget.subjectColor;
     final ringColor = subjectColor ?? blue;
     final trackColor = subjectColor == null
-        ? const Color(0xffdce5fa)
+        ? line
         : subjectColorTrack(subjectColor);
     final faceColor = subjectColor == null
         ? pale
-        : Color.alphaBlend(subjectColor.withValues(alpha: .06), Colors.white);
+        : Color.alphaBlend(subjectColor.withValues(alpha: .06), surface);
     final labelsInside = MediaQuery.textScalerOf(context).scale(14) <= 18;
-    const measurementLabel = Text(
+    final measurementLabel = Text(
       '이번 측정',
       textAlign: TextAlign.center,
       style: TextStyle(color: muted, fontSize: 13, fontWeight: FontWeight.w600),
@@ -277,7 +300,7 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
     final allocationLabel = Text(
       '배정 ${durationLabel(minutes)}',
       textAlign: TextAlign.center,
-      style: const TextStyle(color: muted, fontSize: 14),
+      style: TextStyle(color: muted, fontSize: 14),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -298,7 +321,7 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: minutes > 0 ? faceColor : Colors.white,
+                            color: minutes > 0 ? faceColor : surface,
                           ),
                         ),
                       ),
@@ -378,12 +401,14 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
         Text(
           pendingSave
               ? widget.phase == StudyTimerPhase.uncertain
-                    ? '저장 결과 확인 후 누적 시간을 갱신해요.'
+                    ? '저장 결과 확인 후 누적 시간 갱신'
                     : '기록 저장 중…'
               : loading
               ? '학습 시간 불러오는 중…'
               : minutes > 0
-              ? value >= 1
+              ? finishedEarly
+                    ? '오늘 누적 ${timeLabel(total)} · 조기 완료 (100%)'
+                    : value >= 1
                     ? '오늘 누적 ${timeLabel(total)} · 배정 시간 도달'
                     : '오늘 누적 ${timeLabel(total)} · $percent%'
               : message ?? '배정 시간 없음',
@@ -401,7 +426,7 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
           Text(
             '저장 ${durationLabel(savedMinutes!)} + 이번 측정 ${timeLabel(elapsed)}',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: muted, fontSize: 13),
+            style: TextStyle(color: muted, fontSize: 13),
           ),
         ],
         if (failed)

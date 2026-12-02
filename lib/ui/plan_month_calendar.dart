@@ -70,6 +70,10 @@ class _PlanMonthCalendarState extends State<PlanMonthCalendar> {
     final minutes = monthTasks
         .expand((e) => e.value)
         .fold(0, (n, t) => n + t.minutes);
+    // [12-02] 이 달의 진도율: 진행률에 치는 시간의 합 ÷ 배정 시간의 합
+    final credited = monthTasks
+        .expand((e) => e.value)
+        .fold(0, (n, t) => n + t.credited);
     void move(int delta) {
       final month = DateTime(first.year, first.month + delta);
       final last = DateTime(month.year, month.month + 1, 0).day;
@@ -128,8 +132,9 @@ class _PlanMonthCalendarState extends State<PlanMonthCalendar> {
         const SizedBox(height: 8),
         if (widget.showMonthSummary)
           Text(
-            '${monthTasks.length}일 배정 · 계획 ${durationLabel(minutes)}',
-            style: const TextStyle(color: muted, fontSize: 13, height: 1.5),
+            '${monthTasks.length}일 배정 · 계획 ${durationLabel(minutes)}'
+            '${credited > 0 ? ' · 진행 ${credited * 100 ~/ (minutes == 0 ? 1 : minutes)}%' : ''}',
+            style: TextStyle(color: muted, fontSize: 13, height: 1.5),
           ),
         const SizedBox(height: 12),
         LayoutBuilder(
@@ -183,7 +188,7 @@ class _PlanMonthCalendarState extends State<PlanMonthCalendar> {
                                   child: Text(
                                     name,
                                     textAlign: TextAlign.center,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       color: muted,
                                       fontSize: 12,
                                     ),
@@ -251,7 +256,7 @@ class _PlanMonthCalendarState extends State<PlanMonthCalendar> {
                                   shape: RoundedRectangleBorder(
                                     borderRadius: radius,
                                     side: isToday
-                                        ? const BorderSide(color: blue)
+                                        ? BorderSide(color: blue)
                                         : BorderSide.none,
                                   ),
                                   child: InkWell(
@@ -273,7 +278,12 @@ class _PlanMonthCalendarState extends State<PlanMonthCalendar> {
                                                   : on
                                                   ? blue
                                                   : enabled
-                                                  ? (isToday ? blue : ink)
+                                                  // 그날 분량을 다 끝낸 날은 초록색으로
+                                                  ? (plan.percentOn(date) == 100
+                                                        ? green
+                                                        : isToday
+                                                        ? blue
+                                                        : ink)
                                                   : muted.withValues(
                                                       alpha: .55,
                                                     ),
@@ -331,10 +341,10 @@ class _PlanMonthCalendarState extends State<PlanMonthCalendar> {
                   ),
                 ),
                 if (width > box.maxWidth)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 10),
                     child: Text(
-                      '달력을 좌우로 밀어 모든 요일을 확인하세요.',
+                      '좌우로 밀어 모든 요일 확인',
                       style: TextStyle(color: muted, fontSize: 12, height: 1.5),
                     ),
                   ),
