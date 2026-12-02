@@ -210,9 +210,10 @@ class PassApi {
 
   Future<void> signup(Json form) => _send('POST', '/auth/signup', body: form);
   // [11-26] 지원 자격증 정보 (로그인 없이 열리는 API, 응답 data = {certifications: [...]})
-  Future<List<CertSummary>> certifications() async => rows(
-    (await _send('GET', '/api/certifications'))['certifications'],
-  ).map(CertSummary.from).toList();
+  Future<List<CertSummary>> certifications() async =>
+      rows((await _send('GET', '/api/certifications'))['certifications'])
+          .map(CertSummary.from)
+          .toList();
   Future<CertDetail> certification(int id) async =>
       CertDetail.from(await _send('GET', '/api/certifications/$id'));
   Future<Profile> profile() async =>
@@ -430,6 +431,31 @@ class PassApi {
   /// 추천을 거절한다: 한동안 다시 묻지 않는다.
   Future<void> dismissReplan() => _send('POST', '$plannerPath/replan/dismiss');
 
+  /// [12-02] AI replan: sends why the plan slipped, gets the cause analysis and the explanation of the new schedule.
+  Future<Json> explainReplan(String reason, String? detail) => _send(
+    'POST',
+    '$plannerPath/replan/explain',
+    body: {'reason': reason, 'detail': ?detail},
+    seconds: 120,
+  );
+
+  /// [12-02] AI study strategy: subject order and methods for the exams of a calculated plan.
+  Future<Json> strategy(List<Json> goals) => _send(
+    'POST',
+    '$plannerPath/strategy',
+    body: {'goals': goals},
+    seconds: 120,
+  );
+
+  /// [12-02] My past conversations, newest first.
+  Future<List<Json>> conversations() async =>
+      rows((await _send('GET', '/api/chat/con'))['conversations']);
+
+  /// [12-02] Stored messages of one of my conversations, oldest first.
+  Future<List<Json>> conversationMessages(int conversation) async => rows(
+    (await _send('GET', '/api/chat/con/$conversation/messages'))['messages'],
+  );
+
   /// 채팅 안 계획 계산. 서버가 요약 답변을 같은 대화방에 남긴다.
   Future<ChatPlanReply> previewChat(Json form, int conversation) async =>
       ChatPlanReply.from(
@@ -439,6 +465,7 @@ class PassApi {
           body: {'plan': form, 'conId': conversation},
         ),
       );
+
   /// [plan]: 열려 있는 계획 카드의 지금 상태. 보내면 서버가 "주말은 빼줘" 같은 조정 요청을
   /// 이 값에 비추어 읽고, 바꿀 값을 [Reply.planChange]로 돌려준다.
   Future<Reply> chat(String message, int? conversation, {Json? plan}) async =>
@@ -446,14 +473,28 @@ class PassApi {
         await _send(
           'POST',
           '/api/chat',
-          body: {
-            'message': message,
-            'conId': conversation,
-            'plan': ?plan,
-          },
+          body: {'message': message, 'conId': conversation, 'plan': ?plan},
           seconds: 205,
         ),
       );
+
+  /// [12-02] 학습 완료로 표시: 배정 시간보다 일찍 끝낸 할 일의 남은 시간을 그 할 일의 기록으로 채운다.
+  /// (예: 1시간 배정, 30분 기록 → 30분을 더 기록해 진행률 100%). 기록 탭에서 고치거나 지울 수 있는 직접 입력 기록이다.
+  Future<void> completeTask(
+    DateTime date,
+    int remainingMinutes,
+    int taskId,
+    int planVersion,
+  ) => _send(
+    'POST',
+    '/study/sessions',
+    body: {
+      'studyDate': isoDay(date),
+      'durationMinutes': remainingMinutes,
+      'taskId': taskId,
+      'expectedPlanVersion': planVersion,
+    },
+  );
 
   Future<StudyRecord> saveStudySession(
     DateTime date,

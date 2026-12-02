@@ -31,6 +31,7 @@ class ChatPlanInputs extends ChangeNotifier {
         ..addAll(minutes.keys);
     }
   }
+
   final goals = <String, ExamDraft>{};
   void update(VoidCallback change) {
     change();
@@ -275,11 +276,14 @@ final _certs = [
     (n) => n == '빅데이터분석기사 필기',
     (n) => n == '빅데이터분석기사 실기',
   ),
+  // [12-02] 전산회계 1급·2급 (이론·실무를 한 번에 봄). 급수를 말하지 않으면 1급으로 본다.
+  _Cert('ACC1', RegExp(r'전산\s*회계(?!\s*2\s*급)'), (n) => n == '전산회계 1급'),
+  _Cert('ACC2', RegExp(r'전산\s*회계\s*2\s*급'), (n) => n == '전산회계 2급'),
 ];
 
 /// 지원하는 자격증 이름 (안내 문구용).
 const supportedCertNames =
-    '정처기, SQLD, ADsP, 컴활 1급·2급, 산업안전기사, 빅데이터분석기사';
+    '정처기, SQLD, ADsP, 컴활 1급·2급, 산업안전기사, 빅데이터분석기사, 전산회계 1급·2급';
 
 // 카탈로그의 시험 이름이 어느 자격증의 것인가 (모르면 null).
 String? _certOfExamName(String name) {
@@ -366,7 +370,10 @@ Map<String, int> examMinutesInMessage(String message) {
       continue;
     }
     minutes.putIfAbsent(mention.cert.id, () => n!);
-    final near = rest.substring(0, m.end + 8 > rest.length ? rest.length : m.end + 8);
+    final near = rest.substring(
+      0,
+      m.end + 8 > rest.length ? rest.length : m.end + 8,
+    );
     groups.add((ids: waiting, n: n!, each: eachWord.hasMatch(near)));
     waiting = [];
   }
@@ -462,9 +469,7 @@ class ChatPlanSetup {
 
     final active = catalog.exams.where((e) => certOf(e) != null).toList();
     if (active.isEmpty) {
-      throw const ApiError(
-        '현재 지원하는 자격증($supportedCertNames)을 찾지 못했어요.',
-      );
+      throw const ApiError('현재 지원하는 자격증($supportedCertNames)을 찾지 못했어요.');
     }
     final limit = plusDays(today, 540);
     final asked = datesInMessage(message, today);
@@ -500,14 +505,12 @@ class ChatPlanSetup {
     final oneEach =
         active.length >= 2 &&
         // 서버가 시험마다 읽어 준 시간은 필기·실기를 함께 골라도 어느 쪽 것인지 분명하다.
-        (told != null ||
-            active.map(certOf).toSet().length == active.length) &&
+        (told != null || active.map(certOf).toSet().length == active.length) &&
         ownTotal <= 960;
     final divided = oneEach && !own.contains(null);
     // 둘 이상에는 시간을 적고 일부만 빠뜨렸으면, 적은 것은 넣어 두고 빠진 자격증만 카드에서 묻는다
     // (첫 번째 시간을 하루 총 시간으로 잘못 읽지 않는다).
-    final partly =
-        oneEach && !divided && own.whereType<int>().length >= 2;
+    final partly = oneEach && !divided && own.whereType<int>().length >= 2;
     // "평일 2시간, 주말 4시간"처럼 요일마다 다른 시간을 말했으면 요일별 시간으로 넣는다.
     final perDay = divided || partly ? null : weekdayMinutesInMessage(message);
     final daily = divided

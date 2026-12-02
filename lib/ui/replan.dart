@@ -213,7 +213,167 @@ class _ReplanScreenState extends State<ReplanScreen> {
         '받아들이면 이 일정이 사용 중인 계획이 되고, 지금 쓰던 계획은 계획 목록에 보관됩니다. '
         '공부하던 요일과 하루 시간은 그대로 두고, 할 일에 연결해 기록한 시간만큼은 뺐어요.',
       ),
+      const SizedBox(height: 14),
+      _ReplanReason(widget.api),
       const Heading('다시 짠 일정'),
     ],
+  );
+}
+
+/// [12-02] AI 재편성: 밀린 이유를 고르면 AI 가 원인과 다시 짠 일정을 설명한다.
+/// 일정 숫자는 서버의 Java 계산값이고, AI 는 설명만 쓴다.
+class _ReplanReason extends StatefulWidget {
+  final PassApi api;
+  const _ReplanReason(this.api);
+  @override
+  State<_ReplanReason> createState() => _ReplanReasonState();
+}
+
+class _ReplanReasonState extends State<_ReplanReason> {
+  static const reasons = {
+    'BUSY': '바빠서',
+    'HARD': '과목이 어려워서',
+    'CONDITION': '컨디션',
+    'OTHER': '기타',
+  };
+  final detail = TextEditingController();
+  String? reason, error;
+  Json? advice;
+  bool loading = false;
+
+  @override
+  void dispose() {
+    detail.dispose();
+    super.dispose();
+  }
+
+  Future<void> ask() async {
+    final picked = reason;
+    if (loading || picked == null) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final text = detail.text.trim();
+      final result = await widget.api.explainReplan(
+        picked,
+        text.isEmpty ? null : text,
+      );
+      if (mounted) setState(() => advice = result);
+    } catch (e) {
+      if (mounted) setState(() => error = friendly(e));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Pane(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          '왜 밀렸나요?',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 4),
+        const HelpText(
+          '이유를 고르면 AI가 원인과 다시 짠 일정을 설명해 드려요. 고르지 않아도 일정은 바꿀 수 있어요.',
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final e in reasons.entries)
+              ChoiceChip(
+                label: Text(e.value),
+                selected: reason == e.key,
+                onSelected: loading
+                    ? null
+                    : (_) => setState(() {
+                        reason = e.key;
+                        advice = null;
+                      }),
+              ),
+          ],
+        ),
+        if (reason != null) ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: detail,
+            enabled: !loading,
+            maxLength: 200,
+            minLines: 1,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              hintText: '더 알려 줄 내용이 있으면 적어 주세요 (선택)',
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.tonalIcon(
+              onPressed: loading ? null : ask,
+              icon: loading
+                  ? const SizedBox.square(
+                      dimension: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.auto_awesome_rounded, size: 17),
+              label: Text(loading ? '분석하고 있어요' : 'AI 원인 분석 받기'),
+            ),
+          ),
+        ],
+        if (error != null) AlertText(error!),
+        if (advice case final a?) ...[
+          const SizedBox(height: 12),
+          const Divider(),
+          const SizedBox(height: 10),
+          Text(
+            a['llmUsed'] == true ? 'AI 원인 분석' : '기본 안내',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: blue,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            a['analysis'] as String? ?? '',
+            style: const TextStyle(fontSize: 14, height: 1.7),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            a['plan'] as String? ?? '',
+            style: const TextStyle(fontSize: 14, height: 1.7),
+          ),
+          for (final tip in strings(a['tips']))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4, right: 8),
+                    child: Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 16,
+                      color: blue,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      tip,
+                      style: const TextStyle(fontSize: 14, height: 1.6),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ],
+    ),
   );
 }

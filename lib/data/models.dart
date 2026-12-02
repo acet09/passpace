@@ -253,9 +253,23 @@ class Reply {
 
   /// 서버가 질문에서 읽은 시험 이름별 하루 시간(분). 자격증마다 시간을 따로 말했을 때만 온다.
   final Map<String, int>? planGoalMinutes;
+
+  /// true = a stored answer loaded from a past conversation (no card, no change to apply).
+  final bool past;
+
+  /// A stored answer of a past conversation.
+  Reply.past(this.conversation, this.answer)
+    : llm = false,
+      past = true,
+      sources = const [],
+      notice = null,
+      planChange = null,
+      planGoals = null,
+      planGoalMinutes = null;
   Reply.from(Json j)
     : conversation = j['conId'] as int,
       answer = j['answer'] as String,
+      past = false,
       llm = j['llmUsed'] == true,
       notice = j['notice'] as String?,
       planChange = PlanChange.from(j['planChange']),

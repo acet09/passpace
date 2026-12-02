@@ -47,6 +47,7 @@ class _DashboardState extends State<Dashboard>
   final recordsKey = GlobalKey<StudyRecordsScreenState>();
   final studyTimer = ValueNotifier<StudyTimer?>(null);
   int studyRecordsRevision = 0;
+  bool completingTask = false;
   bool openingPlannedTimer = false;
   DateTime today = dayInSeoul();
   Timer? dayBoundary;
@@ -223,6 +224,48 @@ class _DashboardState extends State<Dashboard>
     if (i == tab) return;
     setState(() => tab = i);
     if (!MediaQuery.disableAnimationsOf(context)) fade.forward(from: 0);
+  }
+
+  /// [12-02] 배정 시간보다 일찍 끝낸 할 일을 완료로 표시한다: 남은 시간을 그 할 일의 기록으로 채워
+  /// 진행률이 100%가 되고, 밀린 시간 계산에도 다 한 것으로 잡힌다.
+  Future<void> completeTask(SavedPlan plan, StudyTask task, int done) async {
+    final remaining = task.minutes - done;
+    final id = task.id;
+    if (completingTask || id == null || remaining <= 0) return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('학습 완료로 표시할까요?'),
+        content: Text(
+          '${task.subject} · 배정 ${durationLabel(task.minutes)} 중 ${durationLabel(done)} 기록됨.\n'
+          '남은 ${durationLabel(remaining)}을 채워 다 한 것으로 기록합니다. '
+          '기록 탭에서 고치거나 지울 수 있어요.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('완료로 표시'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    setState(() => completingTask = true);
+    try {
+      await api.completeTask(today, remaining, id, plan.version);
+      if (mounted) {
+        setState(() => studyRecordsRevision++);
+        toast(context, '${task.subject} 학습을 완료로 표시했어요.');
+      }
+    } catch (e) {
+      if (mounted) toast(context, friendly(e));
+    } finally {
+      if (mounted) setState(() => completingTask = false);
+    }
   }
 
   Future<void> openPlannedTimer(SavedPlan plan, StudyTask task) async {
@@ -447,6 +490,12 @@ class _DashboardState extends State<Dashboard>
             },
           ),
         ],
+        if (tab == 3)
+          IconButton(
+            tooltip: '지난 대화',
+            onPressed: () => chatKey.currentState?.openHistory(),
+            icon: const Icon(Icons.history_rounded, size: 22),
+          ),
         if (tab == 3)
           IconButton(
             tooltip: '새 대화',
@@ -681,6 +730,18 @@ class _DashboardState extends State<Dashboard>
             automaticColor: automatic,
             onMove: plan.id != null && task.id != null
                 ? () => editSchedule(plan, task: task, moveOnly: true)
+                : null,
+            // 기록을 읽은 뒤(studied != null), 배정 시간을 아직 다 채우지 않은 할 일에만 보인다.
+            onComplete:
+                plan.id != null &&
+                    task.id != null &&
+                    studied != null &&
+                    (studied[task]?.time.inMinutes ?? 0) < task.minutes
+                ? () => completeTask(
+                    plan,
+                    task,
+                    studied[task]?.time.inMinutes ?? 0,
+                  )
                 : null,
             progress: studied?[task],
             showProgress: plan.id != null,
@@ -992,7 +1053,7 @@ class WeekStrip extends StatelessWidget {
   }
 }
 
-enum _TaskAction { move, details, color }
+enum _TaskAction { complete, move, details, color }
 
 /// [11-29] 홈 주간 일정: 월~일 7칸에 날짜와 그날 계획 시간. 날짜를 누르면 그날 학습을 아래에 보여 준다
 class _HomeWeekSchedule extends StatefulWidget {
@@ -1222,6 +1283,9 @@ class _HomeWeekScheduleState extends State<_HomeWeekSchedule> {
 class TaskTile extends StatelessWidget {
   final StudyTask task;
   final VoidCallback? onTap, onDetails, onMove, onColor;
+
+  /// [12-02] 배정 시간을 다 채우지 않았을 때만 준다: "학습 완료로 표시".
+  final VoidCallback? onComplete;
   final SubjectColorChoice subjectColor;
   final Color? automaticColor;
   final TaskProgress? progress;
@@ -1234,6 +1298,7 @@ class TaskTile extends StatelessWidget {
     this.onDetails,
     this.onMove,
     this.onColor,
+    this.onComplete,
     this.subjectColor = SubjectColorChoice.standard,
     this.automaticColor,
     this.progress,
@@ -1242,16 +1307,22 @@ class TaskTile extends StatelessWidget {
   });
 
   Widget? actions() {
-    if (onMove != null || onColor != null) {
+    if (onMove != null || onColor != null || onComplete != null) {
       return PopupMenuButton<_TaskAction>(
         key: ValueKey('planned-task-actions-${task.id}'),
         tooltip: '${task.subject} 메뉴',
         onSelected: (action) => switch (action) {
+          _TaskAction.complete => onComplete?.call(),
           _TaskAction.move => onMove?.call(),
           _TaskAction.details => onDetails?.call(),
           _TaskAction.color => onColor?.call(),
         },
         itemBuilder: (_) => [
+          if (onComplete != null)
+            const PopupMenuItem(
+              value: _TaskAction.complete,
+              child: Text('학습 완료로 표시'),
+            ),
           if (onMove != null)
             const PopupMenuItem(
               value: _TaskAction.move,
