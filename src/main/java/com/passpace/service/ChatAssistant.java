@@ -80,7 +80,9 @@ public class ChatAssistant {
             new Goal("컴퓨터활용능력 2급 필기", StudyHoursEvidence.computerLiteracy2Written()),
             new Goal("컴퓨터활용능력 2급 실기", StudyHoursEvidence.computerLiteracy2Practical()),
             new Goal("빅데이터분석기사 필기", StudyHoursEvidence.bigDataWritten()),
-            new Goal("빅데이터분석기사 실기", StudyHoursEvidence.bigDataPractical()));
+            new Goal("빅데이터분석기사 실기", StudyHoursEvidence.bigDataPractical()),
+            new Goal("전산회계 1급", StudyHoursEvidence.accounting1()),
+            new Goal("전산회계 2급", StudyHoursEvidence.accounting2()));
 
     /** 상담 도우미가 고를 수 있는 시험 이름 */
     static final List<String> GOAL_NAMES = GOALS.stream().map(Goal::name).toList();
@@ -126,8 +128,14 @@ public class ChatAssistant {
      */
     public Optional<Result> reply(String message, List<ChatTurn> history, PlanCard card,
                                   String passCriteria, String progress, LocalDate today) {
+        return reply(message, history, card, passCriteria, progress, null, today);
+    }
+
+    /** @param certInfo 자격증 정보 글 ({@link ChatCertFacts}, 읽지 못했으면 null) */
+    public Optional<Result> reply(String message, List<ChatTurn> history, PlanCard card,
+                                  String passCriteria, String progress, String certInfo, LocalDate today) {
         if (!enabled()) return Optional.empty();
-        String content = userContent(message, history, card, passCriteria, progress, today);
+        String content = userContent(message, history, card, passCriteria, progress, certInfo, today);
         Set<String> allowed = numberGuard.allowedNumbers(content);
         try {
             Optional<Result> result = ask(content, card, today);
@@ -174,10 +182,15 @@ public class ChatAssistant {
 
     static String userContent(String message, List<ChatTurn> history, PlanCard card,
                               String passCriteria, String progress, LocalDate today) {
+        return userContent(message, history, card, passCriteria, progress, null, today);
+    }
+
+    static String userContent(String message, List<ChatTurn> history, PlanCard card,
+                              String passCriteria, String progress, String certInfo, LocalDate today) {
         StringBuilder sb = new StringBuilder("[자료]\n")
                 .append("오늘: ").append(today).append(" (")
                 .append(today.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.KOREAN)).append(")\n")
-                .append(facts(today, passCriteria));
+                .append(facts(today, passCriteria, certInfo));
         sb.append("\n[내 학습 현황]\n").append(progress == null || progress.isBlank() ? "자료 없음\n" : progress);
         sb.append("\n[이전 대화]\n");
         if (history == null || history.isEmpty()) sb.append("없음\n");
@@ -193,6 +206,10 @@ public class ChatAssistant {
 
     /** 지원 자격증의 과목·잠정 기준시간·임시 목표일. 플래너 카탈로그와 같은 근거를 쓴다. */
     static String facts(LocalDate today, String passCriteria) {
+        return facts(today, passCriteria, null);
+    }
+
+    static String facts(LocalDate today, String passCriteria, String certInfo) {
         List<Goal> goals = GOALS;
         StringBuilder sb = new StringBuilder("지원 시험과 과목 (괄호 안은 잠정 기준시간, 합격 보장 시간이 아님):\n");
         for (Goal goal : goals) {
@@ -212,6 +229,9 @@ public class ChatAssistant {
                         .mapToDouble(StudyHoursEvidence.SubjectEstimate::hours).sum() * 10) / 10.0)).append("시간");
             sb.append("\n");
         }
+        // [12-02] 자격증 정보(DB)가 있으면 그 글을 쓴다: 응시료·문항 수·합격 기준·합격률·다음 일정
+        if (certInfo != null && !certInfo.isBlank())
+            return sb.append("\n[자격증 정보] (지원 자격증 정보 메뉴와 같은 DB 값)\n").append(certInfo).toString();
         sb.append("정보처리기사 합격 기준: ")
                 .append(passCriteria == null || passCriteria.isBlank() ? "자료 없음 (공식 공고 확인)" : passCriteria)
                 .append("\n다른 시험의 합격 기준·문항 수·시험 시간: 자료 없음 (공식 공고 확인)\n");
@@ -402,7 +422,16 @@ public class ChatAssistant {
                 yield Optional.of(new Result(intent, "", null, List.copyOf(goals), complete ? Map.copyOf(minutes) : Map.of()));
             }
             case TEXT_PLAN, UNSUPPORTED_CERT, OUT_OF_SCOPE -> Optional.of(new Result(intent, "", null));
-            case ANSWER -> answer.isEmpty() ? Optional.empty() : Optional.of(new Result(intent, answer, null));
+            case ANSWER -> {
+                if (answer.isEmpty()) yield Optional.empty();
+                // [12-02] 자격증을 추천한 답이면 추천한 시험 이름(지원 목록 안, 최대 3개)을 함께 돌려준다
+                //         → 앱이 "이 자격증 계획 만들기" 버튼을 보여 준다
+                List<String> suggested = new ArrayList<>();
+                for (JsonNode goal : node.path("planGoals"))
+                    if (GOAL_NAMES.contains(goal.asText("")) && !suggested.contains(goal.asText())
+                            && suggested.size() < 3) suggested.add(goal.asText());
+                yield Optional.of(new Result(intent, answer, null, List.copyOf(suggested), Map.of()));
+            }
             case ADJUST_PLAN -> {
                 // 반영할 값이 하나도 없는데 "바꿨어요"라고 답하는 일을 막는다
                 PlanChange change = card == null ? null : validChange(node, card, today);

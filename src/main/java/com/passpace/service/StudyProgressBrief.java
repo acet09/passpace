@@ -110,6 +110,20 @@ public final class StudyProgressBrief {
         return sb.toString();
     }
 
+    /** Reads the active plan and study records of a user and describes them. Returns null when it cannot be read. */
+    public static String read(com.passpace.repository.ChatPlanStore store, long userId, LocalDate today) {
+        try {
+            com.passpace.repository.ChatPlanStore.ReplanSource plan = store.findActiveForReplan(userId);
+            Map<LocalDate, Integer> doneByDay = store.doneByDay(userId, today.minusDays(PATTERN_DAYS), today);
+            if (plan == null || plan.tasks().isEmpty())
+                return describe(null, List.of(), 0, Map.of(), doneByDay, today);
+            return describe(plan.planName(), plan.tasks(), store.doneMinutes(userId, plan.startDate(), today),
+                    store.doneBySubject(userId, plan.planId()), doneByDay, today);
+        } catch (org.springframework.dao.DataAccessException e) {
+            return null;
+        }
+    }
+
     private static String todayTasks(List<PlannedTask> tasks, LocalDate today) {
         List<String> items = new ArrayList<>();
         for (PlannedTask t : tasks)

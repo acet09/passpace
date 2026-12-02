@@ -36,4 +36,14 @@ public interface ChatRepository {
 
     /** 이 대화방의 최근 대화 (질문과 답변 모두, 오래된 것부터 limit 건) → 이어지는 질문을 앞 대화에 비추어 읽는다 */
     List<ChatTurn> findRecentTurns(Long conId, int limit);
+
+    /** [12-02] My conversations that have at least one message, newest first */
+    default List<com.passpace.dto.chat.ChatDtos.ConversationSummary> findConversations(Long userId, int limit) {
+        return List.of();
+    }
+
+    /** [12-02] Messages of one conversation, oldest first (caller must check isOwner) */
+    default List<com.passpace.dto.chat.ChatDtos.ConversationMessage> findMessages(Long conId, int limit) {
+        return List.of();
+    }
 }

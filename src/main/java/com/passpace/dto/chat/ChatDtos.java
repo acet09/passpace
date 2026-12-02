@@ -157,6 +157,16 @@ public final class ChatDtos {
         }
     }
 
+    /** [12-02] Conversation list row (my conversations, newest first) */
+    public record ConversationSummary(Long conId, String title, java.time.LocalDateTime createdAt,
+                                      java.time.LocalDateTime lastMessageAt, int messageCount) {
+    }
+
+    /** [12-02] One stored message of a conversation, oldest first */
+    public record ConversationMessage(Long messageId, String role, String content,
+                                      java.time.LocalDateTime createdAt) {
+    }
+
     /** 대화방에 저장된 말 한 건 (role: user / assistant) */
     public record ChatTurn(String role, String content) {
     }

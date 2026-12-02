@@ -281,13 +281,21 @@ public class ChatPlanStore {
 
     /** 추천을 수락(proposedPlanId = 새 계획)했거나 거절(proposedPlanId = null)한 기록을 남긴다. */
     public void recordProposal(long userId, long currentPlanId, Long proposedPlanId, String note, String result) {
+        recordProposal(userId, currentPlanId, proposedPlanId, note, result, "RULE");
+    }
+
+    /** modelName: the model that wrote the explanation shown to the user ("RULE" when it was the fixed text) */
+    public void recordProposal(long userId, long currentPlanId, Long proposedPlanId, String note, String result,
+                               String modelName) {
         boolean accepted = proposedPlanId != null;
         jdbc.update("""
                 INSERT INTO AI_PLAN_PROPOSALS (user_id, current_plan_id, proposed_plan_id, delay_reason_type, delay_note,
                        model_name, proposal_result, acceptance_status, accepted_at)
-                VALUES (?, ?, ?, ?, ?, 'RULE', ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, userId, currentPlanId, proposedPlanId, REASON_BEHIND,
-                note == null || note.length() <= 500 ? note : note.substring(0, 500), result,
+                note == null || note.length() <= 500 ? note : note.substring(0, 500),
+                modelName == null || modelName.isBlank() ? "RULE"
+                        : modelName.length() <= 100 ? modelName : modelName.substring(0, 100), result,
                 accepted ? "ACCEPTED" : "REJECTED",
                 accepted ? java.sql.Timestamp.valueOf(java.time.LocalDateTime.now()) : null);
     }

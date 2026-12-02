@@ -68,9 +68,13 @@ public class MultiGoalPlanCalculator {
                                Map<Integer, Integer> weekdayMinutes) {}
 
     private static final int MAX_HORIZON_DAYS = 540;
-    // 과목을 8분씩 찢어 배정하는 일을 막기 위한 목표당 1회 학습 블록.
-    // 단, 목표에 남은 전체 학습량이 이보다 작을 때는 마지막 잔여시간을 허용한다.
-    private static final int MIN_SESSION_MINUTES = 50;
+    // [12-02] 배정 단위. 과목별 필요시간·하루 가능시간·하루 배정량을 모두 이 단위로 맞춘다.
+    // 그래서 과목이 넘어가는 날에도 "13분 + 37분"처럼 자투리가 생기지 않고 30분 단위로만 나뉜다.
+    //   과목별 필요시간: 올림 (359분 → 360분)   하루 가능시간: 내림 (100분 → 90분)
+    static final int BLOCK_MINUTES = 30;
+    // 과목을 잘게 찢어 배정하는 일을 막기 위한 목표당 1회 학습량(두 블록).
+    // 단, 목표에 남은 전체 학습량이 이보다 작을 때는 마지막 한 블록을 허용한다.
+    private static final int MIN_SESSION_MINUTES = 2 * BLOCK_MINUTES;
     // 시험 직전 1주일은 재점검/복습을 위한 여유로 남긴다(해당 시간은 임의 생성하지 않음).
     private static final int MAX_BUFFER_DAYS = 7;
     private static final double MAX_BASE_HOURS = 2000;
@@ -96,7 +100,7 @@ public class MultiGoalPlanCalculator {
                 : byWeekday.values().stream().mapToInt(Integer::intValue).max().orElse(0);
         // caps[요일] = 그 요일에 쓸 수 있는 시간(분). 공부하지 않는 요일은 0.
         final int[] caps = new int[8];
-        for (int d : allowedWeekdays) caps[d] = byWeekday == null ? longestDay : byWeekday.get(d);
+        for (int d : allowedWeekdays) caps[d] = floorBlock(byWeekday == null ? longestDay : byWeekday.get(d));
         Set<String> keys = new HashSet<>();
         List<GoalWork> goals = new ArrayList<>();
         int allMinutes = 0;
@@ -148,7 +152,8 @@ public class MultiGoalPlanCalculator {
                     speedFactor = Math.max(0.65, Math.min(1.75, (1 + observed) / 2));
                 }
                 int remaining = (int) Math.ceil(expectedTotal * (100 - progress) / 100.0 * speedFactor);
-                if (remaining < 0) remaining = 0;
+                // 30분 단위로 올림. 과목마다 최대 29분이 늘지만 일정에 자투리 시간이 생기지 않는다.
+                remaining = remaining <= 0 ? 0 : ceilBlock(remaining);
                 goalMinutes = Math.addExact(goalMinutes, remaining);
                 subjects.add(new SubjectWork(subject, weight, speedFactor, remaining));
             }
@@ -164,8 +169,8 @@ public class MultiGoalPlanCalculator {
             if (countStudyDays(effectiveStart, pacedEnd.plusDays(1), allowedWeekdays) == 0)
                 pacedEnd = goal.examDate().minusDays(1);
             // 자격증별 하루 상한. 지정하지 않으면 하루 총 시간이 곧 상한이다.
-            int dailyCap = goal.dailyMinutes() == null ? longestDay
-                    : Math.min(goal.dailyMinutes(), longestDay);
+            int dailyCap = floorBlock(goal.dailyMinutes() == null ? longestDay
+                    : Math.min(goal.dailyMinutes(), longestDay));
             GoalWork workingGoal = new GoalWork(goal, subjects, goalMinutes,
                     start, effectiveStart, pacedEnd, dailyCap);
             if (goalMinutes == 0) workingGoal.finishedOn = today;
@@ -202,10 +207,12 @@ public class MultiGoalPlanCalculator {
                     if (demand > 0) hasNoAvailableWindow = true;
                     continue;
                 }
+                // 하루 시간도 30분 단위로만 쓰므로 필요한 하루 시간도 30분 단위로 올려 안내한다.
                 minimumDailyMinutes = Math.max(minimumDailyMinutes,
-                        (demand + duration - 1) / duration);
+                        ceilBlock((demand + duration - 1) / duration));
                 int lacking = demand - sumCapacity(a, b, caps);
-                if (lacking > 0) extraPerDay = Math.max(extraPerDay, (lacking + duration - 1) / duration);
+                if (lacking > 0) extraPerDay = Math.max(extraPerDay,
+                        ceilBlock((lacking + duration - 1) / duration));
             }
         }
 
@@ -243,7 +250,7 @@ public class MultiGoalPlanCalculator {
                     targetDone = capPaced == 0 ? g.originalMinutes : (int) Math.ceil(
                             g.originalMinutes * (double) Math.min(capElapsed, capPaced) / capPaced);
                     due = Math.max(0, targetDone - g.scheduled);
-                    // 시간이 짧은 요일은 그날 몫이 한 블록(50분)에 조금 못 미쳐 매번 건너뛰고 긴 요일에 몰리기 쉽다.
+                    // 시간이 짧은 요일은 그날 몫이 1회 학습량(60분)에 조금 못 미쳐 매번 건너뛰고 긴 요일에 몰리기 쉽다.
                     // 몫이 블록의 절반 이상이면 한 블록을 잡아 그 요일에도 공부하게 한다 (다음 긴 날의 몫이 그만큼 준다).
                     if (due * 2 >= goalSession) due = Math.max(due, goalSession);
                     int capLeft = sumCapacity(day, g.input.examDate(), caps);
@@ -257,7 +264,9 @@ public class MultiGoalPlanCalculator {
                     budgets.put(g, 0);
                     continue;
                 }
-                int wanted = Math.max(goalSession, demand);
+                // 그날 몫은 30분 단위로 내린다. 덜 잡은 만큼은 다음 공부일의 몫(due)에 쌓여 그때 한 블록 더 잡힌다
+                // (올리면 매일 조금씩 앞서가서 뒤쪽 날이 비게 된다). 마지막 날은 남은 양 전부가 몫이라 모자라지 않는다.
+                int wanted = Math.max(goalSession, floorBlock(demand));
                 // 끝부분이 작은 경우 같은 날의 학습 블록에 합쳐 처리한다.
                 if (g.remaining > wanted && g.remaining - wanted < goalSession)
                     wanted = g.remaining;
@@ -285,7 +294,7 @@ public class MultiGoalPlanCalculator {
                 studiedToday.add(g);
                 givenToday.put(g, given);
             }
-            // 자격증 3개처럼 여럿이 겹치면 뒤 순위 목표가 50분 블록을 못 받고 자투리 시간만 남는 날이 생긴다.
+            // 자격증 3개처럼 여럿이 겹치면 뒤 순위 목표가 60분 학습량을 못 받고 자투리 시간만 남는 날이 생긴다.
             // 그 자투리를 버리면 뒤 순위 목표가 매일 밀리므로, 오늘 공부하는 목표(마감 빠른 순)에 얹어 진도를 당긴다.
             // → 다음 날 그 목표의 몫이 줄어 밀린 목표가 온전한 블록을 받는다. 아무도 밀리지 않은 날은 그대로 둔다.
             if (someoneWaited) {
@@ -329,7 +338,8 @@ public class MultiGoalPlanCalculator {
         if (goals.size() > 1)
             notices.add("같은 날 여러 자격증이 겹치면 시험일이 빠른 자격증부터 블록을 배정합니다. 블록을 못 받은 자격증이 있는 날은 "
                     + "남는 자투리 시간을 그날 공부하는 자격증에 얹어 진도를 당기고, 밀린 자격증은 이후 학습일에 밀린 만큼 더 배정합니다.");
-        notices.add("하루 가용시간은 상한이며 매일 전부 채우지 않습니다. 목표당 기본 학습 블록은 하루 시간이 50분 이상일 때 50분입니다(최종 잔여시간 제외).");
+        notices.add("하루 가용시간은 상한이며 매일 전부 채우지 않습니다. 목표당 1회 학습량은 하루 시간이 60분 이상일 때 60분부터입니다(마지막 30분 제외).");
+        notices.add("모든 배정은 30분 단위입니다. 과목별 필요시간은 30분 단위로 올리고, 하루 가능시간은 30분 단위로 내려서 씁니다.");
         notices.add("예상 학습량은 임시 기준시간을 활용합니다. 기출·복습/모의고사 추가 시간을 사실인 것처럼 자동 생성하지 않습니다.");
         for (GoalWork g : goals) {
             if (g.input.dailyMinutes() == null) continue;
@@ -338,7 +348,7 @@ public class MultiGoalPlanCalculator {
             int studyDays = countStudyDays(g.effectiveStart, g.input.examDate(), allowedWeekdays);
             if (g.remaining > 0 && studyDays > 0)
                 notices.add(g.input.certificationName() + ": 이 시간으로는 시험 전까지 끝내기 어렵습니다. 최소 하루 "
-                        + (g.originalMinutes + studyDays - 1) / studyDays + "분이 필요합니다.");
+                        + ceilBlock((g.originalMinutes + studyDays - 1) / studyDays) + "분이 필요합니다.");
         }
         if (hasNoAvailableWindow)
             notices.add("어떤 목표의 시작일~시험일 사이에 선택한 학습 요일이 없습니다. 요일 또는 시작일·시험일을 조정해 주세요.");
@@ -456,6 +466,14 @@ public class MultiGoalPlanCalculator {
     }
     private static boolean dayIsBefore(LocalDate day, LocalDate deadline) {
         return day.isBefore(deadline);
+    }
+    /** 30분 단위로 올림 */
+    static int ceilBlock(int minutes) {
+        return (minutes + BLOCK_MINUTES - 1) / BLOCK_MINUTES * BLOCK_MINUTES;
+    }
+    /** 30분 단위로 내림 */
+    static int floorBlock(int minutes) {
+        return minutes / BLOCK_MINUTES * BLOCK_MINUTES;
     }
     private static double round(double v) {
         return Math.round(v * 100.0) / 100.0;

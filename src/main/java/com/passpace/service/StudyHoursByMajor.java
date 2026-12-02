@@ -25,7 +25,8 @@ public final class StudyHoursByMajor {
     public enum Qualification {
         IP_WRITTEN_2027, IP_PRACTICAL, SQLD, ADSP, CA1_WRITTEN, CA1_PRACTICAL,
         // [12-02] 수집 후기 소표본의 중앙값을 공식 문항 수 비율로 나눈 잠정값
-        SAFETY_WRITTEN, SAFETY_PRACTICAL, CA2_WRITTEN, CA2_PRACTICAL, BIGDATA_WRITTEN, BIGDATA_PRACTICAL
+        SAFETY_WRITTEN, SAFETY_PRACTICAL, CA2_WRITTEN, CA2_PRACTICAL, BIGDATA_WRITTEN, BIGDATA_PRACTICAL,
+        ACC1, ACC2   // [12-02] 전산회계 1급·2급 (필기·실기 구분 없이 한 번에 봄)
     }
 
     /** 작성자 중복 없이, 전공 여부가 원문에서 확인된 과목별 기록 사례 수. */
@@ -108,6 +109,8 @@ public final class StudyHoursByMajor {
             case CA2_PRACTICAL -> StudyHoursEvidence.computerLiteracy2Practical();
             case BIGDATA_WRITTEN -> StudyHoursEvidence.bigDataWritten();
             case BIGDATA_PRACTICAL -> StudyHoursEvidence.bigDataPractical();
+            case ACC1 -> StudyHoursEvidence.accounting1();
+            case ACC2 -> StudyHoursEvidence.accounting2();
         };
         Counts counts = counts(qualification);
         int groupAuthors = switch (group) {

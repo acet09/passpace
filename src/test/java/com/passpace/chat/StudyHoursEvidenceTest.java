@@ -84,24 +84,34 @@ class StudyHoursEvidenceTest {
     }
 
     @Test
-    void newThreeCertificatesUseCollectedMedianSplitEvenlyAndAreMarkedProvisional() {
-        // [12-02] 산업안전기사·컴활 2급·빅데이터분석기사: 수집 후기 중앙값을 과목 수대로 나눈 잠정값
+    void newCertificatesUseTeamDbMedianSplitByOfficialWeights() {
+        // [12-02] 산업안전기사·컴활 2급·빅데이터분석기사·전산회계: 팀 공용 DB(후기 69,670건)의 확정 중앙값을
+        //         공식 문항 수·배점 비율로 나눈 기본값 (서버가 보는 DB 에 확정 행이 있으면 그 값이 우선)
         var safety = StudyHoursEvidence.industrialSafetyWritten();
         assertEquals(6, safety.subjects().size());
-        assertEquals(59.5, safety.referenceTotalHours());
+        assertEquals(45.5, safety.referenceTotalHours());
+        assertEquals(113, safety.baselineAuthors());
         assertEquals(1, safety.subjects().stream().map(StudyHoursEvidence.SubjectEstimate::hours).distinct().count());
         assertEquals(List.of("컴퓨터 일반", "스프레드시트 일반"), StudyHoursEvidence.computerLiteracy2Written()
                 .subjects().stream().map(StudyHoursEvidence.SubjectEstimate::name).toList());
-        assertEquals(List.of(7.0, 7.0, 7.0, 7.0), StudyHoursEvidence.bigDataWritten()
+        assertEquals(List.of(10.5, 10.5, 10.5, 10.5), StudyHoursEvidence.bigDataWritten()
                 .subjects().stream().map(StudyHoursEvidence.SubjectEstimate::hours).toList());
+        // 전산회계: 이론 30점 : 실무 70점
+        assertEquals(List.of(31.5, 73.5), StudyHoursEvidence.accounting1()
+                .subjects().stream().map(StudyHoursEvidence.SubjectEstimate::hours).toList());
+        assertEquals(List.of(18.9, 44.1), StudyHoursEvidence.accounting2()
+                .subjects().stream().map(StudyHoursEvidence.SubjectEstimate::hours).toList());
+        assertEquals(List.of("이론 (회계원리)", "실무 (KcLep 프로그램)"), StudyHoursEvidence.accounting2()
+                .subjects().stream().map(StudyHoursEvidence.SubjectEstimate::name).toList());
         for (var e : List.of(safety, StudyHoursEvidence.industrialSafetyPractical(),
                 StudyHoursEvidence.computerLiteracy2Written(), StudyHoursEvidence.computerLiteracy2Practical(),
-                StudyHoursEvidence.bigDataWritten(), StudyHoursEvidence.bigDataPractical())) {
+                StudyHoursEvidence.bigDataWritten(), StudyHoursEvidence.bigDataPractical(),
+                StudyHoursEvidence.accounting1(), StudyHoursEvidence.accounting2())) {
             assertTrue(StudyHoursEvidence.usesOfficialWeights(e));
             assertEquals(e.referenceTotalHours(), e.subjects().stream().mapToDouble(
                     StudyHoursEvidence.SubjectEstimate::hours).sum(), 0.05);
+            // 과목별로 직접 잰 기록은 없다 → 과목당 50명 기준 미충족을 알린다
             assertTrue(e.subjects().stream().allMatch(s -> s.directAuthorCount() == 0 && s.hours() > 0));
-            assertTrue(e.baselineAuthors() < 50);
             assertTrue(e.warning().contains("50명"));
         }
     }

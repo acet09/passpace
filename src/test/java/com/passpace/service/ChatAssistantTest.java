@@ -280,10 +280,10 @@ class ChatAssistantTest {
         assertThat(ChatAssistant.GOAL_NAMES).containsExactlyInAnyOrderElementsOf(
                 com.passpace.controller.MultiGoalPlannerController.supportedGoalNames());
         String facts = ChatAssistant.facts(TODAY, null);
-        assertThat(facts).contains("- 산업안전기사 필기: 산업재해 예방 및 안전보건교육(9.9시간)");
-        assertThat(facts).contains("- 컴퓨터활용능력 2급 필기: 컴퓨터 일반(15.8시간), 스프레드시트 일반(15.8시간)");
-        assertThat(facts).contains("- 빅데이터분석기사 실기: 빅데이터 분석 실무(34시간) / 임시 목표일 2027-06-20");
-        assertThat(facts).contains("- 컴퓨터활용능력 2급 실기: 스프레드시트 실무(36.3시간) / 컴퓨터활용능력은 상시시험");
+        assertThat(facts).contains("- 산업안전기사 필기: 산업재해 예방 및 안전보건교육(7.6시간)");
+        assertThat(facts).contains("- 컴퓨터활용능력 2급 필기: 컴퓨터 일반(12.5시간), 스프레드시트 일반(12.5시간)");
+        assertThat(facts).contains("- 빅데이터분석기사 실기: 빅데이터 분석 실무(58시간) / 임시 목표일 2027-06-20");
+        assertThat(facts).contains("- 컴퓨터활용능력 2급 실기: 스프레드시트 실무(36시간) / 컴퓨터활용능력은 상시시험");
     }
 
     @Test
