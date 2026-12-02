@@ -76,4 +76,32 @@ public class AuthController {
         // loginUser 는 JwtFilter 가 토큰을 풀어 넣어 둔 값 — 세션을 보지 않는다
         return ResponseUtil.SUCCESS(authService.findOneUser(loginUser));
     }
+
+    // ------------------------------------------------------------------
+    // [동건 · 12-02] 기획안 미구현 #8 인증 부가 기능
+    // ------------------------------------------------------------------
+
+    @Operation(summary = "아이디 중복 확인", description = "가입 화면에서 아이디를 쓸 수 있는지 미리 확인합니다. **인증 불필요**")
+    @SecurityRequirements
+    @GetMapping("/check-id")
+    public ResponseEntity<?> checkId(@org.springframework.web.bind.annotation.RequestParam(required = false) String loginId) {
+        return ResponseUtil.SUCCESS(authService.checkLoginId(loginId));
+    }
+
+    @Operation(summary = "토큰 재발급", description = """
+            아직 유효한 토큰으로 새 토큰을 받습니다 (만료 시간이 다시 처음부터 시작).
+            앱을 켤 때 호출하면 쓰는 동안에는 다시 로그인하지 않아도 됩니다. 이미 만료된 토큰으로는 받을 수 없습니다.
+            """)
+    @PostMapping("/refresh")
+    public ResponseEntity<?> refresh(@AuthenticationPrincipal JwtPrincipal loginUser) {
+        return ResponseUtil.SUCCESS(authService.reissueToken(loginUser.getUserId()));
+    }
+
+    @Operation(summary = "로그아웃", description = """
+            서버는 토큰을 저장하지 않으므로(무상태 JWT) 지울 것이 없습니다. 성공을 돌려주면 앱·웹이 가진 토큰을 지웁니다.
+            """)
+    @PostMapping("/logout")
+    public ResponseEntity<?> logout(@AuthenticationPrincipal JwtPrincipal loginUser) {
+        return ResponseUtil.SUCCESS(java.util.Map.of("loggedOut", true));
+    }
 }

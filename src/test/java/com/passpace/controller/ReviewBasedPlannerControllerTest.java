@@ -99,11 +99,12 @@ class ReviewBasedPlannerControllerTest {
 
         PlanResponse plan = new MultiGoalPlanCalculator().calculate(accepted, today);
         // 16h × 1.0(보통) + 24h × 1.3(낮음) = 47.2h = 2832분
-        assertEquals(2832, plan.totalRemainingMinutes());
+        // 30분 단위 올림: 960분 + 1872분→1890분
+        assertEquals(960 + 1890, plan.totalRemainingMinutes());
         assertTrue(plan.feasible());
         assertFalse(plan.days().isEmpty());
         assertTrue(ReviewBasedPlannerController.summarize(plan, List.of(goal)).contains("전공 구분 없는 전체 합격 후기 25건 실측 평균 40.0시간"));
-        assertTrue(ReviewBasedPlannerController.summarize(plan, List.of(goal)).contains("SQL 기본 및 활용: 후기 평균 24.0시간 × 이해도 1.3 = 31.2시간"));
+        assertTrue(ReviewBasedPlannerController.summarize(plan, List.of(goal)).contains("SQL 기본 및 활용: 후기 평균 24.0시간 × 이해도 1.3 → 30분 단위로 올려 31.5시간"));
     }
 
     /** 기존 플래너가 만드는 임의 자격증 항목 */
@@ -204,7 +205,8 @@ class ReviewBasedPlannerControllerTest {
         PlanResponse plan = new MultiGoalPlanCalculator().calculate(accepted, today);
 
         // 23.93h + 19h + 43.7h, 과목별로 분 단위 올림 (브라우저가 보낸 1시간이 아니라 서버 기준시간)
-        assertEquals(1437 + 1140 + 2624, plan.totalRemainingMinutes());
+        // 과목별 30분 단위 올림: 정처기 필기 360×4 / SQLD 480+690 / ADsP 540+540+1590
+        assertEquals(1440 + 1170 + 2670, plan.totalRemainingMinutes());
         assertTrue(plan.feasible());
         assertEquals(List.of("ADsP", "정보처리기사 필기 (2027~)", "SQLD"),
                 plan.goals().stream().map(g -> g.certificationName()).toList());
@@ -217,7 +219,7 @@ class ReviewBasedPlannerControllerTest {
                 .flatMap(d -> d.allocations().stream()).map(a -> a.goalKey()).distinct().count());
         String summary = ReviewBasedPlannerController.summarize(plan, List.of(ipe, sqld, adsp));
         assertTrue(summary.contains("ADsP / 시작일"));
-        assertTrue(summary.contains("데이터분석: 잠정 26.2시간 × 이해도 1.0 = 26.2시간"));
+        assertTrue(summary.contains("데이터분석: 잠정 26.2시간 × 이해도 1.0 → 30분 단위로 올려 26.5시간"));
     }
 
     @Test

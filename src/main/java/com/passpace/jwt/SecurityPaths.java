@@ -38,6 +38,9 @@ public final class SecurityPaths {
 
             // ── [11-26] 지원 자격증 정보 (앱 목록·상세, 개인 정보 없음) ──
             "/api/certifications",
+            // ── [12-02 동건] 아이디 중복 확인·공통코드 (가입 전에 쓰므로 토큰 없음, 개인 정보 없음) ──
+            "/auth/check-id",
+            "/api/common/codes",
             "/api/certifications/*",
 
             // ── 오류 화면 (Spring 이 오류를 보여 줄 때 내부적으로 /error 로 다시 보낸다) ──
