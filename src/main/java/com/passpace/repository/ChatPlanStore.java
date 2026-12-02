@@ -37,17 +37,140 @@ public class ChatPlanStore {
     public static final String PLAN_TYPE = "CHATBOT";
 
     /** 마이페이지 표시용 할 일 한 줄 */
-    public record Task(LocalDate date, String certificationName, String subjectName, int minutes, long taskId) {
+    public record Task(LocalDate date, String certificationName, String subjectName, int minutes, long taskId,
+                       LocalDate carriedFromDate, int doneMinutes, boolean completed) {
+        public Task(LocalDate date, String certificationName, String subjectName, int minutes, long taskId) {
+            this(date, certificationName, subjectName, minutes, taskId, null, 0, false);
+        }
+    }
+
+    /**
+     * [12-02] "조기 학습 종료" 표시. 배정 시간보다 일찍 끝낸 할 일은 배정 시간도 공부 시간도 바꾸지 않고,
+     * 그 할 일의 학습기록(STUDY_SESSIONS)의 소화도 칸(digestion_level, 지금까지 비어 있던 칸)에 100 을 적어 둔다.
+     * 완료 판단: 기록 시간 ≥ 배정 시간 이거나, 소화도 100 인 기록이 있다.
+     */
+    public static final int DIGESTED = 100;
+    private static final String COMPLETED_SQL = """
+            EXISTS (SELECT 1 FROM STUDY_SESSIONS d WHERE d.task_id = t.task_id AND d.user_id = t.user_id
+                    AND d.digestion_level >= 100)""";
+    private static final String DONE_SQL = """
+            COALESCE((SELECT SUM(s.actual_minutes) FROM STUDY_SESSIONS s
+                      WHERE s.task_id = t.task_id AND s.user_id = t.user_id), 0)""";
+
+    /**
+     * [12-02] 밀린 학습(오늘 전 날짜에 배정된 할 일)을 오늘로 가져온다. 원래 날짜는 carried_from_date 에 남긴다.
+     * 일정 수정 화면은 지난 일정을 고칠 수 없게 막고 있어, 밀린 분량만 옮기는 길을 따로 둔다.
+     */
+    @Transactional
+    public void bringTaskToToday(long userId, long planId, long taskId, LocalDate today) {
+        requireOwned(userId, planId);
+        int rows = jdbc.update("""
+                UPDATE STUDY_PLAN_DETAILS
+                SET carried_from_date = COALESCE(carried_from_date, scheduled_date), scheduled_date = ?
+                WHERE user_id = ? AND plan_id = ? AND task_id = ? AND scheduled_date < ?
+                """, Date.valueOf(today), userId, planId, taskId, Date.valueOf(today));
+        if (rows != 1) throw new IllegalArgumentException("밀린 학습 항목을 찾을 수 없습니다.");
+        jdbc.update("UPDATE STUDY_PLANS SET version_no = version_no + 1 WHERE user_id = ? AND plan_id = ?",
+                userId, planId);
+    }
+
+    /** 할 일을 조기 완료로 표시한다. 그 할 일에 공부한 기록이 하나는 있어야 한다. */
+    @Transactional
+    public void markTaskCompleted(long userId, long planId, long taskId) {
+        requireOwned(userId, planId);
+        Integer found = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM STUDY_PLAN_DETAILS WHERE task_id = ? AND plan_id = ? AND user_id = ?",
+                Integer.class, taskId, planId, userId);
+        if (found == null || found == 0) throw new IllegalArgumentException("학습 항목을 찾을 수 없습니다.");
+        Long last = jdbc.queryForObject("SELECT MAX(session_id) FROM STUDY_SESSIONS WHERE task_id = ? AND user_id = ?",
+                Long.class, taskId, userId);
+        if (last == null) throw new IllegalArgumentException("공부한 기록이 있어야 완료로 표시할 수 있어요.");
+        jdbc.update("UPDATE STUDY_SESSIONS SET digestion_level = ? WHERE session_id = ? AND user_id = ?",
+                DIGESTED, last, userId);
+    }
+
+    /**
+     * 조기 완료한 할 일에서 "하지 않았지만 한 것으로 치는" 시간(분)의 합: 배정 시간 − 기록 시간.
+     * 밀린 시간을 셀 때 기록 시간에 더한다 (조기 완료한 분량이 밀린 것으로 잡히지 않게).
+     *
+     * @param beforeExclusive 이 날짜 전에 배정된 할 일만 (null 이면 전부)
+     */
+    public int earlyCredit(long userId, long planId, LocalDate beforeExclusive) {
+        Integer sum = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(GREATEST(0, t.estimated_minutes - """ + DONE_SQL + """
+                )), 0)
+                FROM STUDY_PLAN_DETAILS t
+                WHERE t.user_id = ? AND t.plan_id = ?
+                """ + " AND " + COMPLETED_SQL
+                + (beforeExclusive == null ? "" : " AND t.scheduled_date < ?"), Integer.class,
+                beforeExclusive == null ? new Object[]{userId, planId}
+                        : new Object[]{userId, planId, Date.valueOf(beforeExclusive)});
+        return sum == null ? 0 : sum;
+    }
+
+    /** "자격증|과목" → 조기 완료로 한 것으로 치는 시간(분). 재편성할 때 남은 양에서 뺀다. */
+    public Map<String, Integer> earlyCreditBySubject(long userId, long planId) {
+        Map<String, Integer> credit = new java.util.HashMap<>();
+        jdbc.query("""
+                SELECT t.study_category, t.subject_name,
+                       SUM(GREATEST(0, t.estimated_minutes - """ + DONE_SQL + """
+                )) AS minutes
+                FROM STUDY_PLAN_DETAILS t
+                WHERE t.user_id = ? AND t.plan_id = ?
+                """ + " AND " + COMPLETED_SQL + """
+                 GROUP BY t.study_category, t.subject_name
+                """, rs -> {
+            credit.put(rs.getString("study_category") + "|" + rs.getString("subject_name"), rs.getInt("minutes"));
+        }, userId, planId);
+        return credit;
     }
 
     /** 저장된 챗봇 계획 */
     public record SavedPlan(long planId, String planName, int versionNo, LocalDate startDate, LocalDate endDate,
-                            List<Task> tasks) {
+                            List<Task> tasks, boolean ai) {
     }
 
     /** 계획 목록 한 줄 (할 일은 빼고 요약만) */
     public record PlanSummary(long planId, String planName, int versionNo, LocalDate startDate, LocalDate endDate,
-                              boolean active, int days, int totalMinutes) {
+                              boolean active, int days, int totalMinutes, boolean ai) {
+    }
+
+    /**
+     * [12-02] 계획을 누가 짰는가. 테이블은 바꾸지 않고 할 일의 created_by 로 구분한다:
+     * 상담 AI 가 짠 계획은 'CHATBOT', "학습계획 만들기"에서 직접 짠 계획은 'USER'.
+     * (이름으로 구분하던 예전 계획 "직접 짠 학습계획 (…)" 도 직접 짠 것으로 본다.)
+     */
+    private static final String MANUAL_SQL = """
+            (p.plan_name LIKE '직접 짠 학습계획%' OR EXISTS (SELECT 1 FROM STUDY_PLAN_DETAILS u
+                 WHERE u.plan_id = p.plan_id AND u.user_id = p.user_id AND u.created_by = 'USER'))""";
+
+    public boolean isManual(long userId, long planId) {
+        Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM STUDY_PLANS p WHERE p.user_id = ? AND p.plan_id = ? AND "
+                + MANUAL_SQL, Integer.class, userId, planId);
+        return found != null && found > 0;
+    }
+
+    /** 사용자가 붙인 이름을 다듬는다: 앞뒤 공백 제거, 줄바꿈 제거, 40자까지. 비었으면 null. */
+    public static String cleanName(String name) {
+        if (name == null) return null;
+        String text = name.replaceAll("\\s+", " ").trim();
+        if (text.isEmpty()) return null;
+        return text.length() <= 40 ? text : text.substring(0, 40);
+    }
+
+    /** [12-02] 계획 이름 바꾸기 (일정·버전은 그대로). */
+    @Transactional
+    public String rename(long userId, long planId, String name) {
+        String cleaned = cleanName(name);
+        if (cleaned == null) throw new IllegalArgumentException("계획 이름을 입력해 주세요.");
+        requireOwned(userId, planId);
+        // 예전 계획은 이름("직접 짠 학습계획 (…)")으로만 직접 짠 것을 알 수 있다. 이름이 바뀌어도 구분이 남도록 옮겨 적는다.
+        boolean manual = isManual(userId, planId);
+        jdbc.update("UPDATE STUDY_PLANS SET plan_name = ? WHERE user_id = ? AND plan_id = ?", cleaned, userId, planId);
+        if (manual)
+            jdbc.update("UPDATE STUDY_PLAN_DETAILS SET created_by = 'USER' WHERE user_id = ? AND plan_id = ?",
+                    userId, planId);
+        return cleaned;
     }
 
     private final JdbcTemplate jdbc;
@@ -79,6 +202,26 @@ public class ChatPlanStore {
     @Transactional
     public long save(long userId, PlanResponse plan, Map<String, Long> subjectIds, boolean activate,
                      Map<Integer, Integer> dayCaps) {
+        return save(userId, plan, subjectIds, activate, dayCaps, false, null);
+    }
+
+    @Transactional
+    public long save(long userId, PlanResponse plan, Map<String, Long> subjectIds, boolean activate,
+                     Map<Integer, Integer> dayCaps, boolean manual) {
+        return save(userId, plan, subjectIds, activate, dayCaps, manual, null);
+    }
+
+    /** [12-02] 직접 짠 계획의 이름 앞머리. 상담 AI 가 짠 계획은 "AI 학습계획". */
+    public static final String MANUAL_NAME = "직접 짠 학습계획";
+    public static final String AI_NAME = "AI 학습계획";
+
+    /**
+     * @param manual     true = 사용자가 "학습계획 만들기" 화면에서 직접 짠 계획
+     * @param customName 사용자가 붙인 이름. 없으면 자격증 이름을 이어 붙인 이름("정보처리기사 필기, SQLD").
+     */
+    @Transactional
+    public long save(long userId, PlanResponse plan, Map<String, Long> subjectIds, boolean activate,
+                     Map<Integer, Integer> dayCaps, boolean manual, String customName) {
         if (plan.days().isEmpty()) throw new IllegalArgumentException("저장할 날짜별 계획이 없습니다.");
         lockOwner(userId);
         if (activate)
@@ -89,12 +232,11 @@ public class ChatPlanStore {
                 Integer.class, userId, PLAN_TYPE);
         LocalDate start = plan.days().get(0).date();
         LocalDate end = plan.days().get(plan.days().size() - 1).date();
-        String name = "챗봇 학습계획 (" + String.join(" + ",
-                plan.goals().stream().map(g -> g.certificationName()).toList()) + ", "
-                // 요일마다 시간이 같으면 "하루 N분", 다르면 "월 60분·토 240분"
-                + (plan.weekdayMinutes() == null || new java.util.HashSet<>(plan.weekdayMinutes().values()).size() == 1
-                ? "하루 " + plan.dailyMinutes() + "분"
-                : com.passpace.service.MultiGoalPlanCalculator.weekdayMinutesLabel(plan.weekdayMinutes())) + ")";
+        // [12-02] 이름은 사용자가 붙인 것, 없으면 자격증 이름만 ("정보처리기사 필기, SQLD").
+        //         AI/직접 구분과 하루 시간은 이름에 넣지 않는다 (앱이 아이콘과 요약으로 보여 준다).
+        String cleaned = cleanName(customName);
+        String name = cleaned != null ? cleaned : String.join(", ",
+                plan.goals().stream().map(g -> g.certificationName()).toList());
         // 요일별 가능시간을 ERD 의 weekday_minutes 칸에 {"1":60,"6":240} 모양으로 남긴다.
         String weekdayJson = dayCaps == null || dayCaps.isEmpty() ? null : "{" + String.join(",",
                 new java.util.TreeMap<>(dayCaps).entrySet().stream()
@@ -132,8 +274,12 @@ public class ChatPlanStore {
         jdbc.batchUpdate("""
                 INSERT INTO STUDY_PLAN_DETAILS (user_id, plan_id, certification_subject_id, task_title, study_category,
                        subject_name, scheduled_date, estimated_minutes, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CHATBOT')
-                """, rows);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, rows.stream().map(r -> {
+            Object[] withSource = java.util.Arrays.copyOf(r, r.length + 1);
+            withSource[r.length] = manual ? "USER" : "CHATBOT";
+            return withSource;
+        }).toList());
         return planId;
     }
 
@@ -153,7 +299,9 @@ public class ChatPlanStore {
     public List<PlanSummary> list(long userId) {
         return jdbc.query("""
                 SELECT p.plan_id, p.plan_name, p.version_no, p.start_date, p.end_date, p.status,
-                       COUNT(DISTINCT t.scheduled_date) AS days, COALESCE(SUM(t.estimated_minutes), 0) AS minutes
+                       COUNT(DISTINCT t.scheduled_date) AS days, COALESCE(SUM(t.estimated_minutes), 0) AS minutes,
+                       """ + MANUAL_SQL + """
+                        AS manual
                 FROM STUDY_PLANS p
                 LEFT JOIN STUDY_PLAN_DETAILS t ON t.plan_id = p.plan_id AND t.user_id = p.user_id
                 WHERE p.user_id = ? AND p.plan_type = ? AND p.status IN ('ACTIVE', 'REPLACED')
@@ -162,7 +310,7 @@ public class ChatPlanStore {
                 """, (rs, n) -> new PlanSummary(rs.getLong("plan_id"), rs.getString("plan_name"),
                 rs.getInt("version_no"), rs.getObject("start_date", LocalDate.class),
                 rs.getObject("end_date", LocalDate.class), "ACTIVE".equals(rs.getString("status")),
-                rs.getInt("days"), rs.getInt("minutes")), userId, PLAN_TYPE);
+                rs.getInt("days"), rs.getInt("minutes"), !rs.getBoolean("manual")), userId, PLAN_TYPE);
     }
 
     /** 목록의 계획을 지금 쓰는 계획으로 바꾼다. 쓰던 계획은 목록에 보관된다. */
@@ -269,6 +417,62 @@ public class ChatPlanStore {
         return done;
     }
 
+    /** [12-02] 그날의 할 일 한 줄: key = "자격증|과목", done = 그 할 일에 연결해 기록한 시간(분) */
+    public record DayTask(long taskId, String key, int minutes, int done) {
+    }
+
+    /** [12-02] 계획에서 그날 배정된 할 일과 각각의 기록 시간 */
+    public List<DayTask> tasksOn(long userId, long planId, LocalDate date) {
+        return jdbc.query("""
+                SELECT t.task_id, t.study_category, t.subject_name, t.estimated_minutes,
+                       COALESCE((SELECT SUM(s.actual_minutes) FROM STUDY_SESSIONS s
+                                 WHERE s.task_id = t.task_id AND s.user_id = t.user_id), 0) AS done
+                FROM STUDY_PLAN_DETAILS t
+                WHERE t.user_id = ? AND t.plan_id = ? AND t.scheduled_date = ?
+                ORDER BY t.task_id
+                """, (rs, n) -> new DayTask(rs.getLong("task_id"),
+                rs.getString("study_category") + "|" + rs.getString("subject_name"),
+                rs.getInt("estimated_minutes"), rs.getInt("done")), userId, planId, Date.valueOf(date));
+    }
+
+    /**
+     * [12-02] 재편성할 때 오늘 분량을 새 계획으로 그대로 옮긴다: 그날의 할 일을 새 계획에 복사하고,
+     * 그 할 일에 연결돼 있던 학습기록도 새 할 일로 옮긴다 → 오늘 공부한 것이 새 계획의 오늘 진행률에 그대로 보인다.
+     * 새 계획의 시작일도 그날로 당긴다.
+     */
+    @Transactional
+    public int carryTasks(long userId, long fromPlanId, long toPlanId, LocalDate date) {
+        requireOwned(userId, toPlanId);
+        List<Long> ids = jdbc.queryForList("""
+                SELECT task_id FROM STUDY_PLAN_DETAILS
+                WHERE user_id = ? AND plan_id = ? AND scheduled_date = ? ORDER BY task_id
+                """, Long.class, userId, fromPlanId, Date.valueOf(date));
+        for (Long oldId : ids) {
+            KeyHolder key = new GeneratedKeyHolder();
+            jdbc.update(con -> {
+                PreparedStatement ps = con.prepareStatement("""
+                        INSERT INTO STUDY_PLAN_DETAILS (user_id, plan_id, goal_id, certification_subject_id, task_title,
+                               study_category, subject_name, scheduled_date, carried_from_date, estimated_minutes,
+                               created_by)
+                        SELECT user_id, ?, goal_id, certification_subject_id, task_title, study_category, subject_name,
+                               scheduled_date, carried_from_date, estimated_minutes, created_by
+                        FROM STUDY_PLAN_DETAILS WHERE task_id = ? AND user_id = ?
+                        """, Statement.RETURN_GENERATED_KEYS);
+                ps.setLong(1, toPlanId);
+                ps.setLong(2, oldId);
+                ps.setLong(3, userId);
+                return ps;
+            }, key);
+            if (key.getKey() == null) continue;
+            jdbc.update("UPDATE STUDY_SESSIONS SET task_id = ? WHERE task_id = ? AND user_id = ?",
+                    key.getKey().longValue(), oldId, userId);
+        }
+        if (!ids.isEmpty())
+            jdbc.update("UPDATE STUDY_PLANS SET start_date = LEAST(start_date, ?) WHERE plan_id = ? AND user_id = ?",
+                    Date.valueOf(date), toPlanId, userId);
+        return ids.size();
+    }
+
     /** 이 계획의 재편성 추천을 최근 days 일 안에 거절했는가 (그동안은 다시 묻지 않는다) */
     public boolean dismissedRecently(long userId, long planId, int days) {
         Integer count = jdbc.queryForObject("""
@@ -316,19 +520,31 @@ public class ChatPlanStore {
     /** condition 은 이 클래스 안에서 만든 고정 문장만 넘긴다 (사용자 입력 아님). */
     private SavedPlan load(long userId, String condition) {
         List<SavedPlan> plans = jdbc.query("""
-                SELECT plan_id, plan_name, version_no, start_date, end_date FROM STUDY_PLANS
-                WHERE user_id = ? AND plan_type = ? AND\s""" + condition + """
+                SELECT p.plan_id, p.plan_name, p.version_no, p.start_date, p.end_date,
+                       """ + MANUAL_SQL + """
+                        AS manual
+                FROM STUDY_PLANS p
+                WHERE p.user_id = ? AND p.plan_type = ? AND\s""" + condition + """
                  ORDER BY plan_id DESC LIMIT 1
                 """, (rs, n) -> new SavedPlan(rs.getLong("plan_id"), rs.getString("plan_name"), rs.getInt("version_no"),
-                rs.getObject("start_date", LocalDate.class), rs.getObject("end_date", LocalDate.class), List.of()),
+                rs.getObject("start_date", LocalDate.class), rs.getObject("end_date", LocalDate.class), List.of(),
+                !rs.getBoolean("manual")),
                 userId, PLAN_TYPE);
         if (plans.isEmpty()) return null;
         SavedPlan p = plans.get(0);
         List<Task> tasks = jdbc.query("""
-                SELECT scheduled_date, study_category, subject_name, estimated_minutes, task_id FROM STUDY_PLAN_DETAILS
-                WHERE plan_id = ? AND user_id = ? ORDER BY scheduled_date, task_id
+                SELECT t.scheduled_date, t.study_category, t.subject_name, t.estimated_minutes, t.task_id,
+                       t.carried_from_date,
+                       COALESCE((SELECT SUM(s.actual_minutes) FROM STUDY_SESSIONS s
+                                 WHERE s.task_id = t.task_id AND s.user_id = t.user_id), 0) AS done_minutes,
+                       EXISTS (SELECT 1 FROM STUDY_SESSIONS d WHERE d.task_id = t.task_id AND d.user_id = t.user_id
+                               AND d.digestion_level >= 100) AS completed
+                FROM STUDY_PLAN_DETAILS t
+                WHERE t.plan_id = ? AND t.user_id = ? ORDER BY t.scheduled_date, t.task_id
                 """, (rs, n) -> new Task(rs.getObject("scheduled_date", LocalDate.class), rs.getString("study_category"),
-                rs.getString("subject_name"), rs.getInt("estimated_minutes"), rs.getLong("task_id")), p.planId(), userId);
-        return new SavedPlan(p.planId(), p.planName(), p.versionNo(), p.startDate(), p.endDate(), tasks);
+                rs.getString("subject_name"), rs.getInt("estimated_minutes"), rs.getLong("task_id"),
+                rs.getObject("carried_from_date", LocalDate.class), rs.getInt("done_minutes"),
+                rs.getBoolean("completed")), p.planId(), userId);
+        return new SavedPlan(p.planId(), p.planName(), p.versionNo(), p.startDate(), p.endDate(), tasks, p.ai());
     }
 }

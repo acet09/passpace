@@ -146,6 +146,8 @@ public class ReviewBasedPlannerController {
     @PostMapping("/save")
     public ResponseEntity<?> save(@RequestBody PlanRequest plan,
                                   @RequestParam(defaultValue = "true") boolean activate,
+                                  @RequestParam(defaultValue = "false") boolean manual,
+                                  @RequestParam(required = false) String name,
                                   @AuthenticationPrincipal JwtPrincipal loginUser) {
         CatalogResponse catalog = reviewBasedCatalog(loginUser);
         PlanResponse result;
@@ -165,7 +167,7 @@ public class ReviewBasedPlannerController {
             for (int day : plan.studyWeekdays() == null ? List.of(1, 2, 3, 4, 5, 6, 7) : plan.studyWeekdays())
                 dayCaps.put(day, result.dailyMinutes());
         }
-        long planId = planStore.save(loginUser.getUserId(), result, subjectIds, activate, dayCaps);
+        long planId = planStore.save(loginUser.getUserId(), result, subjectIds, activate, dayCaps, manual, name);
         return ResponseUtil.SUCCESS(Map.of("planId", planId, "days", result.days().size(),
                 "totalMinutes", result.totalRemainingMinutes() - result.totalShortfallMinutes(),
                 "active", activate));
@@ -180,13 +182,38 @@ public class ReviewBasedPlannerController {
 
     /** 지금 계획이 밀렸는지, 밀렸다면 다시 짠 일정 미리보기까지 */
     public record ReplanAdvice(boolean needed, Long planId, String planName, PlanReplanner.Status status,
-                               PlanResponse proposal) {
+                               PlanResponse proposal, boolean keepsToday) {
+        public ReplanAdvice(boolean needed, Long planId, String planName, PlanReplanner.Status status,
+                            PlanResponse proposal) {
+            this(needed, planId, planName, status, proposal, false);
+        }
     }
 
     /** 홈 화면이 열릴 때 확인한다. 추천할 것이 없으면 needed = false. */
     @GetMapping("/replan")
-    public ResponseEntity<?> replan(@AuthenticationPrincipal JwtPrincipal loginUser) {
-        return ResponseUtil.SUCCESS(advise(loginUser.getUserId(), LocalDate.now(), true));
+    public ResponseEntity<?> replan(@RequestParam(defaultValue = "false") boolean force,
+                                    @AuthenticationPrincipal JwtPrincipal loginUser) {
+        // [12-02] force = 사용자가 홈의 "밀린 학습" 카드에서 직접 고른 경우: 기준(20%)에 못 미쳐도 밀린 것이 있으면 다시 나눈다.
+        return ResponseUtil.SUCCESS(advise(loginUser.getUserId(), LocalDate.now(), !force, force));
+    }
+
+    /** [12-02] 밀린 학습을 오늘로 가져온다 (홈의 "밀린 학습 · 먼저 하기"). */
+    @PostMapping("/plans/{planId}/tasks/{taskId}/bring-today")
+    public ResponseEntity<?> bringTaskToToday(@PathVariable long planId, @PathVariable long taskId,
+                                              @AuthenticationPrincipal JwtPrincipal loginUser) {
+        planStore.bringTaskToToday(loginUser.getUserId(), planId, taskId, LocalDate.now());
+        return ResponseUtil.SUCCESS(Map.of("planId", planId, "taskId", taskId, "date", LocalDate.now().toString()));
+    }
+
+    /**
+     * [12-02] 조기 학습 종료: 배정 시간보다 일찍 끝낸 할 일을 완료로 표시한다.
+     * 배정 시간도 공부 시간도 바꾸지 않는다 (진행률만 100%로 본다, 통계의 공부 시간은 실제 값 그대로).
+     */
+    @PostMapping("/plans/{planId}/tasks/{taskId}/complete")
+    public ResponseEntity<?> completeTask(@PathVariable long planId, @PathVariable long taskId,
+                                          @AuthenticationPrincipal JwtPrincipal loginUser) {
+        planStore.markTaskCompleted(loginUser.getUserId(), planId, taskId);
+        return ResponseUtil.SUCCESS(Map.of("planId", planId, "taskId", taskId, "completed", true));
     }
 
     /**
@@ -223,10 +250,11 @@ public class ReviewBasedPlannerController {
 
     /** 추천을 받아들인다: 다시 계산한 일정을 새 계획으로 저장해 바로 쓰고, 쓰던 계획은 목록에 보관한다. */
     @PostMapping("/replan/accept")
-    public ResponseEntity<?> acceptReplan(@AuthenticationPrincipal JwtPrincipal loginUser) {
+    public ResponseEntity<?> acceptReplan(@RequestParam(defaultValue = "false") boolean force,
+                                          @AuthenticationPrincipal JwtPrincipal loginUser) {
         long userId = loginUser.getUserId();
         ChatPlanStore.ReplanSource source = planStore.findActiveForReplan(userId);
-        ReplanAdvice advice = advise(userId, LocalDate.now(), false);
+        ReplanAdvice advice = advise(userId, LocalDate.now(), false, force);
         if (source == null || !advice.needed() || advice.proposal() == null || advice.proposal().days().isEmpty())
             throw new ChatException(ErrorCode.INVALID_REQUEST, "지금은 다시 짤 일정이 없습니다.");
         Map<String, Long> subjectIds = new HashMap<>();
@@ -234,7 +262,11 @@ public class ReviewBasedPlannerController {
             if (t.subjectId() != null)
                 subjectIds.put(PlanReplanner.goalKey(t.certificationName()) + "|" + t.subjectName(), t.subjectId());
         PlanResponse proposal = advice.proposal();
-        long planId = planStore.save(userId, proposal, subjectIds, true, proposal.weekdayMinutes());
+        // 다시 나눈 계획은 쓰던 계획의 이름과 구분(AI/직접)을 그대로 이어받는다.
+        long planId = planStore.save(userId, proposal, subjectIds, true, proposal.weekdayMinutes(),
+                planStore.isManual(userId, source.planId()), source.planName());
+        // [12-02] 오늘 분량과 오늘 한 기록을 새 계획으로 그대로 옮긴다.
+        if (advice.keepsToday()) planStore.carryTasks(userId, source.planId(), planId, LocalDate.now());
         // [12-02] if the user saw an explanation for this plan, keep the reason and who wrote it
         ShownAdvice shown = shownAdvice.remove(userId);
         var explained = shown != null && shown.planId() == source.planId() ? shown.advice() : null;
@@ -257,22 +289,53 @@ public class ReviewBasedPlannerController {
         ChatPlanStore.ReplanSource source = planStore.findActiveForReplan(userId);
         if (source != null) {
             PlanReplanner.Status status = PlanReplanner.status(source.tasks(),
-                    planStore.doneMinutes(userId, source.startDate(), LocalDate.now()), LocalDate.now());
+                    planStore.doneMinutes(userId, source.startDate(), LocalDate.now())
+                            + planStore.earlyCredit(userId, source.planId(), LocalDate.now()), LocalDate.now());
             planStore.recordProposal(userId, source.planId(), null, note(status), null);
         }
         return ResponseUtil.SUCCESS(Map.of("dismissed", true, "days", DISMISS_DAYS));
     }
 
     private ReplanAdvice advise(long userId, LocalDate today, boolean respectDismissal) {
+        return advise(userId, today, respectDismissal, false);
+    }
+
+    /** @param force 밀린 양이 기준(전체의 20%)에 못 미쳐도, 밀린 것이 조금이라도 있으면 다시 나눈다. */
+    private ReplanAdvice advise(long userId, LocalDate today, boolean respectDismissal, boolean force) {
         ChatPlanStore.ReplanSource source = planStore.findActiveForReplan(userId);
         if (source == null || source.tasks().isEmpty() || source.startDate() == null)
             return new ReplanAdvice(false, null, null, null, null);
         PlanReplanner.Status status = PlanReplanner.status(source.tasks(),
-                planStore.doneMinutes(userId, source.startDate(), today), today);
-        if (!status.needed() || (respectDismissal && planStore.dismissedRecently(userId, source.planId(), DISMISS_DAYS)))
+                planStore.doneMinutes(userId, source.startDate(), today)
+                        + planStore.earlyCredit(userId, source.planId(), today), today);
+        boolean wanted = status.needed() || (force && status.behindMinutes() > 0);
+        if (!wanted || (respectDismissal && planStore.dismissedRecently(userId, source.planId(), DISMISS_DAYS)))
             return new ReplanAdvice(false, source.planId(), source.planName(), status, null);
-        PlanRequest request = PlanReplanner.request(source.tasks(), planStore.doneBySubject(userId, source.planId()),
-                PlanReplanner.dayCaps(source.weekdayMinutesJson(), source.planName(), source.tasks()), today);
+        Map<String, Integer> doneBySubject = new HashMap<>(planStore.doneBySubject(userId, source.planId()));
+        // 조기 완료한 분량은 한 것으로 쳐서 다시 나눌 양에서 뺀다.
+        planStore.earlyCreditBySubject(userId, source.planId()).forEach((k, v) -> doneBySubject.merge(k, v, Integer::sum));
+        Map<Integer, Integer> dayCaps =
+                PlanReplanner.dayCaps(source.weekdayMinutesJson(), source.planName(), source.tasks());
+        // [12-02] 오늘 배정된 할 일이 있으면 오늘 분량(과 오늘 한 기록)은 그대로 두고 내일부터 다시 나눈다.
+        //         → 오늘 공부한 것이 새 계획에서 0%로 돌아가거나, 이미 한 날에 또 한 블록이 배정되지 않는다.
+        Map<String, Integer> reserved = new HashMap<>();
+        for (ChatPlanStore.DayTask t : planStore.tasksOn(userId, source.planId(), today))
+            reserved.merge(t.key(), Math.max(0, t.minutes() - t.done()), Integer::sum);
+        if (!reserved.isEmpty()) {
+            try {
+                PlanRequest later = PlanReplanner.request(source.tasks(), doneBySubject, dayCaps, today,
+                        today.plusDays(1), reserved);
+                if (later != null) {
+                    PlanResponse proposal = calculator.calculate(later, today);
+                    if (!proposal.days().isEmpty())
+                        return new ReplanAdvice(true, source.planId(), source.planName(), status, proposal, true);
+                }
+            } catch (IllegalArgumentException | ArithmeticException e) {
+                log.warn("오늘 분량을 둔 재편성 계산 실패, 오늘부터 다시 나눕니다 (plan {}): {}", source.planId(),
+                        e.getMessage());
+            }
+        }
+        PlanRequest request = PlanReplanner.request(source.tasks(), doneBySubject, dayCaps, today);
         if (request == null) return new ReplanAdvice(false, source.planId(), source.planName(), status, null);
         try {
             PlanResponse proposal = calculator.calculate(request, today);
@@ -310,6 +373,14 @@ public class ReviewBasedPlannerController {
                                           @AuthenticationPrincipal JwtPrincipal loginUser) {
         planStore.activate(loginUser.getUserId(), planId);
         return ResponseUtil.SUCCESS(Map.of("planId", planId, "active", true));
+    }
+
+    /** [12-02] 계획 이름 바꾸기 */
+    @PostMapping("/plans/{planId}/name")
+    public ResponseEntity<?> renamePlan(@PathVariable long planId, @RequestBody Map<String, String> body,
+                                        @AuthenticationPrincipal JwtPrincipal loginUser) {
+        String name = planStore.rename(loginUser.getUserId(), planId, body == null ? null : body.get("name"));
+        return ResponseUtil.SUCCESS(Map.of("planId", planId, "planName", name));
     }
 
     /** 목록에서 계획 삭제 (학습기록이 연결된 계획은 지우지 않는다) */
@@ -488,7 +559,7 @@ public class ReviewBasedPlannerController {
                     List.copyOf(accepted), goal.startDate(), goal.dailyMinutes()));
         }
         return new PlanRequest(request.dailyMinutes(), List.copyOf(acceptedGoals), request.studyWeekdays(),
-                request.weekdayMinutes());
+                request.weekdayMinutes(), request.stretch());
     }
 
     static String summarize(PlanResponse result, List<GoalCatalog> catalog) {

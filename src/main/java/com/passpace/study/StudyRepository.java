@@ -37,4 +37,12 @@ public interface StudyRepository {
 
     /** 개인 시간은 교체된 계획·계획 미연결 기록도 포함한다. */
     List<DayTotal> findDailyTotals(long userId, LocalDate startDate, LocalDate endDate);
+
+    /**
+     * [동건 · 12-02] 완료율 계산용 (기획안 미구현 #3). 지금 쓰는 계획에서 기간 안에 배정된 할 일 수와,
+     * 그 할 일에 연결해 기록한 시간이 배정 시간 이상인 할 일 수. {전체, 완료}
+     */
+    default long[] countTasksAndCompleted(long userId, java.time.LocalDate startDate, java.time.LocalDate endDate) {
+        return new long[]{0, 0};
+    }
 }

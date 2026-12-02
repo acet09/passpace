@@ -107,4 +107,19 @@ public class AuthService {
                 account.userId(), account.loginId(), account.nickname(), account.majorType(), role);
         return new LoginUserResponseDto(jwtUtil.createToken(principal), jwtUtil.getAccessTokenValidityInSeconds());
     }
+
+    /** [동건 · 12-02] 아이디 중복 확인 결과. available = 지금 가입에 쓸 수 있는가 */
+    public record LoginIdCheck(String loginId, boolean available, String message) {
+    }
+
+    private static final java.util.regex.Pattern LOGIN_ID = java.util.regex.Pattern.compile("^[a-zA-Z0-9_]{4,20}$");
+
+    /** 가입 규칙(영문·숫자·밑줄 4~20자)에 맞고 아직 쓰는 사람이 없으면 사용할 수 있다 */
+    public LoginIdCheck checkLoginId(String loginId) {
+        String id = loginId == null ? "" : loginId.trim();
+        if (!LOGIN_ID.matcher(id).matches())
+            return new LoginIdCheck(id, false, "아이디는 영문, 숫자, 밑줄(_)로 4~20자여야 합니다.");
+        boolean taken = userRepository.existsByLoginId(id);
+        return new LoginIdCheck(id, !taken, taken ? "이미 사용 중인 아이디입니다." : "사용할 수 있는 아이디입니다.");
+    }
 }

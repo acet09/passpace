@@ -39,12 +39,19 @@ public class MultiGoalPlanCalculator {
      *   값이 있으면 여기에 적힌 요일에만 배정하고(studyWeekdays 는 쓰지 않음), dailyMinutes 는 가장 긴 요일의 시간으로 본다.
      */
     public record PlanRequest(Integer dailyMinutes, List<GoalInput> goals, List<Integer> studyWeekdays,
-                              Map<Integer, Integer> weekdayMinutes) {
+                              Map<Integer, Integer> weekdayMinutes,
+                              // [12-02] true = 과목별 30분 올림 때문에 기간 안에 못 넣은 분량을, 며칠만 하루 30분씩 더 배정해 넣는다.
+                              //         사용자가 미리보기에서 동의했을 때만 온다 (기본은 하루 상한을 넘기지 않는다).
+                              Boolean stretch) {
+        public PlanRequest(Integer dailyMinutes, List<GoalInput> goals, List<Integer> studyWeekdays,
+                           Map<Integer, Integer> weekdayMinutes) {
+            this(dailyMinutes, goals, studyWeekdays, weekdayMinutes, null);
+        }
         public PlanRequest(Integer dailyMinutes, List<GoalInput> goals, List<Integer> studyWeekdays) {
-            this(dailyMinutes, goals, studyWeekdays, null);
+            this(dailyMinutes, goals, studyWeekdays, null, null);
         }
         public PlanRequest(Integer dailyMinutes, List<GoalInput> goals) {
-            this(dailyMinutes, goals, null, null);
+            this(dailyMinutes, goals, null, null, null);
         }
     }
     public record SubjectSummary(String name, int familiarity, double weight,
@@ -65,7 +72,12 @@ public class MultiGoalPlanCalculator {
                                int minimumDailyMinutes, int additionalDailyMinutes, boolean feasible, List<GoalSummary> goals,
                                List<Feasibility> deadlineChecks,
                                List<DaySchedule> days, List<String> notices,
-                               Map<Integer, Integer> weekdayMinutes) {}
+                               Map<Integer, Integer> weekdayMinutes,
+                               // [12-02] 과목별 필요시간을 30분 단위로 올리면서 늘어난 시간의 합(분).
+                               //         부족분이 이 값 이하면 "올림 때문에 생긴 부족"으로 안내한다.
+                               int roundingMinutes,
+                               // [12-02] 사용자가 동의해서 하루 상한 위로 더 배정한 시간(분)과 그 날짜들.
+                               int stretchMinutes, List<LocalDate> stretchedDates) {}
 
     private static final int MAX_HORIZON_DAYS = 540;
     // [12-02] 배정 단위. 과목별 필요시간·하루 가능시간·하루 배정량을 모두 이 단위로 맞춘다.
@@ -104,6 +116,7 @@ public class MultiGoalPlanCalculator {
         Set<String> keys = new HashSet<>();
         List<GoalWork> goals = new ArrayList<>();
         int allMinutes = 0;
+        int roundingMinutes = 0;
         for (GoalInput goal : request.goals()) {
             if (goal == null || !safeName(goal.key(), 100) || !safeName(goal.certificationName(), 150)
                     || !keys.add(goal.key()))
@@ -153,7 +166,9 @@ public class MultiGoalPlanCalculator {
                 }
                 int remaining = (int) Math.ceil(expectedTotal * (100 - progress) / 100.0 * speedFactor);
                 // 30분 단위로 올림. 과목마다 최대 29분이 늘지만 일정에 자투리 시간이 생기지 않는다.
+                int exact = Math.max(0, remaining);
                 remaining = remaining <= 0 ? 0 : ceilBlock(remaining);
+                roundingMinutes += remaining - exact;
                 goalMinutes = Math.addExact(goalMinutes, remaining);
                 subjects.add(new SubjectWork(subject, weight, speedFactor, remaining));
             }
@@ -260,7 +275,10 @@ public class MultiGoalPlanCalculator {
                 // 선택한 시작일이 실제 첫 학습일이 되도록 첫날에는 한 블록을 잡는다.
                 if (day.equals(nextStudyDay(g.effectiveStart, allowedWeekdays)))
                     demand = Math.max(demand, goalSession);
-                if (demand < goalSession && day.isBefore(g.pacedEnd)) {
+                // [12-02] 몫이 한 블록에 못 미치는 날은 쉬고 다음 날로 넘긴다. 다만 뒤에 남은 날의 시간을 다 써도
+                //         남은 양을 못 채우면 쉬지 않는다 (쉬어서 생긴 30분이 끝까지 자리를 못 찾는 일을 막는다).
+                if (demand < goalSession && day.isBefore(g.pacedEnd)
+                        && g.remaining <= sumCapacity(day.plusDays(1), g.input.examDate(), caps)) {
                     budgets.put(g, 0);
                     continue;
                 }
@@ -312,6 +330,30 @@ public class MultiGoalPlanCalculator {
                     allocated, List.copyOf(allocations)));
         }
 
+        // [12-02] 올림 때문에 못 넣은 분량: 사용자가 동의했으면 뒤쪽 날짜부터 하루에 한 블록(30분)씩 더 얹는다.
+        //         남은 것은 마지막 과목의 끝부분이라 뒤쪽 날짜에 붙여야 과목 순서가 흐트러지지 않는다.
+        int stretchMinutes = 0;
+        List<LocalDate> stretchedDates = new ArrayList<>();
+        int unplaced = goals.stream().mapToInt(g -> g.remaining).sum();
+        if (Boolean.TRUE.equals(request.stretch()) && unplaced > 0 && unplaced <= roundingMinutes) {
+            for (int i = days.size() - 1; i >= 0 && unplaced > 0; i--) {
+                DaySchedule d = days.get(i);
+                for (GoalWork g : goals) {
+                    if (g.remaining <= 0 || d.date().isBefore(g.effectiveStart)
+                            || !d.date().isBefore(g.input.examDate())) continue;
+                    List<Allocation> extended = new ArrayList<>(d.allocations());
+                    int given = assign(g, Math.min(BLOCK_MINUTES, g.remaining), extended, d.date());
+                    if (given <= 0) continue;
+                    days.set(i, new DaySchedule(d.date(), d.availableMinutes() + given,
+                            d.allocatedMinutes() + given, List.copyOf(extended)));
+                    stretchMinutes += given;
+                    unplaced -= given;
+                    stretchedDates.add(0, d.date());
+                    break;
+                }
+            }
+        }
+
         int shortage = goals.stream().mapToInt(g -> g.remaining).sum();
         List<GoalSummary> summaries = new ArrayList<>();
         for (GoalWork g : goals) {
@@ -352,13 +394,21 @@ public class MultiGoalPlanCalculator {
         }
         if (hasNoAvailableWindow)
             notices.add("어떤 목표의 시작일~시험일 사이에 선택한 학습 요일이 없습니다. 요일 또는 시작일·시험일을 조정해 주세요.");
+        if (stretchMinutes > 0)
+            notices.add("과목별 30분 올림으로 늘어난 " + stretchMinutes + "분은 " + stretchedDates.size()
+                    + "일에 하루 30분씩 더 배정했습니다 (하루 가능시간보다 30분 많은 날).");
+        // [12-02] 올림을 하지 않았다면 들어갔을 일정: 내리지 않고, 하루 시간을 더 배정하라고 알린다.
+        if (shortage > 0 && shortage <= roundingMinutes)
+            notices.add("과목별 시간을 30분 단위로 올리면서 " + roundingMinutes + "분이 늘었고, 그중 " + shortage
+                    + "분이 기간 안에 들어가지 못했습니다. 하루 시간을 조금 더 배정하면 모두 들어갑니다.");
         if (shortage > 0)
             notices.add("선택한 요일·가능시간·시험일로는 일부 학습량이 남습니다. 요일 추가, 하루 시간 증가 또는 목표일 조정이 필요합니다.");
         return new PlanResponse(today, longestDay, allMinutes, shortage,
                 minimumDailyMinutes,
                 byWeekday == null ? Math.max(0, minimumDailyMinutes - longestDay) : extraPerDay,
                 shortage == 0, List.copyOf(summaries), List.copyOf(checks),
-                List.copyOf(days), List.copyOf(notices), byWeekday);
+                List.copyOf(days), List.copyOf(notices), byWeekday, roundingMinutes,
+                stretchMinutes, List.copyOf(stretchedDates));
     }
 
     /** 요일 → 분. null·빈 값이면 null(요일별 시간 안 씀). 0분인 요일은 쉬는 날로 보고 뺀다. */

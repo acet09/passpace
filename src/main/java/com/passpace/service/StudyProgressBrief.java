@@ -117,7 +117,9 @@ public final class StudyProgressBrief {
             Map<LocalDate, Integer> doneByDay = store.doneByDay(userId, today.minusDays(PATTERN_DAYS), today);
             if (plan == null || plan.tasks().isEmpty())
                 return describe(null, List.of(), 0, Map.of(), doneByDay, today);
-            return describe(plan.planName(), plan.tasks(), store.doneMinutes(userId, plan.startDate(), today),
+            // 조기 완료한 분량은 한 것으로 친다 (밀린 시간으로 잡히지 않게).
+            return describe(plan.planName(), plan.tasks(),
+                    store.doneMinutes(userId, plan.startDate(), today) + store.earlyCredit(userId, plan.planId(), today),
                     store.doneBySubject(userId, plan.planId()), doneByDay, today);
         } catch (org.springframework.dao.DataAccessException e) {
             return null;
