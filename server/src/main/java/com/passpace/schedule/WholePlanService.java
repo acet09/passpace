@@ -240,7 +240,9 @@ public class WholePlanService {
     private static String planName(String existing, Map<Integer, Integer> caps) {
         if (existing == null) return "학습계획";
         int separator = existing.lastIndexOf(", ");
-        if (!existing.startsWith("챗봇 학습계획 (") || separator < 0 || !existing.endsWith(")")) return existing;
+        // [12-02] 새 이름 "AI 학습계획 (…)" 과 예전 이름 "챗봇 학습계획 (…)" 둘 다 하루 시간 표기를 고쳐 준다.
+        if (!(existing.startsWith("AI 학습계획 (") || existing.startsWith("직접 짠 학습계획 (")
+                || existing.startsWith("챗봇 학습계획 (")) || separator < 0 || !existing.endsWith(")")) return existing;
         String time = caps.values().stream().distinct().count() == 1
                 ? "하루 " + caps.values().iterator().next() + "분"
                 : MultiGoalPlanCalculator.weekdayMinutesLabel(caps);

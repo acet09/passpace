@@ -49,7 +49,7 @@ passpace:
     author-salt: "passpace-default-salt"  # 작성자 해시용. 팀 실제 값은 application-local.yml 에 (공유 저장소에 올리지 않음)
 
   # [JWT] 관리자 비밀번호(passpace.admin.password)는 없앴다.
-  #       관리자 = USERS.role 이 'ADMIN' 인 회원 (db/08_add_user_role.sql 의 UPDATE 한 줄로 지정)
+  #       관리자 = USERS.role 이 'ADMIN' 인 회원 (db/02_seed.sql 맨 아래 UPDATE 한 줄로 지정)
 
   # [동건] 외부 LLM(Claude API) 설정 — 예전 로컬 LLM(Ollama)을 대신한다
   claude:
@@ -58,6 +58,11 @@ passpace:
     effort: low                        # low / medium / high — 높을수록 느리고 비싸다. 챗봇 문장·조건 추출은 low 로 충분
     max-tokens: 16000                  # 답변 최대 길이(상한). 실제 사용량만 과금된다
     timeout-seconds: 120
+
+  # [동건] 상담 도우미 — 일반 학습 질문 답변과 계획 카드 조정(시간·요일·기간)을 LLM 이 읽는다
+  #        false 로 두면 예전 흐름(정규식 + 정해진 문구)만 쓴다. Claude 키가 없으면 켜져 있어도 예전 흐름
+  chat:
+    assistant-enabled: true
 
   # [동건] 통계 기준 (기획안: 유효 표본 10건 미만이면 통계 미사용)
   stats:

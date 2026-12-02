@@ -22,6 +22,88 @@ class MultiGoalPlanCalculatorTest {
     }
 
     @Test
+    void shortageCausedOnlyByRoundingUpIsExplainedInsteadOfRoundingDown() {
+        // [12-02] 정확한 필요시간은 3 × 192 = 576분이라 10일 × 60분에 들어가지만, 과목마다 30분 단위로 올리면 630분이 된다.
+        //         내리지 않는다: 못 넣은 30분을 그대로 알리고, 올림 때문이라는 것과 하루 시간을 늘리라는 안내를 붙인다.
+        var tight = calculator.calculate(new PlanRequest(60, List.of(
+                goal("A", 10, sub("x", 3.2, 2, 0, 0), sub("y", 3.2, 2, 0, 0), sub("z", 3.2, 2, 0, 0)))), TODAY);
+        assertEquals(54, tight.roundingMinutes());
+        assertEquals(630, tight.totalRemainingMinutes());
+        assertEquals(30, tight.totalShortfallMinutes());
+        assertEquals(90, tight.minimumDailyMinutes());
+        assertTrue(tight.notices().stream().anyMatch(n -> n.contains("30분 단위로 올리면서 54분이 늘었고, 그중 30분")));
+
+        // 하루만 더 있으면 올린 양까지 전부 들어간다. 몫이 작다고 쉬었다가 마지막 30분이 자리를 못 찾는 일이 없다.
+        for (int days = 11; days <= 14; days++) {
+            var roomy = calculator.calculate(new PlanRequest(60, List.of(
+                    goal("A", days, sub("x", 3.2, 2, 0, 0), sub("y", 3.2, 2, 0, 0), sub("z", 3.2, 2, 0, 0)))), TODAY);
+            assertEquals(0, roomy.totalShortfallMinutes(), "days=" + days);
+            assertTrue(roomy.notices().stream().noneMatch(n -> n.contains("30분 단위로 올리면서")));
+        }
+
+        // 사용자가 동의하면(stretch) 못 넣은 30분을 마지막 날에 얹는다: 그날만 하루 상한보다 30분 많다.
+        var stretched = calculator.calculate(new PlanRequest(60, List.of(
+                goal("A", 10, sub("x", 3.2, 2, 0, 0), sub("y", 3.2, 2, 0, 0), sub("z", 3.2, 2, 0, 0))),
+                null, null, true), TODAY);
+        assertEquals(0, stretched.totalShortfallMinutes());
+        assertTrue(stretched.feasible());
+        assertEquals(30, stretched.stretchMinutes());
+        assertEquals(List.of(TODAY.plusDays(9)), stretched.stretchedDates());
+        var lastDay = stretched.days().get(stretched.days().size() - 1);
+        assertEquals(90, lastDay.allocatedMinutes());
+        assertEquals(90, lastDay.availableMinutes());
+        assertEquals(630, stretched.days().stream().mapToInt(d -> d.allocatedMinutes()).sum());
+        assertTrue(stretched.days().stream().allMatch(d -> d.allocatedMinutes() % 30 == 0));
+
+        // 한참 모자란 일정은 올림 때문이 아니므로 동의했더라도 상한을 넘겨 배정하지 않는다.
+        var farStretched = calculator.calculate(new PlanRequest(60, List.of(
+                goal("A", 5, sub("x", 3.2, 2, 0, 0), sub("y", 3.2, 2, 0, 0), sub("z", 3.2, 2, 0, 0))),
+                null, null, true), TODAY);
+        assertEquals(0, farStretched.stretchMinutes());
+        assertTrue(farStretched.totalShortfallMinutes() > 0);
+
+        // 한참 모자란 일정은 올림 때문이 아니므로 올림 안내를 붙이지 않는다.
+        var far = calculator.calculate(new PlanRequest(60, List.of(
+                goal("A", 5, sub("x", 3.2, 2, 0, 0), sub("y", 3.2, 2, 0, 0), sub("z", 3.2, 2, 0, 0)))), TODAY);
+        assertTrue(far.totalShortfallMinutes() > far.roundingMinutes());
+        assertTrue(far.notices().stream().noneMatch(n -> n.contains("30분 단위로 올리면서")));
+    }
+
+    @Test
+    void everyAllocationIsInThirtyMinuteBlocks() {
+        // [12-02] 과목이 넘어가는 날에도 13분 같은 자투리가 없다. 기준시간이 5.98h·7.6h 처럼 애매하고
+        // 하루 시간이 100분이어도 과목별 필요시간·하루 배정이 모두 30분 단위다.
+        var one = calculator.calculate(new PlanRequest(100, List.of(
+                goal("A", 60, sub("가", 5.98, 2, 0, 0), sub("나", 5.98, 1, 0, 0),
+                        sub("다", 5.98, 3, 0, 0), sub("라", 5.98, 2, 37, 0)))), TODAY);
+        var three = calculator.calculate(new PlanRequest(150, List.of(
+                goal("A", 70, sub("가", 7.6, 2, 0, 0), sub("나", 11.4, 1, 0, 0)),
+                goal("B", 90, sub("다", 8.74, 2, 0, 0), sub("라", 26.22, 3, 0, 0)),
+                goal("C", 100, sub("마", 5.98, 2, 0, 0), sub("바", 5.98, 2, 0, 0))),
+                List.of(1, 2, 3, 4, 5)), TODAY);
+        var byWeekday = calculator.calculate(new PlanRequest(null, List.of(
+                goal("A", 80, sub("가", 7.6, 2, 0, 0), sub("나", 11.4, 1, 0, 0))),
+                null, java.util.Map.of(1, 50, 3, 100, 6, 240)), TODAY);
+        for (var plan : List.of(one, three, byWeekday)) {
+            assertEquals(0, plan.totalShortfallMinutes());
+            assertEquals(0, plan.totalRemainingMinutes() % 30);
+            assertTrue(plan.goals().stream().flatMap(g -> g.subjects().stream())
+                    .allMatch(s -> s.remainingMinutes() % 30 == 0));
+            for (var day : plan.days()) {
+                assertTrue(day.allocatedMinutes() <= day.availableMinutes());
+                for (var a : day.allocations())
+                    assertEquals(0, a.minutes() % 30, day.date() + " " + a.subjectName() + " " + a.minutes() + "분");
+            }
+        }
+        // 5.98h = 358.8분 → 360분, 이해도 낮음 466.4분 → 480분, 높음 251.2분 → 270분, 진도 37% 226.04분 → 240분
+        assertEquals(java.util.Map.of("가", 360, "나", 480, "다", 270, "라", 240),
+                one.goals().get(0).subjects().stream().collect(java.util.stream.Collectors.toMap(
+                        s -> s.name(), s -> s.remainingMinutes())));
+        // 하루 100분은 90분까지만 쓴다
+        assertTrue(one.days().stream().allMatch(d -> d.allocatedMinutes() <= 90));
+    }
+
+    @Test
     void differentDeadlinesSharedDailyCapacity() {
         var plan = calculator.calculate(new PlanRequest(180, List.of(
                 goal("정보처리기사", 10, sub("개발", 10, 1, 0, 0), sub("DB", 10, 3, 0, 0)),

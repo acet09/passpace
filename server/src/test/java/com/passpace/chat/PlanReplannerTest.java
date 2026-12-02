@@ -46,6 +46,32 @@ class PlanReplannerTest {
     }
 
     @Test
+    void keepingTodayStartsTomorrowAndLeavesTodaysUnfinishedPartOutOfTheNewSchedule() {
+        // [12-02] 오늘 분량은 그대로 두고 내일부터 다시 나눈다. 오늘 할 일(60분) 중 20분을 했다면
+        //         남은 40분은 오늘 할 일에 그대로 있으므로 다시 나눌 양에서 뺀다.
+        var tasks = hundredDays();
+        LocalDate today = START.plusDays(20);
+        var caps = PlanReplanner.dayCaps("{\"1\":120,\"2\":120,\"3\":120,\"4\":120,\"5\":120,\"6\":120,\"7\":120}",
+                "챗봇 학습계획 (SQLD, 하루 120분)", tasks);
+        var request = PlanReplanner.request(tasks, Map.of("SQLD|DB", 320), caps, today, today.plusDays(1),
+                Map.of("SQLD|DB", 40));
+        assertNotNull(request);
+        var goal = request.goals().get(0);
+        assertEquals(today.plusDays(1), goal.startDate());
+        // DB: 3000분 − 기록 320분 − 오늘 할 일에 남겨 둔 40분 = 2640분
+        assertEquals(2640 / 60.0, goal.subjects().get(0).baseHours());
+        var plan = new MultiGoalPlanCalculator().calculate(request, today);
+        assertEquals(2640 + 3000, plan.totalRemainingMinutes());
+        assertEquals(0, plan.totalShortfallMinutes());
+        assertTrue(plan.days().get(0).date().isAfter(today), "오늘에는 새로 배정하지 않는다");
+        // 예전 방식(오늘부터 다시 나누기)은 그대로 동작한다
+        assertEquals(today, PlanReplanner.request(tasks, Map.of("SQLD|DB", 320), caps, today)
+                .goals().get(0).startDate());
+        // 다시 나눌 날이 남지 않으면 요청이 없다
+        assertNull(PlanReplanner.request(tasks, Map.of(), caps, START.plusDays(99), START.plusDays(100), Map.of()));
+    }
+
+    @Test
     void redistributesWhatIsLeftFromTodayWithinTheOriginalPeriod() {
         var tasks = hundredDays();
         LocalDate today = START.plusDays(20);

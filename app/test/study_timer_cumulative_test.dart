@@ -239,7 +239,7 @@ void main() {
     f.history.addAll(List.generate(21, (i) => saved(f, i + 1, 1)));
     await showProgress(t, f, elapsed: Duration.zero);
     expect(progress(t), 0);
-    expect(find.textContaining('불러오지 못했어요'), findsOneWidget);
+    expect(find.textContaining('불러오기 실패'), findsOneWidget);
     fail = false;
     await t.tap(find.text('학습 시간 다시 불러오기'));
     await t.pumpAndSettle();

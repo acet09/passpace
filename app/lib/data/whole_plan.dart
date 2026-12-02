@@ -22,7 +22,7 @@ class WholePlanInput {
     : id = json['planId'] as int,
       version = json['planVersion'] as int,
       protectedTasks = json['protectedTasks'] as int,
-      name = json['planName'] as String? ?? '학습계획',
+      name = planTitle(json['planName'] as String? ?? '학습계획'),
       today = DateTime.parse(json['today'] as String),
       start = DateTime.parse(json['startDate'] as String),
       end = DateTime.parse(json['endDate'] as String),

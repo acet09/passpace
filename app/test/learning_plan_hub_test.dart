@@ -413,7 +413,7 @@ void main() {
         await tap(t, find.byTooltip('새 계획 만들기'));
         expect(find.textContaining('저장한 목표를 불러오지 못했어요'), findsOneWidget);
       } else {
-        expect(find.text('계획을 불러오지 못했어요'), findsOneWidget);
+        expect(find.text('계획 불러오기 실패'), findsOneWidget);
         await tap(t, find.byTooltip('새 계획 만들기'));
         await tap(t, find.text('새 계획 기본값'));
         await tap(t, find.text('기본값 수정'));

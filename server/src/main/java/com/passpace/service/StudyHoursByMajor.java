@@ -22,7 +22,12 @@ public final class StudyHoursByMajor {
     private StudyHoursByMajor() { }
 
     /** ADSP·CA1_*: 과목별 기록이 없어 수집 후기 총 시간을 공식 문항 수·배점 비율로 나눈 잠정값을 쓴다. */
-    public enum Qualification { IP_WRITTEN_2027, IP_PRACTICAL, SQLD, ADSP, CA1_WRITTEN, CA1_PRACTICAL }
+    public enum Qualification {
+        IP_WRITTEN_2027, IP_PRACTICAL, SQLD, ADSP, CA1_WRITTEN, CA1_PRACTICAL,
+        // [12-02] 수집 후기 소표본의 중앙값을 공식 문항 수 비율로 나눈 잠정값
+        SAFETY_WRITTEN, SAFETY_PRACTICAL, CA2_WRITTEN, CA2_PRACTICAL, BIGDATA_WRITTEN, BIGDATA_PRACTICAL,
+        ACC1, ACC2   // [12-02] 전산회계 1급·2급 (필기·실기 구분 없이 한 번에 봄)
+    }
 
     /** 작성자 중복 없이, 전공 여부가 원문에서 확인된 과목별 기록 사례 수. */
     public record Counts(int major, int related, int nonMajor, int unclassified,
@@ -98,6 +103,14 @@ public final class StudyHoursByMajor {
             case ADSP -> StudyHoursEvidence.adsp();
             case CA1_WRITTEN -> StudyHoursEvidence.computerLiteracy1Written();
             case CA1_PRACTICAL -> StudyHoursEvidence.computerLiteracy1Practical();
+            case SAFETY_WRITTEN -> StudyHoursEvidence.industrialSafetyWritten();
+            case SAFETY_PRACTICAL -> StudyHoursEvidence.industrialSafetyPractical();
+            case CA2_WRITTEN -> StudyHoursEvidence.computerLiteracy2Written();
+            case CA2_PRACTICAL -> StudyHoursEvidence.computerLiteracy2Practical();
+            case BIGDATA_WRITTEN -> StudyHoursEvidence.bigDataWritten();
+            case BIGDATA_PRACTICAL -> StudyHoursEvidence.bigDataPractical();
+            case ACC1 -> StudyHoursEvidence.accounting1();
+            case ACC2 -> StudyHoursEvidence.accounting2();
         };
         Counts counts = counts(qualification);
         int groupAuthors = switch (group) {

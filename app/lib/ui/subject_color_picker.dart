@@ -13,7 +13,7 @@ class SubjectColorDot extends StatelessWidget {
   final String? label;
 
   final double size;
-  const SubjectColorDot(
+  SubjectColorDot(
     this.color, {
     super.key,
     this.markerKey,
@@ -45,7 +45,7 @@ enum SubjectColorChoice {
 
   final String? label;
   final Color? color;
-  const SubjectColorChoice(this.label, this.color);
+  SubjectColorChoice(this.label, this.color);
 
   static SubjectColorChoice fromName(String? value) =>
       values.where((choice) => choice.name == value).firstOrNull ?? standard;
@@ -126,17 +126,17 @@ Future<SubjectColorChoice?> showSubjectColorPicker(
   );
   return showModalBottomSheet<SubjectColorChoice>(
     context: context,
-    backgroundColor: Colors.white,
+    backgroundColor: surface,
     isScrollControlled: true,
     showDragHandle: true,
     builder: (sheetContext) => SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const PageTitle('과목 색상'),
+            PageTitle('과목 색상'),
             const SizedBox(height: 4),
             HelpText(subject),
             const SizedBox(height: 8),

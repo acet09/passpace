@@ -29,7 +29,7 @@ class StudyRecordsScreen extends StatefulWidget {
   final VoidCallback? onRecordsChanged;
   final StudySubjectColor? colorForSubject;
   final Color? Function(StudyRecord)? colorForRecord;
-  const StudyRecordsScreen(
+  StudyRecordsScreen(
     this.session, {
     super.key,
     required this.active,
@@ -95,7 +95,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
       }),
     );
     bindTimer();
-    ticker = Timer.periodic(const Duration(seconds: 1), (_) => timer?.tick());
+    ticker = Timer.periodic(Duration(seconds: 1), (_) => timer?.tick());
     if (widget.active) load();
   }
 
@@ -199,12 +199,11 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         !clock.locked;
     if (!ready()) return false;
     try {
-      if (!await clock.pause().timeout(const Duration(seconds: 5)) ||
-          !ready()) {
+      if (!await clock.pause().timeout(Duration(seconds: 5)) || !ready()) {
         return false;
       }
       return await notifications.stopForWithdrawal().timeout(
-            const Duration(seconds: 5),
+            Duration(seconds: 5),
           ) &&
           ready();
     } on TimeoutException {
@@ -518,7 +517,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           result.items.any(
             (r) => r.date.isBefore(from) || r.date.isAfter(to),
           )) {
-        throw const FormatException('Unexpected study page');
+        throw FormatException('Unexpected study page');
       }
       setState(() {
         records = result.items;
@@ -551,7 +550,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
       final result = await api.studyStats(from, to);
       if (!current(api, turn)) return;
       if (result.start != from || result.end != to) {
-        throw const FormatException('Unexpected study range');
+        throw FormatException('Unexpected study range');
       }
       setState(() {
         stats = result;
@@ -586,7 +585,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           result.items.any(
             (r) => r.date.isBefore(from) || r.date.isAfter(to),
           )) {
-        throw const FormatException('Unexpected study page');
+        throw FormatException('Unexpected study page');
       }
       final ids = records.map((r) => r.id).toSet();
       setState(() {
@@ -775,11 +774,11 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         denied ||
         !canWrite ||
         !clock.available) {
-      throw const ApiError('기록 화면에서 현재 타이머나 저장 상태를 먼저 확인해 주세요.');
+      throw ApiError('기록 화면에서 현재 타이머나 저장 상태를 먼저 확인해 주세요.');
     }
     final planId = plan.id;
     if (planId == null || isoDay(task.date) != isoDay(widget.today())) {
-      throw const ApiError('오늘 학습계획을 새로고침한 뒤 다시 선택해 주세요.');
+      throw ApiError('오늘 학습계획을 새로고침한 뒤 다시 선택해 주세요.');
     }
     StudyTaskChoice? match;
     for (var page = 0; ; page++) {
@@ -791,7 +790,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         return false;
       }
       if (result.page != page || (result.hasNext && result.items.isEmpty)) {
-        throw const ApiError('과목 목록을 확인하지 못했어요. 다시 시도해 주세요.');
+        throw ApiError('과목 목록을 확인하지 못했어요. 다시 시도해 주세요.');
       }
       for (final choice in result.items) {
         if (choice.status != 'ACTIVE' ||
@@ -805,17 +804,17 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           continue;
         }
         if (match != null && match.id != choice.id) {
-          throw const ApiError('같은 이름의 계획 항목이 여러 개 있어요. 기록에서 과목을 선택해 주세요.');
+          throw ApiError('같은 이름의 계획 항목이 여러 개 있어요. 기록에서 과목을 선택해 주세요.');
         }
         match = choice;
       }
       if (!result.hasNext) break;
     }
     if (match == null || isoDay(task.date) != isoDay(widget.today())) {
-      throw const ApiError('현재 계획과 과목을 확인하지 못했어요. 홈을 새로고침한 뒤 다시 시도해 주세요.');
+      throw ApiError('현재 계획과 과목을 확인하지 못했어요. 홈을 새로고침한 뒤 다시 시도해 주세요.');
     }
     if (covered || denied || !canWrite || !clock.available) {
-      throw const ApiError('기록 화면에서 현재 타이머나 저장 상태를 먼저 확인해 주세요.');
+      throw ApiError('기록 화면에서 현재 타이머나 저장 상태를 먼저 확인해 주세요.');
     }
     if (clock.task?.id == match.id &&
         clock.task?.planVersion == match.planVersion &&
@@ -825,10 +824,10 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     if (clock.phase == StudyTimerPhase.running ||
         clock.elapsed > Duration.zero ||
         clock.dayEnded) {
-      throw const ApiError('기존 측정 시간이 남아 있어요. 기록 탭에서 저장하거나 정리한 뒤 과목을 바꿔 주세요.');
+      throw ApiError('기존 측정 시간이 남아 있어요. 기록 탭에서 저장하거나 정리한 뒤 과목을 바꿔 주세요.');
     }
     if (!await clock.choose(match)) {
-      throw const ApiError('선택한 과목을 저장하지 못했어요. 기록 탭에서 타이머를 확인해 주세요.');
+      throw ApiError('선택한 과목을 저장하지 못했어요. 기록 탭에서 타이머를 확인해 주세요.');
     }
     return mounted && isCurrent() && identical(timer, clock);
   }
@@ -923,20 +922,22 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
       }
     });
     if (pane != 0) load();
+    // [12-02] 타이머 저장으로 계획이 바뀔 수 있다(미리 한 분량을 원래 날짜로 되돌림) → 홈이 계획을 다시 읽게 한다.
+    widget.onRecordsChanged?.call();
   }
 
   Widget withViewSwitch(Widget body) => Column(
     children: [
       WidthLimit(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+          padding: EdgeInsets.fromLTRB(20, 12, 20, 4),
           child: ViewSwitch(
-            key: const ValueKey('study-pane-switch'),
+            key: ValueKey('study-pane-switch'),
             selected: pane,
             options: [
               ViewSwitchOption(
                 '타이머',
-                const ValueKey('study-timer-open'),
+                ValueKey('study-timer-open'),
                 timer != null &&
                         (uncertainDate == null ||
                             timer?.phase == StudyTimerPhase.uncertain)
@@ -945,12 +946,12 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
               ),
               ViewSwitchOption(
                 '학습기록',
-                const ValueKey('open-study-history'),
+                ValueKey('open-study-history'),
                 () => openRecords(0),
               ),
               ViewSwitchOption(
                 '통계',
-                const ValueKey('open-study-statistics'),
+                ValueKey('open-study-statistics'),
                 uncertainDate == null ? () => openRecords(1) : null,
               ),
             ],
@@ -1033,8 +1034,8 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
             child: ListView.builder(
               key: ValueKey('study-view-$view'),
               controller: view == 0 ? recordsScroll : null,
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(20, 12, 20, 28),
+              physics: AlwaysScrollableScrollPhysics(),
               itemCount: rows.length + 2,
               itemBuilder: (context, index) {
                 if (index == 0) return header();
@@ -1114,19 +1115,19 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
                   final date = uncertainOriginalDate;
                   if (date != null) inspectUncertainDate(date);
                 },
-                child: const Text('수정 전 날짜 보기'),
+                child: Text('수정 전 날짜 보기'),
               ),
               OutlinedButton(
                 onPressed: () {
                   final date = uncertainDate;
                   if (date != null) inspectUncertainDate(date);
                 },
-                child: const Text('수정 요청 날짜 보기'),
+                child: Text('수정 요청 날짜 보기'),
               ),
             ],
           ),
         if (!inspectedUncertain)
-          const HelpText('확인할 기록이 보이지 않으면 ‘이전 기록 더 보기’로 이어서 확인해 주세요.'),
+          HelpText('확인할 기록이 보이지 않으면 ‘이전 기록 더 보기’로 이어서 확인해 주세요.'),
         OutlinedButton(
           onPressed:
               !loadingRecords &&
@@ -1141,22 +1142,22 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
                     final found = await showDialog<bool>(
                       context: context,
                       builder: (dialog) => AlertDialog(
-                        title: const Text('타이머 기록 확인'),
-                        content: const Text(
+                        title: Text('타이머 기록 확인'),
+                        content: Text(
                           '목록에서 방금 저장한 기록을 찾았나요? 기록이 없다면 측정한 시간을 유지해요. 다시 저장하기 전에는 중복 기록이 없는지 확인해 주세요.',
                         ),
                         actions: [
                           TextButton(
                             onPressed: () => Navigator.pop(dialog),
-                            child: const Text('다시 확인'),
+                            child: Text('다시 확인'),
                           ),
                           OutlinedButton(
                             onPressed: () => Navigator.pop(dialog, false),
-                            child: const Text('기록 없음 · 측정 유지'),
+                            child: Text('기록 없음 · 측정 유지'),
                           ),
                           FilledButton(
                             onPressed: () => Navigator.pop(dialog, true),
-                            child: const Text('저장된 기록 확인'),
+                            child: Text('저장된 기록 확인'),
                           ),
                         ],
                       ),
@@ -1195,7 +1196,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
                   });
                 }
               : null,
-          child: const Text('기록 확인 완료'),
+          child: Text('기록 확인 완료'),
         ),
       ],
       if (view == 0)
@@ -1212,18 +1213,18 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
                 onSelected: uncertainDate != null ? null : (_) => period(n),
               ),
             ChoiceChip(
-              label: const Text('기간 선택'),
+              label: Text('기간 선택'),
               selected: preset == 0,
               onSelected: uncertainDate != null ? null : (_) => custom(),
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: 8),
         Text(
           '${isoDay(start)} ~ ${isoDay(end)}',
-          style: const TextStyle(color: muted, fontSize: 13),
+          style: TextStyle(color: muted, fontSize: 13),
         ),
-        const SizedBox(height: 18),
+        SizedBox(height: 18),
       ],
     ],
   );
@@ -1239,14 +1240,14 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     final range = start == end ? date(start) : '${date(start)} – ${date(end)}';
     final label = preset == 0 ? range : '최근 $preset일';
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: EdgeInsets.only(bottom: 4),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 4,
         children: [
           PopupMenuButton<int>(
-            key: const ValueKey('history-period'),
+            key: ValueKey('history-period'),
             tooltip: '조회 기간 변경',
             enabled: uncertainDate == null,
             initialValue: preset,
@@ -1268,17 +1269,17 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
                 ),
             ],
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
+              constraints: BoxConstraints(minHeight: 48),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Flexible(
                     child: Text(
                       label,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                      style: TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),
-                  const Icon(Icons.expand_more, size: 18, color: muted),
+                  Icon(Icons.expand_more, size: 18, color: muted),
                 ],
               ),
             ),
@@ -1286,10 +1287,10 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           Tooltip(
             message: '공부시간 추가',
             child: TextButton.icon(
-              key: const ValueKey('history-add'),
+              key: ValueKey('history-add'),
               onPressed: canWrite ? add : null,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('추가'),
+              icon: Icon(Icons.add, size: 18),
+              label: Text('추가'),
             ),
           ),
         ],
@@ -1311,7 +1312,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
       child: ListTile(
         key: ValueKey('history-day-${isoDay(day)}'),
         contentPadding: EdgeInsets.zero,
-        shape: const Border(top: BorderSide(color: line)),
+        shape: Border(top: BorderSide(color: line)),
         onTap: () => setState(() {
           dayExpansion[day] = !expanded;
         }),
@@ -1322,11 +1323,11 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           children: [
             Text(
               '$date · ${weekdays[day.weekday - 1]}',
-              style: const TextStyle(fontWeight: FontWeight.w600),
+              style: TextStyle(fontWeight: FontWeight.w600),
             ),
             Text(
               '총 ${durationLabel(minutes)}${partial ? ' 이상' : ''}',
-              style: const TextStyle(fontWeight: FontWeight.w700),
+              style: TextStyle(fontWeight: FontWeight.w700),
             ),
           ],
         ),
@@ -1348,9 +1349,9 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         : '연결된 과목 이름 없음';
     final editable = record.inputMethod == 'MANUAL';
     final entry = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 52),
+      constraints: BoxConstraints(minHeight: 52),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
+        padding: EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
         child: Row(
           children: [
             SizedBox(
@@ -1362,28 +1363,25 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
                       markerKey: ValueKey('study-record-color-${record.id}'),
                     ),
             ),
-            const SizedBox(width: 8),
+            SizedBox(width: 8),
             Expanded(
               flex: 2,
-              child: Text(
-                name,
-                style: const TextStyle(fontWeight: FontWeight.w500),
-              ),
+              child: Text(name, style: TextStyle(fontWeight: FontWeight.w500)),
             ),
-            const SizedBox(width: 8),
+            SizedBox(width: 8),
             Flexible(
               fit: FlexFit.tight,
               child: Text(
                 durationLabel(record.minutes),
                 textAlign: TextAlign.end,
-                style: const TextStyle(fontWeight: FontWeight.w600),
+                style: TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
-            const SizedBox(width: 6),
+            SizedBox(width: 6),
             SizedBox(
               width: 18,
               child: editable
-                  ? const Icon(Icons.more_horiz, size: 18, color: muted)
+                  ? Icon(Icons.more_horiz, size: 18, color: muted)
                   : null,
             ),
           ],
@@ -1392,7 +1390,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     );
     return Material(
       key: ValueKey('study-record-${record.id}'),
-      color: const Color(0xfff5f7fa),
+      color: paper,
       child: editable
           ? PopupMenuButton<bool>(
               key: ValueKey('study-actions-${record.id}'),
@@ -1410,12 +1408,12 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
                 PopupMenuItem(
                   value: true,
                   key: ValueKey('study-edit-${record.id}'),
-                  child: const Text('기록 수정'),
+                  child: Text('기록 수정'),
                 ),
                 PopupMenuItem(
                   value: false,
                   key: ValueKey('study-delete-${record.id}'),
-                  child: const Text('기록 삭제'),
+                  child: Text('기록 삭제'),
                 ),
               ],
               child: entry,
@@ -1430,15 +1428,15 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
       AlertText(message),
       OutlinedButton.icon(
         onPressed: load,
-        icon: const Icon(Icons.refresh),
-        label: const Text('다시 불러오기'),
+        icon: Icon(Icons.refresh),
+        label: Text('다시 불러오기'),
       ),
     ],
   );
 
   Widget historyFooter() {
     if (loadingRecords) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.all(28),
         child: Center(
           child: CircularProgressIndicator(semanticsLabel: '학습기록 불러오는 중'),
@@ -1447,7 +1445,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     }
     if (recordError != null) return failure(recordError!);
     if (records.isEmpty) {
-      return const EmptyPanel(
+      return EmptyPanel(
         Icons.history_rounded,
         '이 기간에 저장한 기록이 없어요',
         '공부한 날짜와 시간을 추가하면 이곳에 모여요.',
@@ -1459,7 +1457,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         if (pageError != null) AlertText(pageError!),
         if (hasNext && page < 10000)
           Padding(
-            padding: const EdgeInsets.only(top: 16),
+            padding: EdgeInsets.only(top: 16),
             child: OutlinedButton(
               onPressed: paging ? null : more,
               child: Text(paging ? '불러오는 중…' : '이전 기록 더 보기'),
@@ -1485,7 +1483,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (loadingStats)
-          const Padding(
+          Padding(
             padding: EdgeInsets.all(28),
             child: Center(
               child: CircularProgressIndicator(semanticsLabel: '개인 통계 불러오는 중'),
@@ -1493,7 +1491,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           )
         else if (statsError != null)
           failure(statsError!),
-        const SizedBox(height: 18),
+        SizedBox(height: 18),
         breakdown,
       ],
     );
@@ -1533,16 +1531,16 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     final times = _subjectTimes;
     final longest = times?.firstOrNull?.minutes ?? 1;
     return Column(
-      key: const ValueKey('study-subject-breakdown'),
+      key: ValueKey('study-subject-breakdown'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Heading('과목별 공부시간'),
+        Heading('과목별 공부시간'),
         if (subjectTimesError != null)
           failure(subjectTimesError!)
         else if (times == null)
-          const HelpText('과목별 공부시간을 불러오는 중이에요.')
+          HelpText('과목별 공부시간을 불러오는 중이에요.')
         else if (times.isEmpty)
-          const HelpText('선택한 기간에 저장한 학습기록이 없어요.')
+          HelpText('선택한 기간에 저장한 학습기록이 없어요.')
         else ...[
           for (final (index, subject) in times.indexed) ...[
             if (index != 0) const Divider(height: 1),

@@ -1,5 +1,6 @@
 package com.passpace.repository;
 
+import com.passpace.constant.CollectSources;
 import com.passpace.constant.ExamType;
 import com.passpace.dto.cert.CertificationViews.PassRate;
 import com.passpace.dto.cert.CertificationViews.Round;
@@ -24,7 +25,7 @@ import java.util.Set;
 @Repository
 public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
 
-    /** 06_projected_2027_schedule.sql 의 예상 일정 출처 (JdbcHomeRepository 와 같은 기준) */
+    /** 03_projected_2027_schedule.sql 의 예상 일정 출처 (JdbcHomeRepository 와 같은 기준) */
     private static final long PROJECTED_SOURCE_ID = 2L;
 
     private static final String CERT_SQL = """
@@ -123,19 +124,24 @@ public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
         return out;
     }
 
+    /** 합격률: 수집한 값(출처가 고정값이 아닌 행)이 하나라도 있으면 그것만, 없을 때만 고정값(출처 9) 행 */
     @Override
     public List<PassRate> findPassRates(long certificationId, int limit) {
         return jdbc.query("""
                 SELECT exam_year, round_no, exam_type, applicant_count, pass_count, pass_rate
                 FROM EXAM_ROUNDS
                 WHERE certification_id = ? AND pass_rate IS NOT NULL
+                  AND (source_id IS NULL OR source_id <> ?
+                       OR NOT EXISTS (SELECT 1 FROM EXAM_ROUNDS x
+                                      WHERE x.certification_id = ? AND x.pass_rate IS NOT NULL
+                                        AND (x.source_id IS NULL OR x.source_id <> ?)))
                 ORDER BY exam_year DESC, round_no DESC, exam_type
                 LIMIT ?
                 """, (rs, n) -> {
             BigDecimal rate = rs.getBigDecimal("pass_rate");
             return new PassRate(intOrNull(rs, "exam_year"), intOrNull(rs, "round_no"), label(rs.getString("exam_type")),
                     intOrNull(rs, "applicant_count"), intOrNull(rs, "pass_count"), rate == null ? null : rate.doubleValue());
-        }, certificationId, limit);
+        }, certificationId, CollectSources.MANUAL_FIXED, certificationId, CollectSources.MANUAL_FIXED, limit);
     }
 
     // ---------------------------------------------------------------------

@@ -46,12 +46,13 @@ class CertSummary {
       summary = _s(j['summary']),
       examTypes = strings(j['examTypes']),
       alwaysOpen = j['alwaysOpen'] == true,
-      next = j['nextEvent'] == null ? null : CertNextEvent.from(object(j['nextEvent']));
+      next = j['nextEvent'] == null
+          ? null
+          : CertNextEvent.from(object(j['nextEvent']));
 
   /// "필기 · 실기" (필기만 있으면 "필기")
-  String get partsText => examTypes
-      .map((t) => t == 'PRACTICAL' ? '실기' : '필기')
-      .join(' · ');
+  String get partsText =>
+      examTypes.map((t) => t == 'PRACTICAL' ? '실기' : '필기').join(' · ');
 
   /// 목록·카드에 쓰는 다음 일정 한 줄
   String get nextText {
@@ -82,7 +83,13 @@ class CertExamInfo {
 class CertRound {
   final int? year, round;
   final String? label;
-  final DateTime? regStart, regEnd, addRegStart, addRegEnd, examStart, examEnd, result;
+  final DateTime? regStart,
+      regEnd,
+      addRegStart,
+      addRegEnd,
+      examStart,
+      examEnd,
+      result;
   final bool past, projected;
   CertRound.from(Json j)
     : year = _i(j['examYear']),
@@ -98,7 +105,8 @@ class CertRound {
       past = j['past'] == true,
       projected = j['projected'] == true;
 
-  String get title => '${year ?? ''}년 ${round == null ? '' : '제$round회 '}${label ?? ''}'.trim();
+  String get title =>
+      '${year ?? ''}년 ${round == null ? '' : '제$round회 '}${label ?? ''}'.trim();
 }
 
 class CertPassRate {
@@ -118,7 +126,13 @@ class CertDetail {
   final CertSummary basic;
   final String? eligibility, eligibilityCheckUrl, officialUrl, applyUrl;
   final DateTime? verifiedAt;
-  final String? writtenExemption, requiredItems, validity, refundNote, refundUrl, resultNotice, relatedCerts;
+  final String? writtenExemption,
+      requiredItems,
+      validity,
+      refundNote,
+      refundUrl,
+      resultNotice,
+      relatedCerts;
   final List<CertExamInfo> exams;
   final CertRound? nextExam;
   final List<CertRound> schedule;
@@ -138,7 +152,9 @@ class CertDetail {
       resultNotice = _s((j['notes'] as Json?)?['resultNotice']),
       relatedCerts = _s((j['notes'] as Json?)?['relatedCerts']),
       exams = rows(j['exams'] ?? []).map(CertExamInfo.from).toList(),
-      nextExam = j['nextExam'] == null ? null : CertRound.from(object(j['nextExam'])),
+      nextExam = j['nextExam'] == null
+          ? null
+          : CertRound.from(object(j['nextExam'])),
       schedule = rows(j['schedule'] ?? []).map(CertRound.from).toList(),
       passRates = rows(j['passRates'] ?? []).map(CertPassRate.from).toList();
 
@@ -171,9 +187,11 @@ String dot(DateTime? d) => d == null
 /// 기간 "2026.12.01 ~ 12.05" (같은 날이면 하루만)
 String span(DateTime? a, DateTime? b) {
   if (a == null) return '-';
-  if (b == null || (a.year == b.year && a.month == b.month && a.day == b.day)) return dot(a);
+  if (b == null || (a.year == b.year && a.month == b.month && a.day == b.day))
+    return dot(a);
   return '${dot(a)} ~ ${b.month.toString().padLeft(2, '0')}.${b.day.toString().padLeft(2, '0')}';
 }
 
 /// 플래너 카탈로그 key("db-3-WRITTEN") → 자격증 번호 3
-int? certIdFromKey(String key) => int.tryParse(RegExp(r'^db-(\d+)-').firstMatch(key)?.group(1) ?? '');
+int? certIdFromKey(String key) =>
+    int.tryParse(RegExp(r'^db-(\d+)-').firstMatch(key)?.group(1) ?? '');

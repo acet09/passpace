@@ -182,4 +182,23 @@ public class JdbcStudyRepository implements StudyRepository {
                 rs.getLong("duration_minutes"), rs.getLong("invalid_records")),
                 userId, startDate, endDate);
     }
+
+    @Override
+    public long[] countTasksAndCompleted(long userId, java.time.LocalDate startDate, java.time.LocalDate endDate) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) AS total,
+                       COALESCE(SUM(CASE WHEN x.done >= x.est OR x.marked = 1 THEN 1 ELSE 0 END), 0) AS completed
+                FROM (
+                    SELECT t.estimated_minutes AS est,
+                           EXISTS (SELECT 1 FROM STUDY_SESSIONS d WHERE d.task_id = t.task_id
+                                   AND d.user_id = t.user_id AND d.digestion_level >= 100) AS marked,
+                           COALESCE((SELECT SUM(s.actual_minutes) FROM STUDY_SESSIONS s
+                                     WHERE s.task_id = t.task_id AND s.user_id = t.user_id), 0) AS done
+                    FROM STUDY_PLAN_DETAILS t JOIN STUDY_PLANS p ON p.plan_id = t.plan_id
+                    WHERE t.user_id = ? AND p.user_id = ? AND p.status = 'ACTIVE'
+                      AND t.scheduled_date BETWEEN ? AND ? AND t.estimated_minutes > 0
+                ) x
+                """, (rs, n) -> new long[]{rs.getLong("total"), rs.getLong("completed")},
+                userId, userId, startDate, endDate);
+    }
 }

@@ -58,10 +58,7 @@ void main() {
     expect(r.followRedirects, false);
     expect(await api.post('/reference-stats'), isA<List>());
     expect(await api.post('/reviews/subject-backfill'), isA<Map>());
-    expect(
-      f.requests.last.url.path,
-      '/admin/collect/reviews/subject-backfill',
-    );
+    expect(f.requests.last.url.path, '/admin/collect/reviews/subject-backfill');
     expect(await api.post('/reviews/subject-backfill/auto'), isA<Map>());
     expect(
       f.requests.last.url.path,

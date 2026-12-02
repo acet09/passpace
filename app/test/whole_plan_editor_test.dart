@@ -140,7 +140,7 @@ void main() {
     await tapStudy(t, preview);
     await tapStudy(t, find.text('이 계획에 저장'));
     expect(version, 4);
-    expect(find.text('전체 학습계획을 수정했어요.'), findsOneWidget);
+    expect(find.text('전체 학습계획 수정 완료'), findsOneWidget);
     expect(
       fixture.requests.where((r) => r.url.path == '$plannerPath/save'),
       isEmpty,

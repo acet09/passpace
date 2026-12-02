@@ -71,7 +71,7 @@ class _AdminScreenState extends State<AdminScreen> {
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(
           description,
-          style: const TextStyle(color: muted, height: 1.5, fontSize: 12),
+          style: TextStyle(color: muted, height: 1.5, fontSize: 12),
         ),
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: !widget.api.accessible ? null : () => open(page),
@@ -92,7 +92,7 @@ class _AdminScreenState extends State<AdminScreen> {
       child: ScrollBody(
         refresh: load,
         children: [
-          const Text(
+          Text(
             '관리자',
             style: TextStyle(
               color: blue,
@@ -101,7 +101,7 @@ class _AdminScreenState extends State<AdminScreen> {
             ),
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             '학습 정보의 출처와 수집 상태를 관리하세요.',
             style: TextStyle(color: muted, height: 1.6),
           ),
@@ -126,11 +126,31 @@ class _AdminScreenState extends State<AdminScreen> {
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(
-                          database?['connected'] == true
-                              ? 'DB 연결 정상'
-                              : 'DB 연결 확인 필요',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              database?['connected'] == true
+                                  ? 'DB 연결 정상'
+                                  : 'DB 연결 확인 필요',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              key: const ValueKey('admin-connection-target'),
+                              connectionTarget(
+                                database,
+                                widget.api.session.origin,
+                              ),
+                              style: TextStyle(
+                                color: muted,
+                                fontSize: 13,
+                                height: 1.5,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -146,11 +166,7 @@ class _AdminScreenState extends State<AdminScreen> {
                   const SizedBox(height: 5),
                   Text(
                     '마지막 수집 ${adminText(summary?['lastCollectedAt']).replaceAll('T', ' ')}',
-                    style: const TextStyle(
-                      color: muted,
-                      fontSize: 12,
-                      height: 1.5,
-                    ),
+                    style: TextStyle(color: muted, fontSize: 12, height: 1.5),
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -232,4 +248,27 @@ class _AdminScreenState extends State<AdminScreen> {
       ),
     ),
   );
+}
+
+/// [11-29] 관리자 화면: 지금 어느 서버·DB에 붙어 있는지 (주소 대신 종류로)
+/// 서버가 serverKind·dbKind 를 보내지 않는 옛 버전이면 앱의 서버 주소로만 짐작한다
+String connectionTarget(Json? database, String origin) {
+  final serverKind = database?['serverKind'];
+  final dbKind = database?['dbKind'];
+  final host = Uri.tryParse(origin)?.host ?? '';
+  final server = switch (serverKind) {
+    'DOCKER' => '팀 서버(도커)',
+    'LOCAL' => '내 PC 서버',
+    _ =>
+      origin.endsWith(':8102') || host.startsWith('100.')
+          ? '팀 서버(도커)'
+          : '내 PC 서버',
+  };
+  final db = switch (dbKind) {
+    'TEAM' => '팀 공용 DB',
+    'LOCAL' => '내 PC DB',
+    'OTHER' => '다른 DB',
+    _ => null,
+  };
+  return [server, if (db != null) db, origin].join(' · ');
 }

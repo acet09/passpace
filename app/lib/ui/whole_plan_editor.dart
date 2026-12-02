@@ -9,7 +9,7 @@ import 'design.dart';
 class WholePlanEditor extends StatefulWidget {
   final PassApi api;
   final int planId;
-  const WholePlanEditor(this.api, this.planId, {super.key});
+  WholePlanEditor(this.api, this.planId, {super.key});
 
   @override
   State<WholePlanEditor> createState() => _WholePlanEditorState();
@@ -20,7 +20,7 @@ class _WholePlanEditorState extends State<WholePlanEditor> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('전체 계획 수정')),
+    appBar: AppBar(title: Text('전체 계획 수정')),
     body: SafeArea(
       child: LoadBox<WholePlanInput>(
         key: ValueKey(revision),
@@ -39,14 +39,14 @@ class _EditForm extends StatefulWidget {
   final PassApi api;
   final WholePlanInput data;
   final VoidCallback onReload;
-  const _EditForm(this.api, this.data, {required this.onReload});
+  _EditForm(this.api, this.data, {required this.onReload});
 
   @override
   State<_EditForm> createState() => _EditFormState();
 }
 
 class _EditFormState extends State<_EditForm> {
-  static const steps = ['시간과 요일', '계획 기간', '과목별 배정 시간'];
+  static final steps = ['시간과 요일', '계획 기간', '과목별 배정 시간'];
   final scroll = ScrollController();
   late DateTime start = widget.data.start, end = widget.data.end;
   late final days = widget.data.weekdayMinutes.keys.toSet();
@@ -94,12 +94,12 @@ class _EditFormState extends State<_EditForm> {
 
   void validatePeriod() {
     if (end.isBefore(start)) {
-      throw const ApiError('종료일은 시작일과 같거나 이후여야 해요.');
+      throw ApiError('종료일은 시작일과 같거나 이후여야 해요.');
     }
   }
 
   Map<String, int> weekdayLimits() {
-    if (days.isEmpty) throw const ApiError('공부할 요일을 선택해 주세요.');
+    if (days.isEmpty) throw ApiError('공부할 요일을 선택해 주세요.');
     final weekdayMinutes = <String, int>{};
     for (final day in days.toList()..sort()) {
       final minutes = int.tryParse(caps[day]!.text);
@@ -210,8 +210,8 @@ class _EditFormState extends State<_EditForm> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const HelpText('공부할 요일과 요일별 최대 시간을 정해 주세요.'),
-        const FieldGap(),
+        HelpText('공부할 요일과 요일별 최대 시간을 정해 주세요.'),
+        FieldGap(),
         Wrap(
           spacing: 7,
           children: [
@@ -232,10 +232,10 @@ class _EditFormState extends State<_EditForm> {
           ],
         ),
         if (days.isNotEmpty) ...[
-          const FieldGap(),
+          FieldGap(),
           LayoutBuilder(
             builder: (context, constraints) {
-              const gap = 10.0;
+              final gap = 10.0;
               final twoColumns =
                   constraints.maxWidth >= 270 &&
                   MediaQuery.textScalerOf(context).scale(14) <= 19;
@@ -273,15 +273,15 @@ class _EditFormState extends State<_EditForm> {
           (true, '시작일', start),
           (false, '종료일', end),
         ]) ...[
-          if (!isStart) const SizedBox(height: 8),
+          if (!isStart) SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () => pickDate(startDate: isStart),
-            icon: const Icon(Icons.calendar_today_outlined, size: 18),
+            icon: Icon(Icons.calendar_today_outlined, size: 18),
             label: Text('$label · ${isoDay(date)}'),
           ),
         ],
-        const SizedBox(height: 8),
-        const HelpText('지난 일정과 직접 옮긴 일정, 공부기록이 있는 항목은 유지돼요.'),
+        SizedBox(height: 8),
+        HelpText('지난 일정과 직접 옮긴 일정, 공부기록이 있는 항목은 유지돼요.'),
       ],
     ),
   );
@@ -294,23 +294,20 @@ class _EditFormState extends State<_EditForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const HelpText('앞으로 배정할 시간을 입력해 주세요. 0분인 과목은 새로 배정하지 않아요.'),
-        if (byExam.isEmpty) const HelpText('수정할 과목이 없어요.'),
+        HelpText('앞으로 배정할 시간을 입력해 주세요. 0분인 과목은 새로 배정하지 않아요.'),
+        if (byExam.isEmpty) HelpText('수정할 과목이 없어요.'),
         for (final exam in byExam.entries) ...[
-          const FieldGap(),
+          FieldGap(),
           Pane(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (exam.key.isNotEmpty) ...[
-                  Text(
-                    exam.key,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const FieldGap(),
+                  Text(exam.key, style: TextStyle(fontWeight: FontWeight.w700)),
+                  FieldGap(),
                 ],
                 for (final (index, subject) in exam.value.indexed) ...[
-                  if (index > 0) const FieldGap(),
+                  if (index > 0) FieldGap(),
                   minuteField(subjects[subject.key]!, subject.name, 6),
                 ],
               ],
@@ -336,9 +333,9 @@ class _EditFormState extends State<_EditForm> {
               controller: scroll,
               children: [
                 StepHeader(current: step, labels: steps),
-                const FieldGap(),
+                FieldGap(),
                 HelpText(widget.data.name),
-                const FieldGap(),
+                FieldGap(),
                 Entrance(
                   key: ValueKey(step),
                   child: switch (step) {
@@ -350,7 +347,7 @@ class _EditFormState extends State<_EditForm> {
                 if (stale)
                   TextButton(
                     onPressed: widget.onReload,
-                    child: const Text('최신 일정 다시 불러오기'),
+                    child: Text('최신 일정 다시 불러오기'),
                   ),
               ],
             ),
@@ -373,7 +370,7 @@ class _ReviewChanges extends StatefulWidget {
   final int planId;
   final Json edit;
   final WholePlanPreview result;
-  const _ReviewChanges(this.api, this.planId, this.edit, this.result);
+  _ReviewChanges(this.api, this.planId, this.edit, this.result);
 
   @override
   State<_ReviewChanges> createState() => _ReviewChangesState();
@@ -425,22 +422,22 @@ class _ReviewChangesState extends State<_ReviewChanges> {
     return PopScope(
       canPop: !busy,
       child: Scaffold(
-        appBar: AppBar(title: const Text('전체 계획 변경 확인')),
+        appBar: AppBar(title: Text('전체 계획 변경 확인')),
         body: SafeArea(
           child: Column(
             children: [
               Expanded(
                 child: WidthLimit(
                   child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                    padding: EdgeInsets.fromLTRB(20, 12, 20, 24),
                     itemCount: dates.length + 1,
                     itemBuilder: (context, index) {
                       if (index == 0) {
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const PageTitle('저장할 변경안'),
-                            const SizedBox(height: 12),
+                            PageTitle('저장할 변경안'),
+                            SizedBox(height: 12),
                             HelpText(
                               '${widget.edit['startDate']} ~ ${widget.edit['endDate']}',
                             ),
@@ -455,9 +452,9 @@ class _ReviewChangesState extends State<_ReviewChanges> {
                             HelpText(
                               '기존 일정 ${result.protectedTasks}개 보존 · ${result.removed.length}개 제외 · ${result.added.length}개 추가',
                             ),
-                            const SizedBox(height: 16),
+                            SizedBox(height: 16),
                             if (dates.isEmpty)
-                              const HelpText('계획 기간이나 요일별 최대 시간이 바뀌어요.'),
+                              HelpText('계획 기간이나 요일별 최대 시간이 바뀌어요.'),
                           ],
                         );
                       }

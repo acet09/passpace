@@ -70,9 +70,15 @@ public final class ListingParser {
                 label = a.parent().text();
             }
             if (label.length() > 200) label = label.substring(0, 200);
+            // [12-01] 시나공 시험후기 목록: 줄 안의 작성일(.date) 과 글 제목(.tit) 을 읽는다
+            LocalDate listed = null;
+            if (url.startsWith("https://www.sinagong.co.kr/community/")) {
+                Element date = a.selectFirst(".date");
+                if (date != null) listed = parseDate(date.text());
+            }
             ListingLink old = byUrl.get(url);
             if (old == null || old.label().isBlank()) {
-                byUrl.put(url, new ListingLink(url, label, null));
+                byUrl.put(url, new ListingLink(url, label, listed));
             }
         }
         if (baseUrl != null && baseUrl.startsWith("https://velog.io/")) {

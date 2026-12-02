@@ -18,7 +18,7 @@ class ViewSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: const Color(0xffe9edf4),
+      color: line,
       borderRadius: BorderRadius.circular(14),
     ),
     child: Padding(
@@ -37,7 +37,7 @@ class ViewSwitch extends StatelessWidget {
                         ? Duration.zero
                         : const Duration(milliseconds: 160),
                     decoration: BoxDecoration(
-                      color: selected == i ? Colors.white : Colors.transparent,
+                      color: selected == i ? surface : Colors.transparent,
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                         color: selected == i ? blue : Colors.transparent,

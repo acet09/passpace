@@ -58,6 +58,14 @@ public class WholePlanRepository {
 
     public void apply(long userId, long planId, Plan original, String name, LocalDate start, LocalDate end,
                       String weekdayJson, List<Item> removed, List<Placement> added) {
+        // [12-02 동건] 계획을 처음 누가 짰는지(AI = 'CHATBOT', 직접 = 'USER')는 일정을 고쳐도 바뀌지 않는다.
+        //             할 일을 지우기 전에 읽어 두었다가, 새로 넣는 할 일에 같은 값을 적는다.
+        Integer manualRows = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM STUDY_PLAN_DETAILS
+                WHERE user_id = ? AND plan_id = ? AND created_by = 'USER'
+                """, Integer.class, userId, planId);
+        String createdBy = (manualRows != null && manualRows > 0)
+                || (name != null && name.startsWith("직접 짠 학습계획")) ? "USER" : "CHATBOT";
         int changed = jdbc.update("""
                 UPDATE STUDY_PLANS SET plan_name = ?, start_date = ?, end_date = ?,
                                        weekday_minutes = ?, version_no = version_no + 1
@@ -79,14 +87,14 @@ public class WholePlanRepository {
             jdbc.batchUpdate("""
                     INSERT INTO STUDY_PLAN_DETAILS (user_id, plan_id, goal_id, certification_subject_id,
                         task_title, study_category, subject_name, scheduled_date, estimated_minutes, created_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'CHATBOT')
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, added.stream().map(item -> {
                 var topic = item.topic();
                 String title = topic.exam() == null || topic.exam().isBlank()
                         ? topic.name() : topic.exam() + " · " + topic.name();
                 return new Object[]{userId, planId, topic.goalId(), topic.subjectId(),
                         title.substring(0, Math.min(title.length(), 200)), topic.exam(), topic.name(),
-                        item.date(), item.minutes()};
+                        item.date(), item.minutes(), createdBy};
             }).toList());
         }
     }

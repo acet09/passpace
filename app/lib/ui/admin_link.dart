@@ -14,12 +14,12 @@ class AdminPageLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListTile(
     contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-    leading: const Icon(Icons.admin_panel_settings_outlined, color: blue),
+    leading: Icon(Icons.admin_panel_settings_outlined, color: blue),
     title: const Text(
       '관리자 페이지',
       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
     ),
-    subtitle: const Text(
+    subtitle: Text(
       '데이터 조회 · 수집 관리',
       style: TextStyle(fontSize: 12, color: muted, height: 1.5),
     ),
