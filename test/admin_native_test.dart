@@ -292,11 +292,19 @@ void main() {
       override: (r) async {
         if (!r.url.path.startsWith('/admin/collect/rejudge/')) return null;
         if (r.url.path.endsWith('/targets')) {
-          return adminResponse({'NAVER_BLOG': 4900, 'NAVER_CAFE': 0, 'NO_TIME': 7});
+          return adminResponse({
+            'NAVER_BLOG': 4900,
+            'NAVER_CAFE': 0,
+            'NO_TIME': 7,
+          });
         }
         if (r.url.path.endsWith('/start')) state = 'RUNNING';
         if (r.url.path.endsWith('/cancel')) state = 'CANCELLED';
-        return adminResponse({...sampleJob, 'state': state, 'mode': 'NAVER_BLOG'});
+        return adminResponse({
+          ...sampleJob,
+          'state': state,
+          'mode': 'NAVER_BLOG',
+        });
       },
     );
     await openAdmin(t, fixture: f);

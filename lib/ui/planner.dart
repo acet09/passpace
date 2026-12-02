@@ -18,11 +18,15 @@ class PlannerScreen extends StatelessWidget {
   final PassApi api;
   final PlanDraftRepository draftRepository;
   final ValueChanged<Future<GoalData>>? onDefaultsChanged;
-  const PlannerScreen(
+
+  /// [12-02] 자격증 정보 화면에서 넘어온 경우: 이 자격증의 시험을 미리 골라 둔다.
+  final int? initialCertId;
+  PlannerScreen(
     this.api, {
     super.key,
     required this.draftRepository,
     this.onDefaultsChanged,
+    this.initialCertId,
   });
   Future<_PlannerSetup> _load() async {
     String? goalError, draftError;
@@ -60,11 +64,17 @@ class PlannerScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('학습계획 만들기')),
+    appBar: AppBar(title: Text('학습계획 만들기')),
     body: SafeArea(
       child: LoadBox<_PlannerSetup>(
         load: _load,
-        content: (c) => _PlanForm(api, c, draftRepository, onDefaultsChanged),
+        content: (c) => _PlanForm(
+          api,
+          c,
+          draftRepository,
+          onDefaultsChanged,
+          initialCertId: initialCertId,
+        ),
       ),
     ),
   );
@@ -75,7 +85,7 @@ class _PlannerSetup {
   final GoalData? goal;
   final PlannerDraft? draft;
   final String? goalError, draftError;
-  const _PlannerSetup(
+  _PlannerSetup(
     this.catalog,
     this.goal,
     this.draft,
@@ -87,7 +97,7 @@ class _PlannerSetup {
 class PlanSaveResult {
   final bool draftCleared;
   final bool activated;
-  const PlanSaveResult(this.draftCleared, {required this.activated});
+  PlanSaveResult(this.draftCleared, {required this.activated});
 }
 
 class _PlanForm extends StatefulWidget {
@@ -96,12 +106,14 @@ class _PlanForm extends StatefulWidget {
   final PlanDraftRepository repository;
   final ValueChanged<Future<GoalData>>? onDefaultsChanged;
   Catalog get catalog => setup.catalog;
-  const _PlanForm(
+  final int? initialCertId;
+  _PlanForm(
     this.api,
     this.setup,
     this.repository,
-    this.onDefaultsChanged,
-  );
+    this.onDefaultsChanged, {
+    this.initialCertId,
+  });
   @override
   State<_PlanForm> createState() => _PlanFormState();
 }
@@ -150,6 +162,14 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
         drafts.values.any((d) => d.familiarity.isNotEmpty)) {
       restoreNote = '저장한 기본값을 미리 채웠어요.';
     }
+    // 자격증 정보에서 넘어왔으면 그 자격증의 첫 시험(필기)을 골라 둔다.
+    final chosen = widget.initialCertId;
+    if (chosen != null) {
+      final exam = widget.catalog.exams
+          .where((e) => certIdFromKey(e.key) == chosen)
+          .firstOrNull;
+      if (exam != null) drafts[exam.key]!.selected = true;
+    }
     minutes.addListener(_changed);
     WidgetsBinding.instance.addObserver(this);
   }
@@ -161,7 +181,7 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
       _revision++;
     });
     _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 250), () {
+    _saveTimer = Timer(Duration(milliseconds: 250), () {
       _flush();
     });
   }
@@ -228,16 +248,16 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
       final leave = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: const Text('초안을 저장하지 못했어요'),
-          content: const Text('계속 작성하거나, 저장 없이 화면을 닫을 수 있어요.'),
+          title: Text('초안을 저장하지 못했어요'),
+          content: Text('계속 작성하거나, 저장 없이 화면을 닫을 수 있어요.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c, false),
-              child: const Text('계속 작성'),
+              child: Text('계속 작성'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(c, true),
-              child: const Text('저장 없이 닫기'),
+              child: Text('저장 없이 닫기'),
             ),
           ],
         ),
@@ -323,20 +343,20 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
         child: ListView(
           primary: false,
           shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+          padding: EdgeInsets.fromLTRB(20, 4, 20, 16),
           children: [
-            const Heading('새 계획에 사용할 기본값'),
+            Heading('새 계획에 사용할 기본값'),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.download_outlined),
-              title: const Text('기존 값 불러오기'),
+              leading: Icon(Icons.download_outlined),
+              title: Text('기존 값 불러오기'),
               onTap: () => Navigator.pop(sheet, _DefaultsAction.load),
             ),
-            const Divider(),
+            Divider(),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('기본값 수정'),
+              leading: Icon(Icons.edit_outlined),
+              title: Text('기본값 수정'),
               onTap: () => Navigator.pop(sheet, _DefaultsAction.edit),
             ),
           ],
@@ -372,7 +392,7 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
         builder: (c) => AlertDialog(
           scrollable: true,
           title: Text(afterEditing ? '새 기본값을 적용할까요?' : '저장한 값을 불러올까요?'),
-          content: const Text('하루 학습 시간과 일치하는 과목의 이해도를 현재 입력에 적용해요.'),
+          content: Text('하루 학습 시간과 일치하는 과목의 이해도를 현재 입력에 적용해요.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c, false),
@@ -434,13 +454,13 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
   }
 
   int validatedMinutes() {
-    if (days.isEmpty) throw const ApiError('공부할 요일을 하나 이상 선택해 주세요.');
+    if (days.isEmpty) throw ApiError('공부할 요일을 하나 이상 선택해 주세요.');
     if (byWeekday) {
       return weekdayMinutes().values.reduce((a, b) => a > b ? a : b);
     }
     final n = int.tryParse(minutes.text.trim());
     if (n == null || n < 30 || n > 960) {
-      throw const ApiError('하루 공부할 시간은 30~960분으로 입력해 주세요.');
+      throw ApiError('하루 공부할 시간은 30~960분으로 입력해 주세요.');
     }
     return n;
   }
@@ -458,9 +478,9 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
   }
 
   void validateExams() {
-    if (selected.isEmpty) throw const ApiError('준비할 시험을 하나 이상 선택해 주세요.');
+    if (selected.isEmpty) throw ApiError('준비할 시험을 하나 이상 선택해 주세요.');
     if (selected.length > 12) {
-      throw const ApiError('시험은 최대 12개까지 함께 준비할 수 있어요.');
+      throw ApiError('시험은 최대 12개까지 함께 준비할 수 있어요.');
     }
     for (final e in selected) {
       final g = drafts[e.key]!;
@@ -588,8 +608,8 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
   Widget timeStep() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const SizedBox(height: 22),
-      const Text(
+      SizedBox(height: 22),
+      Text(
         '공부 시간을 정해요',
         style: TextStyle(
           fontSize: 24,
@@ -598,21 +618,21 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
           height: 1.3,
         ),
       ),
-      const SizedBox(height: 10),
-      const HelpText('선택한 요일에 공부할 수 있는 최대 시간을 정해 주세요.'),
+      SizedBox(height: 10),
+      HelpText('선택한 요일에 공부할 수 있는 최대 시간을 정해 주세요.'),
       ListTile(
         contentPadding: EdgeInsets.zero,
         onTap: busy || defaultsBusy ? null : _openDefaults,
         title: Text(
           defaultsBusy ? '기본값을 확인하는 중…' : '새 계획 기본값',
-          style: const TextStyle(color: blue, fontWeight: FontWeight.w600),
+          style: TextStyle(color: blue, fontWeight: FontWeight.w600),
         ),
-        trailing: const Icon(Icons.chevron_right_rounded),
+        trailing: Icon(Icons.chevron_right_rounded),
       ),
-      const Divider(),
+      Divider(),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
-        title: const Text('요일마다 시간 다르게'),
+        title: Text('요일마다 시간 다르게'),
         value: byWeekday,
         onChanged: (value) {
           FocusScope.of(context).unfocus();
@@ -628,7 +648,7 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
         },
       ),
       if (!byWeekday) ...[
-        const SizedBox(height: 10),
+        SizedBox(height: 10),
         TextField(
           controller: minutes,
           keyboardType: TextInputType.number,
@@ -636,14 +656,14 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
             FilteringTextInputFormatter.digitsOnly,
             LengthLimitingTextInputFormatter(3),
           ],
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: '하루 최대 학습 시간',
             suffixText: '분',
             helperText: '30분부터 16시간까지 입력할 수 있어요.',
           ),
           onChanged: (_) => setState(() {}),
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: 8),
         Wrap(
           spacing: 8,
           children: [
@@ -656,7 +676,7 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
           ],
         ),
       ],
-      const Heading('공부할 요일'),
+      Heading('공부할 요일'),
       Wrap(
         spacing: 7,
         children: List.generate(
@@ -675,13 +695,13 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
           ),
         ),
       ),
-      const SizedBox(height: 12),
+      SizedBox(height: 12),
       if (byWeekday && days.isNotEmpty) ...[
-        const HelpText('요일별 최대 학습 시간 · 30~960분'),
-        const SizedBox(height: 12),
+        HelpText('요일별 최대 학습 시간 · 30~960분'),
+        SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
-            const gap = 10.0;
+            final gap = 10.0;
             final columns =
                 constraints.maxWidth >= 270 &&
                     MediaQuery.textScalerOf(context).scale(14) <= 19
@@ -709,18 +729,18 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
                           LengthLimitingTextInputFormatter(3),
                         ],
                         decoration: InputDecoration(
-                          constraints: const BoxConstraints(minHeight: 48),
-                          prefixIconConstraints: const BoxConstraints(),
+                          constraints: BoxConstraints(minHeight: 48),
+                          prefixIconConstraints: BoxConstraints(),
                           prefixIcon: ExcludeSemantics(
                             child: Padding(
-                              padding: const EdgeInsetsDirectional.only(
+                              padding: EdgeInsetsDirectional.only(
                                 start: 12,
                                 end: 12,
                               ),
                               child: Text(weekdays[day - 1]),
                             ),
                           ),
-                          contentPadding: const EdgeInsets.symmetric(
+                          contentPadding: EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 12,
                           ),
@@ -737,21 +757,18 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
             );
           },
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: 12),
       ],
       Pane(
         color: pale,
         child: Row(
           children: [
-            const Icon(Icons.calendar_month_outlined, color: blue, size: 21),
-            const SizedBox(width: 12),
+            Icon(Icons.calendar_month_outlined, color: blue, size: 21),
+            SizedBox(width: 12),
             Expanded(
               child: Text(
                 '일주일에 ${days.length}일 공부해요.',
-                style: const TextStyle(
-                  color: blue,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: TextStyle(color: blue, fontWeight: FontWeight.w600),
               ),
             ),
           ],
@@ -762,12 +779,12 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
   Widget examStep() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Heading('준비할 시험'),
-      const HelpText('여러 자격증을 함께 선택할 수 있어요.\n시험별 학습 시작일과 목표일을 정해 주세요.'),
-      const SizedBox(height: 16),
+      Heading('준비할 시험'),
+      HelpText('여러 자격증을 함께 선택할 수 있어요.\n시험별 학습 시작일과 목표일을 정해 주세요.'),
+      SizedBox(height: 16),
       for (final exam in widget.catalog.exams)
         Padding(
-          padding: const EdgeInsets.only(bottom: 12),
+          padding: EdgeInsets.only(bottom: 12),
           child: Pane(
             padding: 16,
             child: Column(
@@ -776,22 +793,19 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
                 Row(
                   children: [
                     ExamIcon(exam.name),
-                    const SizedBox(width: 10),
+                    SizedBox(width: 10),
                     Expanded(
                       child: CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(
                           exam.name,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 15,
                           ),
                         ),
                         subtitle: exam.temporary
-                            ? const Text(
-                                '임시 과목 목록',
-                                style: TextStyle(fontSize: 12),
-                              )
+                            ? Text('임시 과목 목록', style: TextStyle(fontSize: 12))
                             : null,
                         value: drafts[exam.key]!.selected,
                         onChanged: (v) =>
@@ -807,18 +821,18 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
                           widget.api,
                           certIdFromKey(exam.key)!,
                         ),
-                        icon: const Icon(Icons.info_outline_rounded, size: 20),
+                        icon: Icon(Icons.info_outline_rounded, size: 20),
                       ),
                   ],
                 ),
                 if (drafts[exam.key]!.selected) ...[
-                  const SizedBox(height: 13),
+                  SizedBox(height: 13),
                   DateField(
                     '학습 시작일',
                     drafts[exam.key]!.start,
                     () => date(drafts[exam.key]!, true),
                   ),
-                  const FieldGap(),
+                  FieldGap(),
                   DateField(
                     '목표 시험일',
                     drafts[exam.key]!.end,
@@ -836,14 +850,14 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
                         }
                         _edit(() => drafts[exam.key]!.end = value);
                       },
-                      icon: const Icon(Icons.flag_outlined, size: 16),
+                      icon: Icon(Icons.flag_outlined, size: 16),
                       label: Text(
                         '저장한 목표일 사용 · ${shortDay(profile!.examDate!)}',
                       ),
                     ),
                   if ((exam.scheduleNote ?? '').isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(top: 10),
+                      padding: EdgeInsets.only(top: 10),
                       child: HelpText(exam.scheduleNote!),
                     ),
                 ],
@@ -852,7 +866,7 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
           ),
         ),
       if (widget.catalog.exams.isEmpty)
-        const EmptyPanel(
+        EmptyPanel(
           Icons.search_off_rounded,
           '선택할 수 있는 시험이 없어요',
           '시험 정보를 준비한 뒤 다시 확인해 주세요.',
@@ -862,12 +876,12 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
   Widget familiarityStep() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Heading('나에게 맞는 학습량'),
-      const HelpText('과목마다 현재 이해도를 골라 주세요.'),
-      const SizedBox(height: 18),
+      Heading('나에게 맞는 학습량'),
+      HelpText('과목마다 현재 이해도를 골라 주세요.'),
+      SizedBox(height: 18),
       for (final exam in selected)
         Padding(
-          padding: const EdgeInsets.only(bottom: 16),
+          padding: EdgeInsets.only(bottom: 16),
           child: Pane(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -875,11 +889,11 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
                 Row(
                   children: [
                     ExamIcon(exam.name, size: 34),
-                    const SizedBox(width: 10),
+                    SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         exam.name,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 16,
                         ),
@@ -888,16 +902,16 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
                   ],
                 ),
                 for (final s in exam.subjects) ...[
-                  const SizedBox(height: 21),
+                  SizedBox(height: 21),
                   Text(
                     s['name'],
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w600,
                       fontSize: 15,
                       height: 1.4,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     children: List.generate(
@@ -921,10 +935,10 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
     ],
   );
   Widget _draftChoice() {
-    final date = pendingDraft?.updatedAt.toUtc().add(const Duration(hours: 9));
+    final date = pendingDraft?.updatedAt.toUtc().add(Duration(hours: 9));
     return ScrollBody(
       children: [
-        const SizedBox(height: 20),
+        SizedBox(height: 20),
         EmptyPanel(
           Icons.edit_note_rounded,
           pendingDraft == null ? '초안을 확인해 주세요' : '이어서 작성할 계획이 있어요',
@@ -949,8 +963,8 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
                 }
               : _resume,
         ),
-        const FieldGap(),
-        OutlinedButton(onPressed: _startFresh, child: const Text('새로 작성')),
+        FieldGap(),
+        OutlinedButton(onPressed: _startFresh, child: Text('새로 작성')),
       ],
     );
   }
@@ -973,11 +987,11 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
                     children: [
                       StepHeader(
                         current: step,
-                        labels: const ['시간과 요일', '목표 시험', '과목 이해도'],
+                        labels: ['시간과 요일', '목표 시험', '과목 이해도'],
                       ),
                       if (_dirty)
                         Padding(
-                          padding: const EdgeInsets.only(top: 10),
+                          padding: EdgeInsets.only(top: 10),
                           child: HelpText(
                             _savedRevision < _revision
                                 ? '초안 저장 중…'
@@ -986,7 +1000,7 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
                         ),
                       if (restoreNote != null)
                         Padding(
-                          padding: const EdgeInsets.only(top: 12),
+                          padding: EdgeInsets.only(top: 12),
                           child: HelpText(restoreNote!),
                         ),
                       if (profileNote != null) AlertText(profileNote!),
@@ -994,7 +1008,7 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
                         AlertText(storageError!),
                         TextButton(
                           onPressed: _flush,
-                          child: const Text('초안 저장 다시 시도'),
+                          child: Text('초안 저장 다시 시도'),
                         ),
                       ],
                       Entrance(
@@ -1031,7 +1045,7 @@ class _PreviewScreen extends StatefulWidget {
   final Preview result;
   final SavedPlan? previous;
   final Future<bool> Function() onCommitted;
-  const _PreviewScreen(
+  _PreviewScreen(
     this.api,
     this.form,
     this.result,
@@ -1047,11 +1061,46 @@ class _PreviewScreenState extends State<_PreviewScreen> {
   bool busy = false;
   String? error;
   late SavedPlan? previous = widget.previous;
-  late PlanComparison comparison = PlanComparison(previous, widget.result);
+
+  // [12-02] "며칠만 30분 더 하기"를 고르면 같은 입력에 stretch 를 붙여 다시 계산한 결과로 바뀐다.
+  late Json form = widget.form;
+  late Preview result = widget.result;
+  late PlanComparison comparison = PlanComparison(previous, result);
+
+  /// 올림 때문에 못 넣은 분량을 며칠만 30분씩 더 배정해 넣는다 ([on] = false 면 원래대로).
+  Future<void> stretch(bool on) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final next = {...widget.form, if (on) 'stretch': true};
+      final recalculated = await widget.api.preview(next);
+      if (!mounted) return;
+      setState(() {
+        form = next;
+        result = recalculated;
+        comparison = PlanComparison(previous, recalculated);
+        week = 0;
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = friendly(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> save() async {
     if (busy) return;
-    final activate = await askPlanSave(context, widget.api);
-    if (!mounted || activate == null) return;
+    final choice = await askPlanSaveNamed(
+      context,
+      widget.api,
+      suggested: suggestedPlanName(form),
+      currentName: previous?.name,
+    );
+    if (!mounted || choice == null) return;
+    final activate = choice.activate;
     setState(() {
       busy = true;
       error = null;
@@ -1064,13 +1113,18 @@ class _PreviewScreenState extends State<_PreviewScreen> {
         if (!PlanComparison.samePlan(previous, latest)) {
           setState(() {
             previous = latest;
-            comparison = PlanComparison(latest, widget.result);
+            comparison = PlanComparison(latest, result);
             error = '사용 중인 계획이 바뀌었어요. 최신 변경 내용을 확인한 뒤 다시 저장해 주세요.';
           });
           return;
         }
       }
-      await widget.api.save(widget.form, activate: activate);
+      await widget.api.save(
+        form,
+        activate: activate,
+        manual: true,
+        name: choice.name,
+      );
       final cleared = await widget.onCommitted();
       if (mounted) {
         Navigator.pop(context, PlanSaveResult(cleared, activated: activate));
@@ -1084,11 +1138,11 @@ class _PreviewScreenState extends State<_PreviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final r = widget.result, slice = r.weekAt(week);
+    final r = result, slice = r.weekAt(week);
     return PopScope(
       canPop: !busy,
       child: Scaffold(
-        appBar: AppBar(title: const Text('계획 미리보기')),
+        appBar: AppBar(title: Text('계획 미리보기')),
         body: SafeArea(
           child: Column(
             children: [
@@ -1099,41 +1153,95 @@ class _PreviewScreenState extends State<_PreviewScreen> {
                       r.feasible ? '목표일까지 배정 가능' : '시간 조정이 필요해요',
                       color: r.feasible ? green : amber,
                       background: r.feasible
-                          ? const Color(0xffe6f5ed)
-                          : const Color(0xfffff1df),
+                          ? (pal.dark ? Color(0xff13261f) : Color(0xffe6f5ed))
+                          : pal.warm,
                     ),
-                    const SizedBox(height: 15),
+                    SizedBox(height: 15),
                     Text(
                       r.feasible ? '배정 시간을 확인해 보세요' : '목표에 맞게 시간을 조정해 보세요',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -.8,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    SizedBox(height: 8),
                     HelpText(
                       r.feasible
                           ? '과목별 이해도와 가용 시간으로 계산한 일정이에요.'
+                          : r.shortByRounding
+                          ? r.roundingAdvice(
+                              byWeekday: form['weekdayMinutes'] != null,
+                            )
                           : '목표일까지 ${durationLabel(r.missingMinutes)}이 부족해요. 입력을 수정해 다시 계산할 수 있어요.',
                     ),
-                    const SizedBox(height: 17),
+                    // [12-02] 올림 때문에 모자란 경우: 며칠만 30분 더 하는 방법을 먼저 권하고, 싫으면 하루 시간을 직접 고친다.
+                    if (r.shortByRounding)
+                      Padding(
+                        padding: EdgeInsets.only(top: 10),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            FilledButton(
+                              key: ValueKey('preview-stretch'),
+                              onPressed: busy ? null : () => stretch(true),
+                              child: Text('${r.stretchDaysNeeded}일만 30분 더 하기'),
+                            ),
+                            TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () => Navigator.pop(context),
+                              child: Text('하루 시간 직접 조정'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (r.stretchMinutes > 0)
+                      Padding(
+                        padding: EdgeInsets.only(top: 10),
+                        child: Pane(
+                          color: pal.warm,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                '${r.stretchedDates.length}일은 하루 30분 더 배정',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                              SizedBox(height: 4),
+                              HelpText(
+                                '과목별 30분 올림으로 늘어난 ${durationLabel(r.stretchMinutes)} · '
+                                '${r.stretchedDates.map(shortDay).join(', ')}',
+                              ),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton(
+                                  onPressed: busy ? null : () => stretch(false),
+                                  child: Text('원래대로'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    SizedBox(height: 17),
                     Pane(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const HelpText('예상 필요 학습시간'),
-                          const SizedBox(height: 7),
+                          HelpText('예상 필요 학습시간'),
+                          SizedBox(height: 7),
                           Text(
                             durationLabel(r.requiredMinutes),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 30,
                               fontWeight: FontWeight.w800,
                               letterSpacing: -1,
                             ),
                           ),
                           if (!r.feasible && r.minimumDailyMinutes != null) ...[
-                            const SizedBox(height: 10),
+                            SizedBox(height: 10),
                             HelpText(
                               '서버가 계산한 하루 최소 시간 · ${durationLabel(r.minimumDailyMinutes!)}',
                             ),
@@ -1141,29 +1249,27 @@ class _PreviewScreenState extends State<_PreviewScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    SizedBox(height: 12),
                     PlanComparisonSummary(comparison),
                     for (final goal in r.goals)
                       Padding(
-                        padding: const EdgeInsets.only(top: 10),
+                        padding: EdgeInsets.only(top: 10),
                         child: Pane(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 goal['certificationName'] as String,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
+                                style: TextStyle(fontWeight: FontWeight.w700),
                               ),
-                              const SizedBox(height: 6),
+                              SizedBox(height: 6),
                               HelpText(
                                 '${goal['startDate']} – ${goal['examDate']}',
                               ),
-                              const SizedBox(height: 6),
+                              SizedBox(height: 6),
                               Text(
                                 '배정 ${durationLabel(goal['scheduledMinutes'] as int)}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: blue,
                                   fontWeight: FontWeight.w600,
                                   fontSize: 13,
@@ -1173,9 +1279,9 @@ class _PreviewScreenState extends State<_PreviewScreen> {
                           ),
                         ),
                       ),
-                    const Heading('주간 배정'),
+                    Heading('주간 배정'),
                     if (slice.isEmpty)
-                      const HelpText('배정된 날짜가 없어요.')
+                      HelpText('배정된 날짜가 없어요.')
                     else ...[
                       Row(
                         children: [
@@ -1184,13 +1290,13 @@ class _PreviewScreenState extends State<_PreviewScreen> {
                             onPressed: week > 0
                                 ? () => setState(() => week--)
                                 : null,
-                            icon: const Icon(Icons.chevron_left_rounded),
+                            icon: Icon(Icons.chevron_left_rounded),
                           ),
                           Expanded(
                             child: Text(
                               '${shortDay(DateTime.parse(slice.first['date']))} – ${shortDay(DateTime.parse(slice.last['date']))}',
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 fontSize: 13,
                               ),
@@ -1201,15 +1307,15 @@ class _PreviewScreenState extends State<_PreviewScreen> {
                             onPressed: week + 1 < r.calendarWeeks
                                 ? () => setState(() => week++)
                                 : null,
-                            icon: const Icon(Icons.chevron_right_rounded),
+                            icon: Icon(Icons.chevron_right_rounded),
                           ),
                         ],
                       ),
                       WeekLoad(slice),
-                      const SizedBox(height: 12),
+                      SizedBox(height: 12),
                       for (final day in slice)
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
+                          padding: EdgeInsets.only(bottom: 8),
                           child: Pane(
                             padding: 15,
                             child: Column(
@@ -1220,7 +1326,7 @@ class _PreviewScreenState extends State<_PreviewScreen> {
                                     Expanded(
                                       child: Text(
                                         '${shortDay(DateTime.parse(day['date']))} (${weekdays[DateTime.parse(day['date']).weekday - 1]})',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 13,
                                         ),
@@ -1230,7 +1336,7 @@ class _PreviewScreenState extends State<_PreviewScreen> {
                                       durationLabel(
                                         day['allocatedMinutes'] as int,
                                       ),
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         color: blue,
                                         fontSize: 13,
                                         fontWeight: FontWeight.w700,
@@ -1239,13 +1345,13 @@ class _PreviewScreenState extends State<_PreviewScreen> {
                                   ],
                                 ),
                                 if (rows(day['allocations']).isEmpty)
-                                  const Padding(
+                                  Padding(
                                     padding: EdgeInsets.only(top: 8),
                                     child: HelpText('배정된 학습 없음'),
                                   ),
                                 for (final a in rows(day['allocations']))
                                   Padding(
-                                    padding: const EdgeInsets.only(top: 8),
+                                    padding: EdgeInsets.only(top: 8),
                                     child: HelpText(
                                       '${a['certificationName'] ?? ''} · ${a['subjectName']} · ${a['minutes']}분',
                                     ),
@@ -1257,8 +1363,8 @@ class _PreviewScreenState extends State<_PreviewScreen> {
                     ],
                     TextButton.icon(
                       onPressed: busy ? null : () => Navigator.pop(context),
-                      icon: const Icon(Icons.tune_rounded, size: 18),
-                      label: const Text('입력 수정'),
+                      icon: Icon(Icons.tune_rounded, size: 18),
+                      label: Text('입력 수정'),
                     ),
                   ],
                 ),
@@ -1274,10 +1380,10 @@ class _PreviewScreenState extends State<_PreviewScreen> {
 
 class WeekLoad extends StatelessWidget {
   final List<Json> days;
-  const WeekLoad(this.days, {super.key});
+  WeekLoad(this.days, {super.key});
   @override
   Widget build(BuildContext context) {
-    if (days.isEmpty) return const Pane(child: HelpText('계획된 학습 없음'));
+    if (days.isEmpty) return Pane(child: HelpText('계획된 학습 없음'));
     final max = days
         .map((d) => d['allocatedMinutes'] as int)
         .fold(1, (n, v) => v > n ? v : n);
@@ -1286,8 +1392,8 @@ class WeekLoad extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const HelpText('날짜별 계획 시간 · 분'),
-          const SizedBox(height: 16),
+          HelpText('날짜별 계획 시간 · 분'),
+          SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, b) {
               final minWidth =
@@ -1319,12 +1425,12 @@ class WeekLoad extends StatelessWidget {
                                 children: [
                                   Text(
                                     '$n',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 12,
                                       color: muted,
                                     ),
                                   ),
-                                  const SizedBox(height: 7),
+                                  SizedBox(height: 7),
                                   SizedBox(
                                     height: 76,
                                     child: Align(
@@ -1333,7 +1439,7 @@ class WeekLoad extends StatelessWidget {
                                         heightFactor: n / max,
                                         widthFactor: .42,
                                         child: Container(
-                                          decoration: const BoxDecoration(
+                                          decoration: BoxDecoration(
                                             color: blue,
                                             borderRadius: BorderRadius.vertical(
                                               top: Radius.circular(5),
@@ -1343,18 +1449,18 @@ class WeekLoad extends StatelessWidget {
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(height: 9),
+                                  SizedBox(height: 9),
                                   Text(
                                     '${date.day}',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                  const SizedBox(height: 3),
+                                  SizedBox(height: 3),
                                   Text(
                                     weekdays[date.weekday - 1],
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 12,
                                       color: muted,
                                     ),
@@ -1368,8 +1474,8 @@ class WeekLoad extends StatelessWidget {
                     ),
                   ),
                   if (scrolls) ...[
-                    const SizedBox(height: 12),
-                    const HelpText('좌우로 밀어 7일의 배정을 확인하세요.'),
+                    SizedBox(height: 12),
+                    HelpText('좌우로 밀어 7일의 배정을 확인하세요.'),
                   ],
                 ],
               );

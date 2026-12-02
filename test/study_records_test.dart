@@ -24,6 +24,13 @@ Future<void> tapStudy(WidgetTester t, Finder finder) async {
   await t.pumpAndSettle();
   await t.tap(finder);
   await t.pumpAndSettle();
+  // [12-02] 배정 시간을 다 채우기 전에 저장하면 "조기 학습 종료 / 그만하기"를 묻는다.
+  // 기존 테스트는 잰 시간만 저장하는 흐름이므로 "그만하기"를 고른다.
+  final stop = find.widgetWithText(TextButton, '그만하기');
+  if (stop.evaluate().isNotEmpty) {
+    await t.tap(stop);
+    await t.pumpAndSettle();
+  }
 }
 
 Future<void> selectStudyRecordAction(

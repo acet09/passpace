@@ -80,10 +80,7 @@ void main() {
     ]) {
       expect(() => validOrigin(bad), throwsA(isA<ApiError>()));
     }
-    expect(
-      validOrigin('http://100.95.33.60:8102'),
-      'http://100.95.33.60:8102',
-    );
+    expect(validOrigin('http://100.95.33.60:8102'), 'http://100.95.33.60:8102');
     expect(
       validOrigin('http://100.112.211.106:8102/'),
       'http://100.112.211.106:8102',

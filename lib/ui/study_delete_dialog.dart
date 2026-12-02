@@ -11,7 +11,7 @@ class StudyDeleteDialog extends StatefulWidget {
   final PassApi account;
   final StudyRecord record;
   final VoidCallback onForbidden, onUncertain;
-  const StudyDeleteDialog(
+  StudyDeleteDialog(
     this.session,
     this.account,
     this.record, {
@@ -91,20 +91,17 @@ class _StudyDeleteDialogState extends State<StudyDeleteDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: AlertDialog(
-      title: const Text('학습기록 삭제'),
+      title: Text('학습기록 삭제'),
       scrollable: true,
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           if (blocked)
-            const AlertText('로그인 상태가 바뀌었거나 권한이 없어요. 기록을 다시 확인해 주세요.')
+            AlertText('로그인 상태가 바뀌었거나 권한이 없어요. 기록을 다시 확인해 주세요.')
           else ...[
-            Text(
-              isoDay(widget.record.date),
-              style: const TextStyle(color: muted),
-            ),
-            const SizedBox(height: 8),
+            Text(isoDay(widget.record.date), style: TextStyle(color: muted)),
+            SizedBox(height: 8),
             Text(
               widget.record.subjectName?.trim().isNotEmpty == true
                   ? widget.record.subjectName!
@@ -112,13 +109,13 @@ class _StudyDeleteDialogState extends State<StudyDeleteDialog> {
                   ? '과목 미연결'
                   : '연결된 과목 이름 없음',
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: 8),
             Text(
               durationLabel(widget.record.minutes),
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 22),
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22),
             ),
-            const SizedBox(height: 16),
-            const HelpText('이 기록을 삭제할까요? 삭제한 기록은 복구할 수 없어요. 개인 통계에서도 제외돼요.'),
+            SizedBox(height: 16),
+            HelpText('이 기록을 삭제할까요? 삭제한 기록은 복구할 수 없어요. 개인 통계에서도 제외돼요.'),
             if (error != null) AlertText(error!),
           ],
         ],

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:passpace_mobile/ui/design.dart' show lightPalette;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passpace_mobile/data/api.dart';
 import 'package:passpace_mobile/data/models.dart';
@@ -23,7 +24,7 @@ void main() {
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
     await t.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
           body: Padding(
             padding: EdgeInsets.symmetric(horizontal: 20),
@@ -39,7 +40,7 @@ void main() {
     expect(find.text('8시간'), findsOneWidget);
     expect(find.text('16시간'), findsOneWidget);
     final accent = find.byKey(const ValueKey('today-progress-accent'));
-    expect(t.widget<ColoredBox>(accent).color, const Color(0xff3155c7));
+    expect(t.widget<ColoredBox>(accent).color, lightPalette.blue);
     expect(t.getSize(accent).width, 4);
     expect(
       t.getTopLeft(accent).dx,
@@ -170,7 +171,7 @@ void main() {
       task: clock.task,
     );
     await t.pump();
-    expect(find.text('저장 상태를 확인한 뒤 진행률을 표시해요.'), findsOneWidget);
+    expect(find.text('저장 상태 확인 후 진행률 표시'), findsOneWidget);
     await clock.complete();
     await t.pumpAndSettle();
     expect(find.text('60%'), findsOneWidget);

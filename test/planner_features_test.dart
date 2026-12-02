@@ -321,7 +321,7 @@ void main() {
     f.active = f.plan(1, 1, 30);
     await open(t, f);
     await toPreview(t);
-    expect(find.text('현재 계획과 변경 비교'), findsOneWidget);
+    expect(find.text('지금 쓰는 계획과 비교'), findsOneWidget);
     await tap(t, find.text('변경 상세 1건 보기'));
     expect(find.text('현재 30분'), findsOneWidget);
     expect(find.text('새 계획 1시간'), findsOneWidget);

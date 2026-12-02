@@ -12,7 +12,7 @@ class ChatScreen extends StatefulWidget {
 
   /// 채팅 안에서 만든 계획을 저장했을 때 (홈·학습계획 새로고침용).
   final VoidCallback? onPlanSaved;
-  const ChatScreen(this.api, {super.key, this.onPlanSaved});
+  ChatScreen(this.api, {super.key, this.onPlanSaved});
   @override
   State<ChatScreen> createState() => ChatScreenState();
 }
@@ -56,7 +56,7 @@ class ChatScreenState extends State<ChatScreen> {
           scroll.position.maxScrollExtent,
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
-              : const Duration(milliseconds: 220),
+              : Duration(milliseconds: 220),
           curve: Curves.easeOut,
         );
       }
@@ -72,7 +72,7 @@ class ChatScreenState extends State<ChatScreen> {
         target,
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
-            : const Duration(milliseconds: 220),
+            : Duration(milliseconds: 220),
         curve: Curves.easeOut,
       );
     });
@@ -255,16 +255,16 @@ class ChatScreenState extends State<ChatScreen> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('새 대화를 시작할까요?'),
-        content: const Text('화면에 표시된 대화와 작성 중인 질문을 지웁니다.'),
+        title: Text('새 대화를 시작할까요?'),
+        content: Text('화면에 표시된 대화와 작성 중인 질문을 지웁니다.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('취소'),
+            child: Text('취소'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(c, true),
-            child: const Text('새 대화'),
+            child: Text('새 대화'),
           ),
         ],
       ),
@@ -341,18 +341,18 @@ class ChatScreenState extends State<ChatScreen> {
           child: ListView(
             controller: scroll,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+            padding: EdgeInsets.fromLTRB(20, 14, 20, 18),
             children: [
               if (turns.isEmpty)
                 Entrance(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const PageTitle(
+                      PageTitle(
                         '무엇이 궁금한가요?',
                         description: '공부 방법, 내 진행 상황, 계획 조정을 물어보세요.',
                       ),
-                      const SizedBox(height: 12),
+                      SizedBox(height: 12),
                       for (final q in [
                         'SQLD는 어떤 과목부터 공부할까요?',
                         'SQLD 응시료와 합격 기준을 알려 주세요.',
@@ -362,25 +362,25 @@ class ChatScreenState extends State<ChatScreen> {
                       ])
                         Material(
                           color: Colors.transparent,
-                          shape: const Border(bottom: BorderSide(color: line)),
+                          shape: Border(bottom: BorderSide(color: line)),
                           child: InkWell(
                             onTap: () => send(q),
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              padding: EdgeInsets.symmetric(vertical: 14),
                               child: Row(
                                 children: [
                                   Expanded(
                                     child: Text(
                                       q,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w500,
                                         height: 1.5,
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  const Icon(
+                                  SizedBox(width: 8),
+                                  Icon(
                                     Icons.arrow_outward_rounded,
                                     size: 17,
                                     color: muted,
@@ -401,16 +401,12 @@ class ChatScreenState extends State<ChatScreen> {
                     key: turn.key,
                     alignment: Alignment.centerRight,
                     child: Container(
-                      margin: const EdgeInsets.only(
-                        left: 24,
-                        top: 14,
-                        bottom: 16,
-                      ),
-                      padding: const EdgeInsets.symmetric(
+                      margin: EdgeInsets.only(left: 24, top: 14, bottom: 16),
+                      padding: EdgeInsets.symmetric(
                         horizontal: 17,
                         vertical: 13,
                       ),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: blue,
                         borderRadius: BorderRadius.only(
                           topLeft: Radius.circular(20),
@@ -421,7 +417,7 @@ class ChatScreenState extends State<ChatScreen> {
                       ),
                       child: SelectableText(
                         turn.question,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: Colors.white,
                           fontSize: 15,
                           height: 1.6,
@@ -436,12 +432,12 @@ class ChatScreenState extends State<ChatScreen> {
                       children: [
                         Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.chat_bubble_outline_rounded,
                               size: 17,
                               color: blue,
                             ),
-                            const SizedBox(width: 7),
+                            SizedBox(width: 7),
                             Expanded(
                               child: Text(
                                 r.past
@@ -449,7 +445,7 @@ class ChatScreenState extends State<ChatScreen> {
                                     : r.llm
                                     ? 'AI 상담 답변'
                                     : '기본 학습 안내',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                   color: blue,
@@ -460,7 +456,7 @@ class ChatScreenState extends State<ChatScreen> {
                               tooltip: '답변 복사',
                               visualDensity: VisualDensity.compact,
                               onPressed: () => copy(r.answer),
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.content_copy_rounded,
                                 size: 16,
                                 color: muted,
@@ -468,15 +464,15 @@ class ChatScreenState extends State<ChatScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 6),
+                        SizedBox(height: 6),
                         SelectableText(
                           r.answer,
-                          style: const TextStyle(fontSize: 14, height: 1.7),
+                          style: TextStyle(fontSize: 14, height: 1.7),
                         ),
                         // [12-02] 자격증을 추천한 답변: 추천한 시험의 계획을 바로 만들 수 있는 버튼
                         if (r.notice != autoPlanNotice &&
-                            (r.planGoals ?? const []).isNotEmpty) ...[
-                          const SizedBox(height: 10),
+                            (r.planGoals ?? []).isNotEmpty) ...[
+                          SizedBox(height: 10),
                           Wrap(
                             spacing: 8,
                             runSpacing: 4,
@@ -486,7 +482,7 @@ class ChatScreenState extends State<ChatScreen> {
                                   onPressed: busy
                                       ? null
                                       : () => send('$goal 계획 짜줘'),
-                                  icon: const Icon(
+                                  icon: Icon(
                                     Icons.event_note_rounded,
                                     size: 16,
                                   ),
@@ -497,15 +493,15 @@ class ChatScreenState extends State<ChatScreen> {
                         ],
                         if ((r.notice ?? '').trim().isNotEmpty &&
                             r.notice != autoPlanNotice) ...[
-                          const SizedBox(height: 14),
-                          const Divider(),
-                          const SizedBox(height: 12),
+                          SizedBox(height: 14),
+                          Divider(),
+                          SizedBox(height: 12),
                           HelpText(r.notice!),
                         ],
                         if (r.sources.isNotEmpty)
                           ExpansionTile(
                             tilePadding: EdgeInsets.zero,
-                            title: const Text(
+                            title: Text(
                               '참고 출처',
                               style: TextStyle(fontSize: 12),
                             ),
@@ -515,7 +511,7 @@ class ChatScreenState extends State<ChatScreen> {
                                     contentPadding: EdgeInsets.zero,
                                     title: SelectableText(
                                       s,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
                                         color: blue,
                                       ),
@@ -523,7 +519,7 @@ class ChatScreenState extends State<ChatScreen> {
                                     trailing: IconButton(
                                       tooltip: '출처 주소 복사',
                                       onPressed: () => copy(s),
-                                      icon: const Icon(
+                                      icon: Icon(
                                         Icons.content_copy_rounded,
                                         size: 16,
                                       ),
@@ -547,7 +543,7 @@ class ChatScreenState extends State<ChatScreen> {
                   ),
                 if (turn.planNote case final note?)
                   Padding(
-                    padding: const EdgeInsets.only(top: 10),
+                    padding: EdgeInsets.only(top: 10),
                     child: Semantics(
                       liveRegion: true,
                       child: Pane(
@@ -555,7 +551,7 @@ class ChatScreenState extends State<ChatScreen> {
                         padding: 14,
                         child: Text(
                           note,
-                          style: const TextStyle(fontSize: 13, height: 1.5),
+                          style: TextStyle(fontSize: 13, height: 1.5),
                         ),
                       ),
                     ),
@@ -569,23 +565,23 @@ class ChatScreenState extends State<ChatScreen> {
                         onPressed: turn.planLoading
                             ? null
                             : () => _openPlan(turn),
-                        child: const Text('계획 입력 다시 열기'),
+                        child: Text('계획 입력 다시 열기'),
                       ),
                     ),
                 ],
               ],
               if (busy)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  padding: EdgeInsets.symmetric(vertical: 15),
                   child: Pane(
                     child: Row(
                       children: [
-                        const SizedBox.square(
+                        SizedBox.square(
                           dimension: 17,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
-                        const SizedBox(width: 12),
-                        const Expanded(
+                        SizedBox(width: 12),
+                        Expanded(
                           child: Text(
                             '질문에 맞는 답변을 준비하고 있어요.',
                             style: TextStyle(color: muted, fontSize: 13),
@@ -600,10 +596,10 @@ class ChatScreenState extends State<ChatScreen> {
           ),
         ),
         Material(
-          color: Colors.white,
-          shape: const Border(top: BorderSide(color: line)),
+          color: surface,
+          shape: Border(top: BorderSide(color: line)),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+            padding: EdgeInsets.fromLTRB(20, 12, 20, 12),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -613,13 +609,11 @@ class ChatScreenState extends State<ChatScreen> {
                     enabled: !busy,
                     minLines: 1,
                     maxLines: 4,
-                    decoration: const InputDecoration(
-                      hintText: '궁금한 학습 내용을 입력하세요',
-                    ),
+                    decoration: InputDecoration(hintText: '궁금한 학습 내용을 입력하세요'),
                     textInputAction: TextInputAction.newline,
                   ),
                 ),
-                const SizedBox(width: 8),
+                SizedBox(width: 8),
                 ListenableBuilder(
                   listenable: draft,
                   builder: (_, _) => IconButton.filled(
@@ -628,12 +622,12 @@ class ChatScreenState extends State<ChatScreen> {
                         ? null
                         : () => send(),
                     style: IconButton.styleFrom(
-                      minimumSize: const Size(48, 50),
+                      minimumSize: Size(48, 50),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(15),
                       ),
                     ),
-                    icon: const Icon(Icons.arrow_upward_rounded),
+                    icon: Icon(Icons.arrow_upward_rounded),
                   ),
                 ),
               ],
@@ -649,7 +643,7 @@ class ChatScreenState extends State<ChatScreen> {
 class _HistorySheet extends StatefulWidget {
   final PassApi api;
   final int? current;
-  const _HistorySheet(this.api, {this.current});
+  _HistorySheet(this.api, {this.current});
   @override
   State<_HistorySheet> createState() => _HistorySheetState();
 }
@@ -669,16 +663,16 @@ class _HistorySheetState extends State<_HistorySheet> {
     child: SizedBox(
       height: MediaQuery.sizeOf(context).height * .7,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            Text(
               '지난 대화',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
-            const SizedBox(height: 4),
-            const HelpText('대화를 누르면 다시 열어 이어서 물어볼 수 있어요.'),
+            SizedBox(height: 4),
+            HelpText('대화를 누르면 다시 열어 이어서 물어볼 수 있어요.'),
             const SizedBox(height: 8),
             Expanded(
               child: FutureBuilder<List<Json>>(
@@ -701,7 +695,7 @@ class _HistorySheetState extends State<_HistorySheet> {
                   }
                   final items = found.data!;
                   if (items.isEmpty) {
-                    return const Center(child: HelpText('아직 저장된 대화가 없어요.'));
+                    return Center(child: HelpText('아직 저장된 대화가 없어요.'));
                   }
                   return ListView.separated(
                     itemCount: items.length,
@@ -724,9 +718,9 @@ class _HistorySheetState extends State<_HistorySheet> {
                         subtitle: Text(
                           '${_when(c['lastMessageAt'])} · 메시지 ${c['messageCount']}개'
                           '${id == widget.current ? ' · 지금 보는 대화' : ''}',
-                          style: const TextStyle(fontSize: 12, color: muted),
+                          style: TextStyle(fontSize: 12, color: muted),
                         ),
-                        trailing: const Icon(
+                        trailing: Icon(
                           Icons.chevron_right_rounded,
                           color: muted,
                         ),

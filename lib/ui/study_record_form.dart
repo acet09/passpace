@@ -14,7 +14,7 @@ class StudyRecordForm extends StatefulWidget {
   final VoidCallback onForbidden;
   final StudyRecord? record;
   final StudySubjectColor? colorForSubject;
-  const StudyRecordForm(
+  StudyRecordForm(
     this.session, {
     super.key,
     required this.onUncertain,
@@ -173,9 +173,7 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
         child: blocked
             ? ScrollBody(
                 children: [
-                  const AlertText(
-                    '로그인 상태가 바뀌었거나 기록을 저장할 권한이 없어요. 다시 로그인해 주세요.',
-                  ),
+                  AlertText('로그인 상태가 바뀌었거나 기록을 저장할 권한이 없어요. 다시 로그인해 주세요.'),
                   PrimaryAction('기록으로 돌아가기', () => Navigator.pop(context)),
                 ],
               )
@@ -183,22 +181,19 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
                 children: [
                   Text(
                     editing ? '공부한 날짜와 시간을 수정해요' : '실제로 공부한 시간을 남겨요',
-                    style: const TextStyle(
-                      fontSize: 23,
-                      fontWeight: FontWeight.w800,
-                    ),
+                    style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
                   ),
-                  const SizedBox(height: 10),
-                  const HelpText('계획에 배정된 시간과 별도로 기록돼요.'),
+                  SizedBox(height: 10),
+                  HelpText('계획에 배정된 시간과 별도로 기록돼요.'),
                   if (widget.record case final original?) ...[
-                    const SizedBox(height: 10),
+                    SizedBox(height: 10),
                     HelpText(
                       '수정 전: ${isoDay(original.date)} · ${durationLabel(original.minutes)}',
                     ),
                     if (original.subjectName != null)
                       Text(original.subjectName!),
                   ],
-                  const SizedBox(height: 24),
+                  SizedBox(height: 24),
                   Form(
                     key: form,
                     child: Column(
@@ -208,16 +203,13 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
                           onPressed: busy || uncertain ? null : chooseDate,
                           child: Row(
                             children: [
-                              const Icon(
-                                Icons.calendar_today_outlined,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 12),
+                              Icon(Icons.calendar_today_outlined, size: 20),
+                              SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('공부한 날짜'),
+                                    Text('공부한 날짜'),
                                     Text(isoDay(date)),
                                   ],
                                 ),
@@ -225,35 +217,35 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 20),
+                        SizedBox(height: 20),
                         OutlinedButton(
-                          key: const ValueKey('study-task-picker'),
+                          key: ValueKey('study-task-picker'),
                           onPressed: busy || uncertain ? null : chooseTask,
                           child: Row(
                             children: [
-                              const Icon(Icons.link_outlined, size: 20),
-                              const SizedBox(width: 12),
+                              Icon(Icons.link_outlined, size: 20),
+                              SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('과목 연결 · 선택'),
+                                    Text('과목 연결 · 선택'),
                                     Text(taskLabel),
                                   ],
                                 ),
                               ),
-                              const Icon(Icons.chevron_right),
+                              Icon(Icons.chevron_right),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        SizedBox(height: 12),
                         TextFormField(
-                          key: const ValueKey('study-minutes'),
+                          key: ValueKey('study-minutes'),
                           controller: minutes,
                           enabled: !busy && !uncertain,
                           keyboardType: TextInputType.number,
                           textInputAction: TextInputAction.done,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: '실제 공부시간',
                             suffixText: '분',
                             helperText: '1~1,440분 · 같은 날 합계도 최대 1,440분',
@@ -270,7 +262,7 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
                           },
                           onFieldSubmitted: (_) => save(),
                         ),
-                        const SizedBox(height: 10),
+                        SizedBox(height: 10),
                         Wrap(
                           spacing: 8,
                           children: [
@@ -286,10 +278,10 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  SizedBox(height: 20),
                   if (error != null) ...[
                     AlertText(error!),
-                    const SizedBox(height: 16),
+                    SizedBox(height: 16),
                   ],
                   if (uncertain)
                     PrimaryAction('기록 목록 확인', () => Navigator.pop(context))
@@ -299,8 +291,8 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
                       save,
                       busy: busy,
                     ),
-                  const SizedBox(height: 12),
-                  if (!uncertain) const HelpText('저장한 기록을 기준으로 개인 학습통계가 갱신돼요.'),
+                  SizedBox(height: 12),
+                  if (!uncertain) HelpText('저장한 기록을 기준으로 개인 학습통계가 갱신돼요.'),
                 ],
               ),
       ),

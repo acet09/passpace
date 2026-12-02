@@ -209,6 +209,19 @@ class PassApi {
   }
 
   Future<void> signup(Json form) => _send('POST', '/auth/signup', body: form);
+
+  /// [12-02] 아이디 중복 확인: (쓸 수 있는가, 안내 문구).
+  Future<({bool available, String message})> checkLoginId(String id) async {
+    final data = await _send(
+      'GET',
+      Uri(path: '/auth/check-id', queryParameters: {'loginId': id}).toString(),
+    );
+    return (
+      available: data['available'] == true,
+      message: data['message'] as String? ?? '',
+    );
+  }
+
   // [11-26] 지원 자격증 정보 (로그인 없이 열리는 API, 응답 data = {certifications: [...]})
   Future<List<CertSummary>> certifications() async =>
       rows((await _send('GET', '/api/certifications'))['certifications'])
@@ -298,15 +311,29 @@ class PassApi {
       Preview.from(await _send('POST', '$plannerPath/preview', body: form));
 
   /// [activate] 가 true 면 바로 사용하고 쓰던 계획은 목록에 보관, false 면 목록에만 추가한다.
-  Future<Json> save(Json form, {bool activate = true}) => _changePlan(
-    () => _send(
-      'POST',
-      '$plannerPath/save${activate ? '' : '?activate=false'}',
-      body: form,
-    ),
-    changesActivePlan: activate,
-    allowWithTimer: !activate,
-  );
+  /// [manual] = "학습계획 만들기" 화면에서 직접 짠 계획 (이름이 "직접 짠 학습계획 (…)"으로 저장된다).
+  Future<Json> save(
+    Json form, {
+    bool activate = true,
+    bool manual = false,
+    String? name,
+  }) {
+    final query = [
+      if (!activate) 'activate=false',
+      if (manual) 'manual=true',
+      if (name != null && name.trim().isNotEmpty)
+        'name=${Uri.encodeQueryComponent(name.trim())}',
+    ].join('&');
+    return _changePlan(
+      () => _send(
+        'POST',
+        '$plannerPath/save${query.isEmpty ? '' : '?$query'}',
+        body: form,
+      ),
+      changesActivePlan: activate,
+      allowWithTimer: !activate,
+    );
+  }
 
   /// 저장한 계획 목록 (지금 쓰는 계획이 맨 위).
   Future<List<PlanSummary>> plans() async =>
@@ -417,16 +444,24 @@ class PassApi {
       });
 
   /// 지금 계획이 많이 밀렸으면 다시 짠 일정을 돌려준다. 추천할 것이 없으면 null.
-  Future<ReplanAdvice?> replan() async {
-    final data = await _send('GET', '$plannerPath/replan');
+  /// [force] = 밀린 양이 추천 기준에 못 미쳐도 밀린 것이 있으면 다시 나눈 일정을 받는다.
+  Future<ReplanAdvice?> replan({bool force = false}) async {
+    final data = await _send(
+      'GET',
+      '$plannerPath/replan${force ? '?force=true' : ''}',
+    );
     return data['needed'] == true && data['proposal'] != null
         ? ReplanAdvice.from(data)
         : null;
   }
 
   /// 추천을 받아들인다: 다시 짠 일정이 사용 중인 계획이 되고 쓰던 계획은 목록에 보관된다.
-  Future<Json> acceptReplan() =>
-      _changePlan(() => _send('POST', '$plannerPath/replan/accept'));
+  Future<Json> acceptReplan({bool force = false}) => _changePlan(
+    () => _send(
+      'POST',
+      '$plannerPath/replan/accept${force ? '?force=true' : ''}',
+    ),
+  );
 
   /// 추천을 거절한다: 한동안 다시 묻지 않는다.
   Future<void> dismissReplan() => _send('POST', '$plannerPath/replan/dismiss');
@@ -478,23 +513,18 @@ class PassApi {
         ),
       );
 
-  /// [12-02] 학습 완료로 표시: 배정 시간보다 일찍 끝낸 할 일의 남은 시간을 그 할 일의 기록으로 채운다.
-  /// (예: 1시간 배정, 30분 기록 → 30분을 더 기록해 진행률 100%). 기록 탭에서 고치거나 지울 수 있는 직접 입력 기록이다.
-  Future<void> completeTask(
-    DateTime date,
-    int remainingMinutes,
-    int taskId,
-    int planVersion,
-  ) => _send(
-    'POST',
-    '/study/sessions',
-    body: {
-      'studyDate': isoDay(date),
-      'durationMinutes': remainingMinutes,
-      'taskId': taskId,
-      'expectedPlanVersion': planVersion,
-    },
+  /// [12-02] 계획 이름 바꾸기.
+  Future<void> renamePlan(int id, String name) =>
+      _send('POST', '$plannerPath/plans/$id/name', body: {'name': name});
+
+  /// [12-02] 밀린 학습을 오늘로 가져온다.
+  Future<void> bringPlanTaskToToday(int planId, int taskId) => _changePlan(
+    () => _send('POST', '$plannerPath/plans/$planId/tasks/$taskId/bring-today'),
   );
+
+  /// [12-02] 조기 학습 종료: 이 할 일을 끝낸 것으로 표시한다 (배정 시간·공부 시간은 바뀌지 않는다).
+  Future<void> completePlanTask(int planId, int taskId) =>
+      _send('POST', '$plannerPath/plans/$planId/tasks/$taskId/complete');
 
   Future<StudyRecord> saveStudySession(
     DateTime date,

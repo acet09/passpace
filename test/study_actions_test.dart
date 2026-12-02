@@ -179,7 +179,7 @@ void main() {
     await tapStudy(t, find.byKey(const ValueKey('history-add')));
     await t.enterText(find.byKey(const ValueKey('study-minutes')), '17');
     await tapStudy(t, find.byKey(const ValueKey('study-task-picker')));
-    expect(find.text('연결할 학습계획이 없어요'), findsOneWidget);
+    expect(find.text('연결할 학습계획 없음'), findsOneWidget);
     await tapStudy(t, find.byType(BackButton));
     await tapStudy(t, find.text('공부시간 저장'));
     final body = jsonDecode(

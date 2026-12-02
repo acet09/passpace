@@ -14,6 +14,38 @@ const majorChoices = {'MAJOR': '전공', 'NON_MAJOR': '비전공'};
 const levels = ['낯섦', '보통', '익숙함'];
 const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
 
+final _legacyPlanName = RegExp(r'^(챗봇|AI|직접 짠) 학습계획 \((.*)\)$');
+
+/// [12-02] 계획 이름. 예전에 "AI 학습계획 (정보처리기사 필기, 하루 120분)"처럼 길게 저장된 이름은
+/// 자격증 이름만 남겨 보여 준다 ("정보처리기사 필기"). AI/직접 구분은 아이콘으로, 하루 시간은 요약으로 본다.
+String planTitle(String name) {
+  final inner = _legacyPlanName.firstMatch(name.trim())?.group(2);
+  if (inner == null) return name;
+  final cut = inner.lastIndexOf(', ');
+  final exams = (cut < 0 ? inner : inner.substring(0, cut)).replaceAll(
+    ' + ',
+    ', ',
+  );
+  return exams.trim().isEmpty ? name : exams;
+}
+
+/// [12-02] 상담 AI 가 짠 계획인가 (아니면 "학습계획 만들기"에서 직접 짠 계획).
+bool planIsAi(Json j) => j['ai'] is bool
+    ? j['ai'] as bool
+    : !(j['planName'] as String? ?? '').startsWith('직접 짠');
+
+/// 저장할 계획에 붙일 기본 이름: 고른 자격증 이름을 이어 붙인다 ("정보처리기사 필기, SQLD").
+String suggestedPlanName(Json form) {
+  final goals = form['goals'];
+  final names = [
+    if (goals is List)
+      for (final goal in goals)
+        if (goal is Map && goal['certificationName'] is String)
+          (goal['certificationName'] as String).trim(),
+  ].where((n) => n.isNotEmpty).toSet();
+  return names.isEmpty ? '학습계획' : names.join(', ');
+}
+
 DateTime dayInSeoul([DateTime? now]) {
   final kst = (now ?? DateTime.now()).toUtc().add(const Duration(hours: 9));
   return DateTime(kst.year, kst.month, kst.day);
@@ -45,8 +77,31 @@ class StudyTask {
   final String exam, subject;
   final int minutes;
   final int? id;
+
+  /// [12-02] 다른 날짜에서 옮겨 온 할 일이면 원래 날짜.
+  final DateTime? carriedFrom;
+
+  /// [12-02] 이 할 일에 연결해 기록한 시간(분, 날짜와 상관없이).
+  final int done;
+
+  /// [12-02] 조기 학습 종료로 끝낸 할 일 (배정 시간·공부 시간은 그대로, 진행률만 100%).
+  final bool completed;
+
+  /// 진행률에 치는 시간(분): 조기 완료면 배정 시간 전부, 아니면 배정 시간까지만 센 기록.
+  int get credited => completed || done >= minutes ? minutes : done;
+
+  /// 뒤 날짜의 분량을 앞으로 당겨 온 것인가 ("다음 분량 미리 하기").
+  bool get pulledAhead => carriedFrom != null && carriedFrom!.isAfter(date);
+
+  /// [12-02] 앞 날짜의 분량을 뒤로 옮겨 온 것인가 (밀린 분량을 오늘로 가져온 경우 등).
+  bool get broughtForward => carriedFrom != null && carriedFrom!.isBefore(date);
   StudyTask.from(Json j)
     : date = DateTime.parse(j['date']),
+      carriedFrom = j['carriedFromDate'] is String
+          ? DateTime.tryParse(j['carriedFromDate'] as String)
+          : null,
+      done = j['doneMinutes'] is int ? j['doneMinutes'] as int : 0,
+      completed = j['completed'] == true,
       id = j['taskId'] as int?,
       exam = j['certificationName'] as String? ?? '',
       subject = j['subjectName'] as String,
@@ -58,10 +113,14 @@ class SavedPlan {
   final String name;
   final DateTime start, end;
   final int version;
+
+  /// [12-02] 상담 AI 가 짠 계획인가.
+  final bool ai;
   final Map<String, List<StudyTask>> byDay = {};
   SavedPlan.from(Json j)
     : id = j['planId'] as int?,
-      name = j['planName'] as String,
+      ai = planIsAi(j),
+      name = planTitle(j['planName'] as String),
       start = DateTime.parse(j['startDate']),
       end = DateTime.parse(j['endDate']),
       version = j['versionNo'] as int {
@@ -70,6 +129,51 @@ class SavedPlan {
     }
   }
   List<StudyTask> on(DateTime d) => byDay[isoDay(d)] ?? const [];
+
+  /// [12-02] 밀린 학습: [today] 전 날짜에 배정됐는데 아직 끝내지 않은 할 일 (오래된 것부터).
+  List<StudyTask> overdue(DateTime today) {
+    final key = isoDay(today);
+    final days = byDay.keys.where((d) => d.compareTo(key) < 0).toList()..sort();
+    return [
+      for (final day in days)
+        for (final task in byDay[day]!)
+          if (task.id != null && task.credited < task.minutes) task,
+    ];
+  }
+
+  /// [12-02] 그날의 진도율(%): 과목마다 진행률에 치는 시간의 합 ÷ 배정 시간의 합 (시간 기준 평균).
+  /// 배정된 학습이 없으면 null.
+  int? percentOn(DateTime d) {
+    var planned = 0, credited = 0;
+    for (final task in on(d)) {
+      planned += task.minutes;
+      credited += task.credited;
+    }
+    return planned <= 0 ? null : credited * 100 ~/ planned;
+  }
+
+  /// [12-02] Tasks that belong to day [d] on the home screen: a task pulled ahead to an earlier day still
+  /// counts for its original day, so "today's progress" is not diluted by work done in advance.
+  List<StudyTask> assignedOn(DateTime d) {
+    final key = isoDay(d);
+    return [
+      for (final tasks in byDay.values)
+        for (final task in tasks)
+          if (isoDay(task.pulledAhead ? task.carriedFrom! : task.date) == key)
+            task,
+    ];
+  }
+
+  /// Progress (%) of [assignedOn] for day [d]; null when nothing belongs to that day.
+  int? assignedPercentOn(DateTime d) {
+    var planned = 0, credited = 0;
+    for (final task in assignedOn(d)) {
+      planned += task.minutes;
+      credited += task.credited;
+    }
+    return planned <= 0 ? null : credited * 100 ~/ planned;
+  }
+
   bool get canEditSchedule =>
       id != null &&
       byDay.values.expand((tasks) => tasks).any((task) => task.id != null);
@@ -88,10 +192,11 @@ class PlanSummary {
   final int id, days, totalMinutes;
   final String name;
   final DateTime start, end;
-  final bool active;
+  final bool active, ai;
   PlanSummary.from(Json j)
     : id = j['planId'] as int,
-      name = j['planName'] as String? ?? '학습계획',
+      ai = planIsAi(j),
+      name = planTitle(j['planName'] as String? ?? '학습계획'),
       start = DateTime.parse(j['startDate']),
       end = DateTime.parse(j['endDate']),
       active = j['active'] == true,
@@ -170,6 +275,30 @@ class Preview {
   final List<String> notices;
   final int? minimumDailyMinutes;
   final int additionalDailyMinutes;
+
+  /// [12-02] 과목별 시간을 30분 단위로 올리면서 늘어난 시간(분).
+  final int roundingMinutes;
+
+  /// [12-02] 사용자가 동의해서 하루 가능시간 위로 더 배정한 시간(분)과 그 날짜들.
+  final int stretchMinutes;
+  final List<DateTime> stretchedDates;
+
+  /// 올림 때문에 못 넣은 분량을 넣으려면 30분씩 더 해야 하는 날 수.
+  int get stretchDaysNeeded => (missingMinutes + 29) ~/ 30;
+
+  /// 부족분이 전부 30분 올림 때문에 생긴 것인가 (올림이 없었다면 기간 안에 들어갔을 일정).
+  bool get shortByRounding =>
+      missingMinutes > 0 && missingMinutes <= roundingMinutes;
+
+  /// 그럴 때 보여 줄 안내. 내리지 않고 하루 시간을 더 배정하도록 권한다.
+  String roundingAdvice({required bool byWeekday}) =>
+      '과목별 시간 30분 단위 올림으로 ${durationLabel(roundingMinutes)} 증가 · '
+      '그중 ${durationLabel(missingMinutes)} 미배정\n'
+      '${byWeekday && additionalDailyMinutes > 0
+          ? '공부하는 날마다 ${durationLabel(additionalDailyMinutes)}씩 더 배정 권장'
+          : minimumDailyMinutes != null && minimumDailyMinutes! > 0
+          ? '하루 ${durationLabel(minimumDailyMinutes!)}으로 늘리면 전부 배정 가능'
+          : '하루 시간을 30분 더 배정 권장'}';
   final List<Json> goals;
   late final List<Json> _orderedDays = [...days]
     ..sort((a, b) => (a['date'] as String).compareTo(b['date'] as String));
@@ -202,6 +331,13 @@ class Preview {
       notices = strings(j['notices']),
       minimumDailyMinutes = j['minimumDailyMinutes'] as int?,
       additionalDailyMinutes = j['additionalDailyMinutes'] as int? ?? 0,
+      roundingMinutes = j['roundingMinutes'] as int? ?? 0,
+      stretchMinutes = j['stretchMinutes'] as int? ?? 0,
+      stretchedDates = [
+        if (j['stretchedDates'] is List)
+          for (final d in j['stretchedDates'] as List)
+            if (d is String) DateTime.parse(d),
+      ],
       goals = rows(j['goals'] ?? []);
 }
 
@@ -212,15 +348,19 @@ class ReplanAdvice {
   final int totalMinutes, dueMinutes, doneMinutes, behindMinutes;
   final int percent, threshold;
 
-  /// 남은 공부량을 오늘부터 다시 나눈 일정.
+  /// 남은 공부량을 다시 나눈 일정.
   final Preview proposal;
+
+  /// [12-02] true = 오늘 분량과 오늘 한 기록은 그대로 두고 내일부터 다시 나눈 일정.
+  final bool keepsToday;
   ReplanAdvice.from(Json j)
     : this._(
-        j['planName'] as String? ?? '학습계획',
+        planTitle(j['planName'] as String? ?? '학습계획'),
         object(j['status']),
         Preview.from(object(j['proposal'])),
+        j['keepsToday'] == true,
       );
-  ReplanAdvice._(this.planName, Json status, this.proposal)
+  ReplanAdvice._(this.planName, Json status, this.proposal, this.keepsToday)
     : totalMinutes = status['totalMinutes'] as int,
       dueMinutes = status['dueMinutes'] as int,
       doneMinutes = status['doneMinutes'] as int,

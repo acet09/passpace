@@ -41,7 +41,12 @@ void main() {
       }),
       isNull,
     );
-    expect(PlanChange.from({'weekdays': [1, 9]}), isNull);
+    expect(
+      PlanChange.from({
+        'weekdays': [1, 9],
+      }),
+      isNull,
+    );
     expect(PlanChange.from({'weekdays': []}), isNull);
 
     final change = PlanChange.from({
@@ -172,10 +177,7 @@ void main() {
     expect(() => open('에스큐엘디 계획 짜줘'), throwsA(isA<ApiError>()));
     expect(open('에스큐엘디 계획 짜줘', ['SQLD']).exams.single.name, 'SQLD');
     expect(
-      open('빅데이터 기사 필기 실기 둘 다', [
-        '빅데이터분석기사 필기',
-        '빅데이터분석기사 실기',
-      ]).exams,
+      open('빅데이터 기사 필기 실기 둘 다', ['빅데이터분석기사 필기', '빅데이터분석기사 실기']).exams,
       hasLength(2),
     );
     // 서버 목록이 비었거나 카탈로그에 없는 이름이면 질문 글에서 찾는다.
@@ -183,15 +185,17 @@ void main() {
     expect(open('SQLD 계획', ['없는 시험']).exams.single.name, 'SQLD');
     // 자격증은 3개까지 (필기·실기는 1개로 센다).
     expect(
-      () => open('전부', [
-        'SQLD',
-        '빅데이터분석기사 필기',
-        '산업안전기사 필기',
-        '컴퓨터활용능력 2급 필기',
-      ]),
+      () => open('전부', ['SQLD', '빅데이터분석기사 필기', '산업안전기사 필기', '컴퓨터활용능력 2급 필기']),
       throwsA(isA<ApiError>()),
     );
-    expect(Reply.from({'conId': 1, 'answer': '답', 'planGoals': ['SQLD', 3]}).planGoals, ['SQLD']);
+    expect(
+      Reply.from({
+        'conId': 1,
+        'answer': '답',
+        'planGoals': ['SQLD', 3],
+      }).planGoals,
+      ['SQLD'],
+    );
     expect(Reply.from({'conId': 1, 'answer': '답'}).planGoals, isNull);
   });
 
@@ -310,7 +314,10 @@ void main() {
     });
 
     // "주말은 빼줘": 요일만 바뀌고, 요일 질문은 답한 것으로 본다.
-    expect(setup.apply(const PlanChange(weekdays: {1, 2, 3, 4, 5}), inputs), isTrue);
+    expect(
+      setup.apply(const PlanChange(weekdays: {1, 2, 3, 4, 5}), inputs),
+      isTrue,
+    );
     expect(inputs.weekdays, {1, 2, 3, 4, 5});
     expect(inputs.minutes, 120);
     expect(setup.confirmed, contains(ChatPlanSetup.stepDays));
@@ -341,10 +348,10 @@ void main() {
     expect(inputs.byWeekday, isFalse);
     expect(inputs.minutes, 90);
     expect(inputs.weekdays, {1, 2, 6});
-    expect(
-      setup.steps(inputs).where((s) => !setup.confirmed.contains(s)),
-      [ChatPlanSetup.stepPeriod, 'level:db-2-WRITTEN'],
-    );
+    expect(setup.steps(inputs).where((s) => !setup.confirmed.contains(s)), [
+      ChatPlanSetup.stepPeriod,
+      'level:db-2-WRITTEN',
+    ]);
 
     // "시험일 한 달 미뤄줘": 끝낼 날짜만 바뀐다. 모르는 시험·거꾸로 된 기간은 반영하지 않는다.
     expect(

@@ -156,7 +156,11 @@ class AdminFixture {
         return adminResponse(sampleJob);
       }
       if (path == '/admin/collect/rejudge/start') {
-        return adminResponse({...sampleJob, 'state': 'RUNNING', 'mode': 'NAVER_BLOG'});
+        return adminResponse({
+          ...sampleJob,
+          'state': 'RUNNING',
+          'mode': 'NAVER_BLOG',
+        });
       }
       if (path.startsWith('/admin/collect/naver/')) {
         return adminResponse({

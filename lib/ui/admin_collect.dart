@@ -124,7 +124,8 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
   Future<void> run(bool isNaver, {bool cancel = false}) async {
     if (busy || loading) return;
     if (!cancel && !isNaver && !form.currentState!.validate()) return;
-    if (!cancel && !isNaver && sites.isEmpty) return; // 사이트를 하나도 고르지 않음 (화면에 안내 표시)
+    if (!cancel && !isNaver && sites.isEmpty)
+      return; // 사이트를 하나도 고르지 않음 (화면에 안내 표시)
     final title = cancel
         ? '수집 중단'
         : isNaver
@@ -219,7 +220,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
 
   Widget job(Json? data) {
     if (data == null) {
-      return const Text('상태를 불러와 주세요.', style: TextStyle(color: muted));
+      return Text('상태를 불러와 주세요.', style: TextStyle(color: muted));
     }
     final processed = adminNumber(data['processed']),
         target = adminNumber(data['target']);
@@ -248,20 +249,20 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
           ),
           Text(
             '저장 ${adminText(data['saved'])} · 검증 ${adminText(data['valid'])}\n건너뜀 ${adminText(data['skipped'])} · 실패 ${adminText(data['failed'])}',
-            style: const TextStyle(color: muted, height: 1.7),
+            style: TextStyle(color: muted, height: 1.7),
           ),
           if (data['phase'] != null) ...[
             const SizedBox(height: 8),
             Text(
               '${data['phase']}',
-              style: const TextStyle(color: blue, height: 1.5),
+              style: TextStyle(color: blue, height: 1.5),
             ),
           ],
           if (data['message'] != null) ...[
             const SizedBox(height: 8),
             Text(
               '${data['message']}',
-              style: const TextStyle(fontSize: 12, color: muted, height: 1.5),
+              style: TextStyle(fontSize: 12, color: muted, height: 1.5),
             ),
           ],
           TextButton(
@@ -303,7 +304,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
             if (error != null)
               AdminFailure(error!, retry: blocked ? null : refresh),
             if (loading && crawl == null) const AdminLoading(),
-            if (busy) const Text('서버에 요청 중…', style: TextStyle(color: blue)),
+            if (busy) Text('서버에 요청 중…', style: TextStyle(color: blue)),
             AdminSection('크롤링 수집', info: 'crawl', [
               job(crawl),
               certCounts('crawl'),
@@ -344,7 +345,8 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
                               onTap: blocked || crawlRunning || naverRunning
                                   ? null
                                   : () => setState(() {
-                                      if (!sites.remove(e.key)) sites.add(e.key);
+                                      if (!sites.remove(e.key))
+                                        sites.add(e.key);
                                     }),
                               child: Row(
                                 children: [
@@ -436,16 +438,14 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
               const SizedBox(height: 12),
               Text(
                 '오늘 API 호출 ${adminText(naver?['usedToday'])} / ${adminText(naver?['dailyLimit'])}',
-                style: const TextStyle(color: muted, height: 1.6),
+                style: TextStyle(color: muted, height: 1.6),
               ),
               if (naver?['keyReady'] == false)
                 const AlertText('서버에 네이버 검색 API 키가 설정되어 있지 않습니다.'),
               certCounts('naver'),
               PrimaryAction(
                 '네이버 수집 시작',
-                blocked ||
-                        naver?['keyReady'] != true ||
-                        anyRunning
+                blocked || naver?['keyReady'] != true || anyRunning
                     ? null
                     : () => run(true),
               ),
@@ -465,7 +465,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
             ]),
             // [11-29] 네이버 수집은 요약문만 저장 → 본문 재판정을 해야 후기로 쓸 수 있다
             AdminSection('네이버 본문 재판정', [
-              const Text(
+              Text(
                 '네이버 수집은 요약문만 저장해요. 여기서 본문을 열어 합격 여부·공부시간·학습 방식·과목 언급을 다시 판정해야 후기로 쓸 수 있어요. 끝나면 시험일정 화면의 "참고 학습시간 재집계"를 눌러 주세요.',
                 style: TextStyle(color: muted, height: 1.6),
               ),
@@ -515,7 +515,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
               ),
             ]),
             const SizedBox(height: 20),
-            const Text(
+            Text(
               '실행 중에는 3초마다 상태를 확인합니다. 화면을 나가거나 앱이 배경으로 가면 조회를 멈춥니다.',
               style: TextStyle(color: muted, fontSize: 12, height: 1.6),
             ),

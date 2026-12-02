@@ -71,7 +71,7 @@ class _AdminScreenState extends State<AdminScreen> {
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(
           description,
-          style: const TextStyle(color: muted, height: 1.5, fontSize: 12),
+          style: TextStyle(color: muted, height: 1.5, fontSize: 12),
         ),
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: !widget.api.accessible ? null : () => open(page),
@@ -92,7 +92,7 @@ class _AdminScreenState extends State<AdminScreen> {
       child: ScrollBody(
         refresh: load,
         children: [
-          const Text(
+          Text(
             '관리자',
             style: TextStyle(
               color: blue,
@@ -101,7 +101,7 @@ class _AdminScreenState extends State<AdminScreen> {
             ),
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             '학습 정보의 출처와 수집 상태를 관리하세요.',
             style: TextStyle(color: muted, height: 1.6),
           ),
@@ -144,7 +144,7 @@ class _AdminScreenState extends State<AdminScreen> {
                                 database,
                                 widget.api.session.origin,
                               ),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: muted,
                                 fontSize: 13,
                                 height: 1.5,
@@ -166,11 +166,7 @@ class _AdminScreenState extends State<AdminScreen> {
                   const SizedBox(height: 5),
                   Text(
                     '마지막 수집 ${adminText(summary?['lastCollectedAt']).replaceAll('T', ' ')}',
-                    style: const TextStyle(
-                      color: muted,
-                      fontSize: 12,
-                      height: 1.5,
-                    ),
+                    style: TextStyle(color: muted, fontSize: 12, height: 1.5),
                   ),
                   const SizedBox(height: 12),
                   Text(

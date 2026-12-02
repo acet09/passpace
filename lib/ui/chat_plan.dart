@@ -171,14 +171,23 @@ class _ChatPlanCardState extends State<ChatPlanCard> {
   Future<void> _save() async {
     final request = setup.request;
     if (request == null || setup.saving || setup.saved) return;
-    final activate = await askPlanSave(context, widget.api);
-    if (activate == null || !mounted) return;
+    final choice = await askPlanSaveNamed(
+      context,
+      widget.api,
+      suggested: suggestedPlanName(request),
+    );
+    if (choice == null || !mounted) return;
+    final activate = choice.activate;
     setState(() {
       setup.saving = true;
       setup.saveNote = null;
     });
     try {
-      final data = await widget.api.save(request, activate: activate);
+      final data = await widget.api.save(
+        request,
+        activate: activate,
+        name: choice.name,
+      );
       final days = data['days'];
       final count = days is int ? ' ($days일치)' : '';
       setup
@@ -251,7 +260,7 @@ class _ChatPlanCardState extends State<ChatPlanCard> {
           padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
           child: Row(
             children: [
-              const Icon(Icons.check_circle_rounded, size: 18, color: blue),
+              Icon(Icons.check_circle_rounded, size: 18, color: blue),
               const SizedBox(width: 9),
               Expanded(
                 child: Column(
@@ -259,7 +268,7 @@ class _ChatPlanCardState extends State<ChatPlanCard> {
                   children: [
                     Text(
                       '$label${asked ? ' · 질문에서 읽음' : ''}',
-                      style: const TextStyle(color: muted, fontSize: 12),
+                      style: TextStyle(color: muted, fontSize: 12),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -273,7 +282,7 @@ class _ChatPlanCardState extends State<ChatPlanCard> {
                   ],
                 ),
               ),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(horizontal: 6),
                 child: Text(
                   '수정',
@@ -731,9 +740,9 @@ class _ChatPlanCardState extends State<ChatPlanCard> {
           children: [
             Row(
               children: [
-                const Icon(Icons.event_note_rounded, size: 18, color: blue),
+                Icon(Icons.event_note_rounded, size: 18, color: blue),
                 const SizedBox(width: 7),
-                const Expanded(
+                Expanded(
                   child: Text(
                     '자동 학습계획',
                     style: TextStyle(
@@ -747,7 +756,7 @@ class _ChatPlanCardState extends State<ChatPlanCard> {
                   current == null
                       ? '질문 ${steps.length}개 완료'
                       : '질문 ${done + 1} / ${steps.length}',
-                  style: const TextStyle(color: muted, fontSize: 12),
+                  style: TextStyle(color: muted, fontSize: 12),
                 ),
               ],
             ),
@@ -800,10 +809,8 @@ class _Note extends StatelessWidget {
   final String text;
   const _Note(this.text);
   @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: const TextStyle(color: muted, fontSize: 13, height: 1.5),
-  );
+  Widget build(BuildContext context) =>
+      Text(text, style: TextStyle(color: muted, fontSize: 13, height: 1.5));
 }
 
 class _PlanResult extends StatelessWidget {
@@ -905,7 +912,9 @@ class _PlanResult extends StatelessWidget {
         if (plan.additionalDailyMinutes > 0 || plan.missingMinutes > 0)
           AlertText(
             [
-              plan.additionalDailyMinutes > 0 && byWeekday
+              plan.shortByRounding
+                  ? plan.roundingAdvice(byWeekday: byWeekday)
+                  : plan.additionalDailyMinutes > 0 && byWeekday
                   ? '현재 일정은 학습시간이 부족합니다. 공부하는 날마다 약 ${plan.additionalDailyMinutes}분씩 더 필요해요.'
                   : plan.additionalDailyMinutes > 0
                   ? '현재 일정은 학습시간이 부족합니다. 하루 합계로 최소 ${plan.minimumDailyMinutes}분이 필요합니다.'
@@ -915,10 +924,7 @@ class _PlanResult extends StatelessWidget {
             ].join('\n'),
           ),
         const SizedBox(height: 10),
-        const _Note(
-          '하루 공부 가능시간은 상한입니다. 선택한 요일에 30분 단위로 나눠 배정합니다(과목별 시간은 30분 단위로 올림). '
-          '기출·복습 시간은 아직 추가 산정하지 않았습니다. 시험일은 가상 목표일일 수 있습니다.',
-        ),
+        const _Note('30분 단위로 배정해요. 기출·복습 시간은 따로 넣지 않았고, 시험일은 임시 날짜일 수 있어요.'),
       ],
     );
   }
@@ -986,9 +992,7 @@ class _StrategySectionState extends State<_StrategySection> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.auto_awesome_rounded, size: 16),
-              label: Text(
-                loading ? '합격 후기 근거를 읽고 있어요' : 'AI 학습 전략 보기 (과목 순서·방법)',
-              ),
+              label: Text(loading ? '합격 후기를 읽고 있어요' : 'AI 학습 전략 보기'),
             ),
           ),
           if (error != null) AlertText(error!),
@@ -1004,7 +1008,7 @@ class _StrategySectionState extends State<_StrategySection> {
           children: [
             Text(
               found['llmUsed'] == true ? 'AI 학습 전략' : '기본 학습 전략',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: blue,
@@ -1031,28 +1035,41 @@ class _StrategySectionState extends State<_StrategySection> {
                   height: 1.6,
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                g['orderReason'] as String? ?? '',
-                style: const TextStyle(fontSize: 13, height: 1.6),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                g['method'] as String? ?? '',
-                style: const TextStyle(fontSize: 13, height: 1.6),
-              ),
-              for (final t in rows(g['tips']))
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    '· ${t['subject']}: ${t['tip']}',
-                    style: const TextStyle(fontSize: 13, height: 1.6),
+              // 순서만 먼저 보여 주고, 이유·방법·과목별 팁은 펼쳐서 본다.
+              Theme(
+                data: Theme.of(context)
+                    .copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 6),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  title: Text(
+                    '이유와 공부 방법 보기'
+                    '${g['reference'] == true ? ' · 참고용' : ''}',
+                    style: TextStyle(fontSize: 13, color: blue),
                   ),
+                  children: [
+                    Text(
+                      g['orderReason'] as String? ?? '',
+                      style: const TextStyle(fontSize: 13, height: 1.6),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      g['method'] as String? ?? '',
+                      style: const TextStyle(fontSize: 13, height: 1.6),
+                    ),
+                    for (final t in rows(g['tips']))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          '· ${t['subject']}: ${t['tip']}',
+                          style: const TextStyle(fontSize: 13, height: 1.6),
+                        ),
+                      ),
+                    const SizedBox(height: 6),
+                    HelpText('근거: ${g['sampleLabel']}'),
+                  ],
                 ),
-              const SizedBox(height: 6),
-              HelpText(
-                '근거: ${g['sampleLabel']}'
-                '${g['reference'] == true ? ' · 표본이 적어 참고용' : ''}',
               ),
             ],
             const SizedBox(height: 8),

@@ -6,36 +6,67 @@ import 'design.dart';
 import 'schedule_editor.dart';
 
 /// 계획을 저장할 때 묻는다: 바로 사용(true) · 목록에만 추가(false) · 취소(null).
-Future<bool?> askPlanSave(BuildContext context, PassApi api) =>
-    showDialog<bool>(
+Future<bool?> askPlanSave(BuildContext context, PassApi api) async =>
+    (await askPlanSaveNamed(context, api))?.activate;
+
+/// [12-02] 저장 확인 + 계획 이름. 이름을 비워 두면 [suggested](자격증 이름)로 저장된다.
+/// 돌려주는 name 은 사용자가 직접 적었을 때만 값이 있다.
+Future<({bool activate, String? name})?> askPlanSaveNamed(
+  BuildContext context,
+  PassApi api, {
+  String? suggested,
+
+  /// 지금 쓰는 계획의 이름. 있으면 "바로 사용" 때 그 계획이 화면에서 내려간다는 안내에 넣는다.
+  String? currentName,
+}) async {
+  final field = TextEditingController();
+  try {
+    final activate = await showDialog<bool>(
       context: context,
       builder: (c) {
         Widget dialog() {
           final blocked = api.timerBlocksPlanChanges;
           return AlertDialog(
             scrollable: true,
-            title: const Text('이 계획을 저장할까요?'),
-            content: Text(
-              blocked
-                  ? '타이머 기록이 정리되기 전에는 바로 사용할 수 없어요. '
-                        '새 계획은 지금 목록에 추가할 수 있어요.\n\n'
-                        '$planTimerBlockedMessage'
-                  : '저장한 계획은 지우기 전까지 계획 목록에 남아요.\n\n'
-                        '바로 사용하면 홈·달력·타이머가 이 계획을 따르고, '
-                        '지금 쓰던 계획은 목록에 보관됩니다.',
+            title: Text('계획 저장'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  key: ValueKey('plan-name-field'),
+                  controller: field,
+                  maxLength: 40,
+                  textInputAction: TextInputAction.done,
+                  decoration: InputDecoration(
+                    labelText: '계획 이름',
+                    hintText: suggested ?? '학습계획',
+                    helperText: '비워 두면 "${suggested ?? '학습계획'}"',
+                  ),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  blocked
+                      ? '타이머 기록 정리 전에는 바로 사용 불가 · 목록에는 추가 가능\n\n'
+                            '$planTimerBlockedMessage'
+                      : currentName == null || currentName.trim().isEmpty
+                      ? '바로 사용: 홈·달력·타이머가 이 계획으로 전환, 쓰던 계획은 보관함으로 이동'
+                      : '바로 사용: 지금 계획 "$currentName"은 홈·달력·타이머에서 내려가 보관함으로 이동 '
+                            '(보관함에서 다시 사용 가능)\n'
+                            '목록에만 추가: 지금 계획 그대로 사용',
+                  style: TextStyle(fontSize: 13, height: 1.5, color: muted),
+                ),
+              ],
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(c),
-                child: const Text('취소'),
-              ),
+              TextButton(onPressed: () => Navigator.pop(c), child: Text('취소')),
               TextButton(
                 onPressed: () => Navigator.pop(c, false),
-                child: const Text('목록에만 추가'),
+                child: Text('목록에만 추가'),
               ),
               FilledButton(
                 onPressed: blocked ? null : () => Navigator.pop(c, true),
-                child: const Text('바로 사용'),
+                child: Text('바로 사용'),
               ),
             ],
           );
@@ -47,8 +78,34 @@ Future<bool?> askPlanSave(BuildContext context, PassApi api) =>
             : ListenableBuilder(listenable: timer, builder: (_, _) => dialog());
       },
     );
+    if (activate == null) return null;
+    final name = field.text.trim();
+    return (activate: activate, name: name.isEmpty ? null : name);
+  } finally {
+    // 닫히는 애니메이션이 끝난 뒤에 정리한다.
+    WidgetsBinding.instance.addPostFrameCallback((_) => field.dispose());
+  }
+}
 
-enum _PlanAction { activate, delete }
+/// [12-02] 계획 이름 앞에 붙는 표시: 상담 AI 가 짠 계획에만 AI 아이콘.
+Widget planNameText(String name, {required bool ai, TextStyle? style}) => Row(
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [
+    if (ai)
+      Padding(
+        padding: EdgeInsets.only(right: 6, top: 3),
+        child: Icon(
+          Icons.auto_awesome,
+          size: (style?.fontSize ?? 15) + 1,
+          color: blue,
+          semanticLabel: 'AI가 짠 계획',
+        ),
+      ),
+    Expanded(child: Text(name, style: style)),
+  ],
+);
+
+enum _PlanAction { activate, rename, delete }
 
 /// 저장한 계획을 열고, 사용할 계획을 바꾸거나 삭제한다.
 class PlanListScreen extends StatefulWidget {
@@ -56,7 +113,7 @@ class PlanListScreen extends StatefulWidget {
 
   /// 사용 중인 계획이 바뀌거나 계획을 지웠을 때 (홈·학습계획 새로고침용).
   final VoidCallback? onChanged;
-  const PlanListScreen(this.api, {super.key, this.onChanged});
+  PlanListScreen(this.api, {super.key, this.onChanged});
   @override
   State<PlanListScreen> createState() => _PlanListScreenState();
 }
@@ -103,7 +160,7 @@ class _PlanListScreenState extends State<PlanListScreen> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('이 계획을 삭제할까요?'),
+        title: Text('이 계획을 삭제할까요?'),
         content: Text(
           '${plan.name}\n\n날짜별 할 일까지 함께 지워지고 되돌릴 수 없어요.'
           '${plan.active ? '\n지금 사용 중인 계획이라, 지우면 사용 중인 계획이 없어집니다.' : ''}',
@@ -111,14 +168,14 @@ class _PlanListScreenState extends State<PlanListScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('취소'),
+            child: Text('취소'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(c).colorScheme.error,
             ),
             onPressed: () => Navigator.pop(c, true),
-            child: const Text('삭제'),
+            child: Text('삭제'),
           ),
         ],
       ),
@@ -127,6 +184,39 @@ class _PlanListScreenState extends State<PlanListScreen> {
     await _run(plan, () async {
       await widget.api.deletePlan(plan.id);
       if (mounted) toast(context, '계획을 삭제했어요.');
+    });
+  }
+
+  /// [12-02] 계획 이름 바꾸기.
+  Future<void> rename(PlanSummary plan) async {
+    final field = TextEditingController(text: plan.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('계획 이름 바꾸기'),
+        content: TextField(
+          key: ValueKey('plan-rename-field'),
+          controller: field,
+          autofocus: true,
+          maxLength: 40,
+          decoration: InputDecoration(labelText: '계획 이름'),
+          onSubmitted: (value) => Navigator.pop(c, value),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: Text('취소')),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, field.text),
+            child: Text('저장'),
+          ),
+        ],
+      ),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => field.dispose());
+    final cleaned = name?.trim() ?? '';
+    if (cleaned.isEmpty || cleaned == plan.name || !mounted) return;
+    await _run(plan, () async {
+      await widget.api.renamePlan(plan.id, cleaned);
+      if (mounted) toast(context, '계획 이름 변경 완료');
     });
   }
 
@@ -153,10 +243,11 @@ class _PlanListScreenState extends State<PlanListScreen> {
       Semantics(
         hint: '계획 일정 보기',
         child: ListTile(
-          contentPadding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+          contentPadding: EdgeInsets.fromLTRB(12, 8, 4, 8),
           onTap: busy == plan.id ? null : () => openSchedule(plan),
-          title: Text(
+          title: planNameText(
             plan.name,
+            ai: plan.ai,
             style: TextStyle(
               fontWeight: FontWeight.w700,
               fontSize: plan.active ? 17 : 15,
@@ -164,7 +255,7 @@ class _PlanListScreenState extends State<PlanListScreen> {
             ),
           ),
           subtitle: Padding(
-            padding: const EdgeInsets.only(top: 6),
+            padding: EdgeInsets.only(top: 6),
             child: HelpText(
               '${isoDay(plan.start)} ~ ${isoDay(plan.end)}\n'
               '${plan.days}일 배정 · ${durationLabel(plan.totalMinutes)}',
@@ -173,17 +264,19 @@ class _PlanListScreenState extends State<PlanListScreen> {
           trailing: PopupMenuButton<_PlanAction>(
             tooltip: '${plan.name} 더보기',
             enabled: busy == null,
-            icon: const Icon(Icons.more_horiz_rounded),
+            icon: Icon(Icons.more_horiz_rounded),
             onSelected: (action) => switch (action) {
               _PlanAction.activate => use(plan),
+              _PlanAction.rename => rename(plan),
               _PlanAction.delete => remove(plan),
             },
             itemBuilder: (context) => [
               if (!plan.active)
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: _PlanAction.activate,
                   child: Text('이 계획 사용'),
                 ),
+              PopupMenuItem(value: _PlanAction.rename, child: Text('이름 바꾸기')),
               PopupMenuItem(
                 value: _PlanAction.delete,
                 child: Text(
@@ -195,22 +288,21 @@ class _PlanListScreenState extends State<PlanListScreen> {
           ),
         ),
       ),
-      if (busy == plan.id)
-        const LinearProgressIndicator(semanticsLabel: '처리하는 중'),
+      if (busy == plan.id) LinearProgressIndicator(semanticsLabel: '처리하는 중'),
     ],
   );
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('저장한 계획')),
+    appBar: AppBar(title: Text('저장한 계획')),
     body: SafeArea(
       child: FutureBuilder<List<PlanSummary>>(
         future: plans,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done && !snap.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return Center(child: CircularProgressIndicator());
           }
-          final list = snap.data ?? const <PlanSummary>[];
+          final list = snap.data ?? <PlanSummary>[];
           final active = list.where((plan) => plan.active);
           final archived = list.where((plan) => !plan.active).toList();
           return ScrollBody(
@@ -226,14 +318,14 @@ class _PlanListScreenState extends State<PlanListScreen> {
                   onTap: reload,
                 )
               else if (list.isEmpty)
-                const EmptyPanel(
+                EmptyPanel(
                   Icons.calendar_month_outlined,
                   '아직 저장한 계획이 없어요',
                   '학습계획 만들기나 학습 상담에서 계획을 만들어 저장해 보세요.',
                 )
               else ...[
                 if (active.isNotEmpty) ...[
-                  const Heading('사용 중인 계획'),
+                  Heading('사용 중인 계획'),
                   for (final plan in active)
                     Material(
                       key: ValueKey('active-plan-card-${plan.id}'),
@@ -243,9 +335,9 @@ class _PlanListScreenState extends State<PlanListScreen> {
                       child: _tile(plan),
                     ),
                 ] else
-                  const HelpText('사용 중인 계획이 없어요. 더보기에서 사용할 계획을 고를 수 있어요.'),
+                  HelpText('사용 중인 계획이 없어요. 더보기에서 사용할 계획을 고를 수 있어요.'),
                 if (archived.isNotEmpty) ...[
-                  const Heading('보관한 계획'),
+                  Heading('보관한 계획'),
                   for (final (index, plan) in archived.indexed) ...[
                     if (index > 0) const Divider(height: 1),
                     _tile(plan),
@@ -349,7 +441,7 @@ class _PlanScheduleScreenState extends State<_PlanScheduleScreen> {
                             label: const Text('계획 기간 수정'),
                           )
                         else if (p.byDay.isNotEmpty)
-                          const Padding(
+                          Padding(
                             padding: EdgeInsets.only(top: 8),
                             child: HelpText(scheduleServerMessage),
                           ),
@@ -381,7 +473,7 @@ class _PlanScheduleScreenState extends State<_PlanScheduleScreen> {
                               durationLabel(
                                 tasks.fold(0, (n, t) => n + t.minutes),
                               ),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: blue,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
