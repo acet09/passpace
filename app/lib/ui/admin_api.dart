@@ -47,6 +47,8 @@ class AdminApi extends ChangeNotifier {
     '/reviews/recovery-report',
     '/reviews/reset',
     '/reviews/subject-backfill/status',
+    '/rejudge/targets', // [11-29] 네이버 본문 재판정
+    '/rejudge/status',
   };
   static const _writes = {
     '/exam',
@@ -70,6 +72,8 @@ class AdminApi extends ChangeNotifier {
     '/reviews/subject-backfill',
     '/reviews/subject-backfill/auto',
     '/reviews/subject-backfill/stop',
+    '/rejudge/start', // [11-29] 네이버 본문 재판정
+    '/rejudge/cancel',
   };
   bool get accessible => !_disposed && !_forbidden && showsAdminPage(session);
   @override

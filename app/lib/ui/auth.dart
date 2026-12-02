@@ -9,6 +9,7 @@ import '../data/session.dart';
 import 'account_withdrawal.dart';
 import 'admin_link.dart';
 import 'auth_intro.dart';
+import '../main.dart' show setDarkMode;
 import 'design.dart';
 import 'profile_edit.dart';
 
@@ -26,7 +27,7 @@ bool _validateAndReveal(FormState form) {
 
 class AuthScreen extends StatefulWidget {
   final Session session;
-  const AuthScreen(this.session, {super.key});
+  AuthScreen(this.session, {super.key});
   @override
   State<AuthScreen> createState() => _AuthScreenState();
 }
@@ -84,31 +85,31 @@ class _AuthScreenState extends State<AuthScreen> {
       child: ScrollBody(
         children: [
           if (MediaQuery.viewInsetsOf(context).bottom == 0) ...[
-            const Align(alignment: Alignment.centerLeft, child: Brand()),
-            const SizedBox(height: 8),
+            Align(alignment: Alignment.centerLeft, child: Brand()),
+            SizedBox(height: 8),
           ],
-          const SizedBox(height: 12),
-          const PageTitle('계정 로그인'),
-          const SizedBox(height: 18),
+          SizedBox(height: 12),
+          PageTitle('계정 로그인'),
+          SizedBox(height: 18),
           if (success != null)
             Semantics(
               liveRegion: true,
               child: Padding(
-                padding: const EdgeInsets.only(bottom: 14),
+                padding: EdgeInsets.only(bottom: 14),
                 child: Pane(
-                  color: const Color(0xffeaf6f0),
+                  color: (pal.dark ? Color(0xff13261f) : Color(0xffeaf6f0)),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.check_circle_outline_rounded,
                         color: green,
                         size: 22,
                       ),
-                      const SizedBox(width: 10),
+                      SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           success!,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: green,
                             fontSize: 13,
                             height: 1.5,
@@ -126,7 +127,7 @@ class _AuthScreenState extends State<AuthScreen> {
               onPressed: widget.session.withdrawing
                   ? null
                   : widget.session.retryWithdrawalCleanup,
-              child: const Text('기기 정보 정리 다시 시도'),
+              child: Text('기기 정보 정리 다시 시도'),
             ),
           Form(
             key: form,
@@ -136,30 +137,27 @@ class _AuthScreenState extends State<AuthScreen> {
                   TextFormField(
                     controller: id,
                     enabled: !busy,
-                    autofillHints: const [AutofillHints.username],
+                    autofillHints: [AutofillHints.username],
                     autocorrect: false,
                     textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: '아이디',
                       prefixIcon: Icon(Icons.person_outline_rounded, size: 21),
                     ),
                     validator: (v) =>
                         (v ?? '').trim().isEmpty ? '아이디를 입력해 주세요.' : null,
                   ),
-                  const SizedBox(height: 13),
+                  SizedBox(height: 13),
                   TextFormField(
                     controller: password,
                     enabled: !busy,
-                    autofillHints: const [AutofillHints.password],
+                    autofillHints: [AutofillHints.password],
                     obscureText: hidden,
                     textInputAction: TextInputAction.done,
                     onFieldSubmitted: (_) => enter(),
                     decoration: InputDecoration(
                       labelText: '비밀번호',
-                      prefixIcon: const Icon(
-                        Icons.lock_outline_rounded,
-                        size: 21,
-                      ),
+                      prefixIcon: Icon(Icons.lock_outline_rounded, size: 21),
                       suffixIcon: IconButton(
                         tooltip: hidden ? '비밀번호 보기' : '비밀번호 숨기기',
                         onPressed: busy
@@ -181,27 +179,27 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
           ),
           if (error != null) AlertText(error!),
-          const SizedBox(height: 21),
+          SizedBox(height: 21),
           PrimaryAction('로그인', enter, busy: busy),
-          const SizedBox(height: 12),
+          SizedBox(height: 12),
           OutlinedButton(
             onPressed: busy ? null : register,
-            child: const Text('회원가입'),
+            child: Text('회원가입'),
           ),
           if (MediaQuery.viewInsetsOf(context).bottom == 0) ...[
-            const SizedBox(height: 6),
+            SizedBox(height: 6),
             Align(
               alignment: Alignment.center,
               child: TextButton.icon(
                 onPressed: busy
                     ? null
                     : () => showConnection(context, widget.session),
-                icon: const Icon(Icons.tune_rounded, size: 18),
-                label: const Text('서버 연결 설정'),
+                icon: Icon(Icons.tune_rounded, size: 18),
+                label: Text('서버 연결 설정'),
               ),
             ),
-            const SizedBox(height: 10),
-            const AuthIntro(),
+            SizedBox(height: 10),
+            AuthIntro(),
           ],
         ],
       ),
@@ -211,7 +209,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
 class SignupScreen extends StatefulWidget {
   final PassApi api;
-  const SignupScreen(this.api, {super.key});
+  SignupScreen(this.api, {super.key});
   @override
   State<SignupScreen> createState() => _SignupScreenState();
 }
@@ -221,6 +219,37 @@ class _SignupScreenState extends State<SignupScreen> {
   final fields = List.generate(5, (_) => TextEditingController());
   String? major, error;
   bool busy = false, hidden = true;
+
+  /// [12-02] 아이디 중복 확인 결과: 확인한 아이디, 쓸 수 있는가, 안내 문구.
+  String? checkedId, idMessage;
+  bool idAvailable = false, checkingId = false;
+
+  Future<void> checkId() async {
+    final id = fields[0].text.trim();
+    if (checkingId || id.isEmpty) return;
+    setState(() => checkingId = true);
+    try {
+      final result = await widget.api.checkLoginId(id);
+      if (!mounted) return;
+      setState(() {
+        checkedId = id;
+        idAvailable = result.available;
+        idMessage = result.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        checkedId = id;
+        idAvailable = false;
+        idMessage = e is ApiError && e.status == 404
+            ? '이 서버는 중복 확인을 지원하지 않아요. 가입할 때 확인됩니다.'
+            : friendly(e);
+      });
+    } finally {
+      if (mounted) setState(() => checkingId = false);
+    }
+  }
+
   @override
   void dispose() {
     for (final f in fields) {
@@ -287,7 +316,7 @@ class _SignupScreenState extends State<SignupScreen> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: Scaffold(
-      appBar: AppBar(title: const Text('회원가입')),
+      appBar: AppBar(title: Text('회원가입')),
       body: SafeArea(
         child: Column(
           children: [
@@ -328,11 +357,34 @@ class _SignupScreenState extends State<SignupScreen> {
                               decoration: InputDecoration(
                                 labelText: label,
                                 helperText: i == 0
-                                    ? '영문·숫자·밑줄 4~20자'
+                                    ? (checkedId == fields[0].text.trim() &&
+                                              idMessage != null
+                                          ? '${idAvailable ? '✓ ' : ''}$idMessage'
+                                          : '영문·숫자·밑줄 4~20자')
                                     : i == 1
                                     ? '8~50자 입력'
                                     : null,
-                                suffixIcon: i == 1
+                                helperStyle:
+                                    i == 0 &&
+                                        checkedId == fields[0].text.trim() &&
+                                        idMessage != null
+                                    ? TextStyle(
+                                        color: idAvailable
+                                            ? Color(0xFF15803D)
+                                            : Color(0xFFB91C1C),
+                                        fontWeight: FontWeight.w600,
+                                      )
+                                    : null,
+                                suffixIcon: i == 0
+                                    ? TextButton(
+                                        onPressed: busy || checkingId
+                                            ? null
+                                            : checkId,
+                                        child: Text(
+                                          checkingId ? '확인 중' : '중복 확인',
+                                        ),
+                                      )
+                                    : i == 1
                                     ? IconButton(
                                         tooltip: hidden
                                             ? '가입 비밀번호 보기'
@@ -353,14 +405,12 @@ class _SignupScreenState extends State<SignupScreen> {
                               ),
                               validator: (v) => validate(i, v),
                             ),
-                            const FieldGap(),
+                            FieldGap(),
                           ],
                           DropdownButtonFormField<String>(
                             isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: '전공 구분',
-                            ),
-                            items: majors.entries
+                            decoration: InputDecoration(labelText: '전공 구분'),
+                            items: majorChoices.entries
                                 .map(
                                   (e) => DropdownMenuItem(
                                     value: e.key,
@@ -374,8 +424,8 @@ class _SignupScreenState extends State<SignupScreen> {
                             validator: (v) =>
                                 v == null ? '전공 구분을 선택해 주세요.' : null,
                           ),
-                          const SizedBox(height: 10),
-                          const HelpText('선택한 전공 구분은 학습계획과 상담에 활용해요.'),
+                          SizedBox(height: 10),
+                          HelpText('선택한 전공 구분은 학습계획과 상담에 활용해요.'),
                         ],
                       ),
                     ),
@@ -399,7 +449,7 @@ Future<void> showConnection(BuildContext context, Session session) =>
 
 class _Connection extends StatefulWidget {
   final Session session;
-  const _Connection(this.session);
+  _Connection(this.session);
   @override
   State<_Connection> createState() => _ConnectionState();
 }
@@ -431,40 +481,48 @@ class _ConnectionState extends State<_Connection> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('서버 연결')),
+    appBar: AppBar(title: Text('서버 연결')),
     body: SafeArea(
       child: ScrollBody(
         children: [
-          const Heading('팀 서버 주소'),
-          const HelpText('같은 서버에 연결하면 웹의 계정과 학습계획을 앱에서 사용할 수 있어요.'),
-          const SizedBox(height: 19),
+          Heading('팀 서버 주소'),
+          HelpText('같은 서버에 연결하면 웹의 계정과 학습계획을 앱에서 사용할 수 있어요.'),
+          SizedBox(height: 19),
           TextField(
             controller: field,
             keyboardType: TextInputType.url,
             autocorrect: false,
-            decoration: const InputDecoration(labelText: '서버 주소'),
+            decoration: InputDecoration(labelText: '서버 주소'),
             onSubmitted: (_) => save(),
           ),
-          if (kDebugMode) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              children: [
+          SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            children: [
+              ActionChip(
+                label: Text('서버 연결'),
+                onPressed: () => setState(() => field.text = teamServerOrigin),
+              ),
+              if (kDebugMode) ...[
                 ActionChip(
-                  label: const Text('에뮬레이터'),
+                  label: Text('에뮬레이터'),
                   onPressed: () => setState(() => field.text = emulatorOrigin),
                 ),
                 ActionChip(
-                  label: const Text('USB 연결'),
+                  label: Text('USB 연결'),
                   onPressed: () => setState(() => field.text = usbOrigin),
                 ),
               ],
+            ],
+          ),
+          SizedBox(height: 10),
+          HelpText('서버 연결은 팀 서버(도커)에 연결해요. Tailscale을 켜 두세요.'),
+          if (kDebugMode)
+            HelpText(
+              '에뮬레이터·USB 연결은 내 PC의 IntelliJ 서버에 연결해요. USB 연결은 PC에서 서버 켜기를 실행한 뒤 사용하세요.',
             ),
-            const SizedBox(height: 10),
-            const HelpText('USB 연결은 PC에서 서버 켜기를 실행한 뒤 사용하세요.'),
-          ],
           if (error != null) AlertText(error!),
-          const SizedBox(height: 21),
+          SizedBox(height: 21),
           PrimaryAction('연결 주소 저장', save, busy: busy),
         ],
       ),
@@ -475,7 +533,7 @@ class _ConnectionState extends State<_Connection> {
 class ProfileScreen extends StatelessWidget {
   final Session session;
   final Future<bool> Function()? prepareWithdrawal;
-  const ProfileScreen(this.session, {super.key, this.prepareWithdrawal});
+  ProfileScreen(this.session, {super.key, this.prepareWithdrawal});
   @override
   Widget build(BuildContext context) {
     final p = session.user!;
@@ -496,29 +554,43 @@ class ProfileScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PageTitle(p.name),
-              const SizedBox(height: 16),
+              SizedBox(height: 16),
               _InfoRow('아이디', p.id),
-              const SizedBox(height: 12),
+              SizedBox(height: 12),
               _InfoRow('이메일', p.email),
-              const SizedBox(height: 12),
+              SizedBox(height: 12),
               _InfoRow('전공 구분', p.major),
-              const SizedBox(height: 8),
+              SizedBox(height: 8),
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton.icon(
                   onPressed: edit,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('회원정보 수정'),
+                  icon: Icon(Icons.edit_outlined, size: 18),
+                  label: Text('회원정보 수정'),
                 ),
               ),
             ],
           ),
         ),
         if (showsAdminPage(session)) ...[
-          const Heading('관리자'),
+          Heading('관리자'),
           Pane(padding: 0, child: AdminPageLink(session)),
         ],
-        const Heading('계정 설정'),
+        Heading('화면'),
+        Pane(
+          padding: 4,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: darkMode,
+            builder: (context, on, _) => SwitchListTile(
+              key: ValueKey('dark-mode-switch'),
+              title: Text('다크 모드'),
+              subtitle: Text('어두운 화면으로 봐요'),
+              value: on,
+              onChanged: setDarkMode,
+            ),
+          ),
+        ),
+        Heading('계정 설정'),
         OutlinedButton.icon(
           onPressed: () async {
             try {
@@ -555,10 +627,7 @@ class _InfoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, b) {
-      final name = Text(
-        label,
-        style: const TextStyle(color: muted, fontSize: 14),
-      );
+      final name = Text(label, style: TextStyle(color: muted, fontSize: 14));
       final content = Text(
         value,
         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),

@@ -163,18 +163,19 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
     if (data == null) {
       return Text(
         subjectLoading ? '상태를 불러오는 중…' : '상태를 불러와 주세요.',
-        style: const TextStyle(color: muted),
+        style: TextStyle(color: muted),
       );
     }
     if (data['tableReady'] == false) {
-      return const Text(
-        '서버 DB에 과목 언급 테이블이 없어요. db/10_review_subject_mentions.sql 실행 후 다시 확인해 주세요.',
+      return Text(
+        '서버 DB에 과목 언급 테이블이 없어요. db/01_schema.sql 실행 후 다시 확인해 주세요.',
         style: TextStyle(color: muted, height: 1.6),
       );
     }
     final running = data['running'] == true;
     final auto = data['autoRunning'] == true;
-    final done = adminNumber(data['done']), target = adminNumber(data['target']);
+    final done = adminNumber(data['done']),
+        target = adminNumber(data['target']);
     return Pane(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -200,13 +201,13 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
             ),
             Text(
               '과목 언급 나온 후기 ${adminText(data['reviewsWithMentions'])} · 저장 ${adminText(data['savedRows'])}줄',
-              style: const TextStyle(color: muted, height: 1.7),
+              style: TextStyle(color: muted, height: 1.7),
             ),
             if (data['current'] != null) ...[
               const SizedBox(height: 8),
               Text(
                 '지금 읽는 글: ${readableUrl(data['current'])}',
-                style: const TextStyle(fontSize: 12, color: muted, height: 1.5),
+                style: TextStyle(fontSize: 12, color: muted, height: 1.5),
               ),
             ],
           ],
@@ -215,7 +216,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
             '남은 후기 약 ${adminText(data['remaining'])}건',
             style: const TextStyle(height: 1.6),
           ),
-          const Text(
+          Text(
             'velog·티스토리 후기 중 과목 언급이 없고, 이번 서버 실행에서 아직 확인하지 않은 글 (서버를 다시 켜면 다시 늘어날 수 있어요)',
             style: TextStyle(fontSize: 12, color: muted, height: 1.5),
           ),
@@ -223,7 +224,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
             const SizedBox(height: 8),
             Text(
               '자동 실행 기록: ${data['autoMessage']}',
-              style: const TextStyle(fontSize: 12, color: muted, height: 1.5),
+              style: TextStyle(fontSize: 12, color: muted, height: 1.5),
             ),
           ],
           TextButton(
@@ -258,9 +259,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
           ? result.whereType<Map>().map((e) => Json.from(e)).toList()
           : <Json>[];
       await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => _ReferenceResultScreen(lines),
-        ),
+        MaterialPageRoute<void>(builder: (_) => _ReferenceResultScreen(lines)),
       );
     } catch (e) {
       if (mounted) setState(() => error = e);
@@ -296,7 +295,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(description, style: const TextStyle(color: muted, height: 1.6)),
+        Text(description, style: TextStyle(color: muted, height: 1.6)),
         const SizedBox(height: 10),
         OutlinedButton(
           onPressed: busy != null ? null : () => run(title, path, description),
@@ -338,11 +337,11 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
             action(
               '자격증 정보 수집',
               '/cert-info',
-              '공공 API에서 정보처리기사·산업안전기사의 시험 방식·문항 수·시간·합격 기준과 최근 회차별 합격률, 산업안전기사·빅데이터분석기사 시험일정을 가져와요. 응시료와 SQLD·ADsP·컴활·전산회계 정보는 수집 경로가 없어 미리 넣어 둔 값(db/14·15)을 그대로 써요.',
+              '공공 API에서 정보처리기사·산업안전기사의 시험 방식·문항 수·시간·합격 기준과 최근 회차별 합격률, 산업안전기사·빅데이터분석기사 시험일정을 가져와요. 응시료와 SQLD·ADsP·컴활·전산회계 정보는 수집 경로가 없어 미리 넣어 둔 값(db/02_seed.sql)을 그대로 써요.',
             ),
           ]),
           AdminSection('후기 기반 참고시간', info: 'reference', [
-            const Text(
+            Text(
               '합격 후기로 자격증별 총 공부시간(중앙값)을 계산해요. 학습계획의 기준값이에요. 결과는 표로 보여 줘요.',
               style: TextStyle(color: muted, height: 1.6),
             ),
@@ -356,7 +355,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
             ),
           ]),
           AdminSection('과목 언급 채우기', info: 'subject', [
-            const Text(
+            Text(
               '저장된 후기를 다시 읽어 과목별 시간·비율·난이도 언급을 모아요. 과목별 학습량의 재료이며, 아직 계산에는 쓰지 않아요. 새로 수집하는 후기는 자동으로 채워져요.',
               style: TextStyle(color: muted, height: 1.6),
             ),
@@ -430,17 +429,15 @@ class _ReferenceResultScreenState extends State<_ReferenceResultScreen> {
   bool allMajors = false;
   static const _exams = {'WRITTEN': '필기', 'PRACTICAL': '실기'};
   static const _majors = {'MAJOR': '전공', 'NON_MAJOR': '비전공'};
-  /// CERTIFICATIONS.certification_id → 이름 (db/03·09 기준)
-  static const _certs = {
-    1: '정보처리기사',
-    2: 'SQLD',
-    3: '컴활 1급',
-    4: 'ADsP',
-  };
+
+  /// CERTIFICATIONS.certification_id → 이름 (db/02_seed.sql 기준)
+  static const _certs = {1: '정보처리기사', 2: 'SQLD', 3: '컴활 1급', 4: 'ADsP'};
 
   static String _cert(Object? id) {
     final name = id is num ? _certs[id.toInt()] : null;
-    return name == null ? '자격증 ${adminText(id)}' : '자격증 ${adminText(id)}($name)';
+    return name == null
+        ? '자격증 ${adminText(id)}'
+        : '자격증 ${adminText(id)}($name)';
   }
 
   @override
@@ -463,7 +460,7 @@ class _ReferenceResultScreenState extends State<_ReferenceResultScreen> {
             ),
             Text(
               '실측값 저장 $verified줄 / 표시 ${rows.length}줄 (전체 ${widget.lines.length}줄)',
-              style: const TextStyle(color: muted, height: 1.6),
+              style: TextStyle(color: muted, height: 1.6),
             ),
             const SizedBox(height: 12),
             for (final l in rows)
@@ -491,11 +488,19 @@ class _ReferenceResultScreenState extends State<_ReferenceResultScreen> {
                         Text(
                           '네이버 비교 ${adminText(l['naverCount'])}건 · 중앙값 ${adminText(l['naverMedian'])}시간'
                           '${adminNumber(l['naverUsed']) > 0 ? ' · 이 중 ${adminText(l['naverUsed'])}건 보충' : ''}',
-                          style: const TextStyle(fontSize: 12, color: blue, height: 1.5),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: blue,
+                            height: 1.5,
+                          ),
                         ),
                       Text(
                         adminText(l['result']),
-                        style: const TextStyle(fontSize: 12, color: muted, height: 1.5),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: muted,
+                          height: 1.5,
+                        ),
                       ),
                     ],
                   ),

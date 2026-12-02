@@ -16,7 +16,17 @@ public enum ReviewSite {
     /** 글 주소: https://velog.io/@아이디/글주소 */
     VELOG("velog", Pattern.compile("^https://velog\\.io/@[^/?#]+/[^/?#]+$")),
     /** 글 주소: https://블로그.tistory.com/123 또는 /entry/제목 (관리·검색·카테고리 페이지 제외) */
-    TISTORY("tistory", Pattern.compile("^https://[a-z0-9-]+\\.tistory\\.com/(?:\\d+|entry/[^?#]+)$"));
+    TISTORY("tistory", Pattern.compile("^https://[a-z0-9-]+\\.tistory\\.com/(?:\\d+|entry/[^?#]+)$")),
+    /**
+     * [12-01] 시나공 시험후기 게시판 글: https://www.sinagong.co.kr/community/게시판코드/exam-reviews/글번호
+     * 게시판이 자격증·필기/실기별로 나뉘어 있다 (컴활 1·2급, 정보처리기사 필기). robots.txt 는 글을 허용하고 댓글 경로만 금지
+     */
+    SINAGONG("sinagong", Pattern.compile("^https://www\\.sinagong\\.co\\.kr/community/\\d+/exam-reviews/\\d+$")),
+    /** [12-01] 맞추다 합격 수기 글: https://www.machuda.kr/story/글번호 (목록은 스크립트로 그려져 글 주소 직접 등록만 지원) */
+    MACHUDA("machuda", Pattern.compile("^https://www\\.machuda\\.kr/story/\\d+$"));
+
+    /** 시나공 시험후기 목록 주소 (쪽 번호는 ?page=N) */
+    public static final Pattern SINAGONG_BOARD = Pattern.compile("^/community/\\d+/exam-reviews/?$");
 
     private final String providerName;
     private final Pattern postUrl;
@@ -42,6 +52,8 @@ public enum ReviewSite {
         host = host.toLowerCase();
         if (host.equals("velog.io") || host.equals("v2.velog.io")) return Optional.of(VELOG);
         if (host.endsWith(".tistory.com") && !host.equals("www.tistory.com")) return Optional.of(TISTORY);
+        if (host.equals("www.sinagong.co.kr")) return Optional.of(SINAGONG);
+        if (host.equals("www.machuda.kr")) return Optional.of(MACHUDA);
         return Optional.empty();
     }
 
@@ -54,6 +66,7 @@ public enum ReviewSite {
      * 작성자 구분값 (해시 전 원본, 저장하지 않음)
      *  velog   → 주소의 @아이디
      *  tistory → 블로그 하위도메인
+     *  시나공·맞추다 → 주소에 작성자가 없어 글마다 다른 값(주소 경로)을 쓴다 = 글 1편을 1표본으로 센다
      */
     public String authorKey(String asciiUrl) {
         URI uri = URI.create(asciiUrl);
@@ -61,6 +74,7 @@ public enum ReviewSite {
             String[] parts = uri.getRawPath().split("/");
             return parts.length > 1 ? parts[1].toLowerCase() : null;
         }
+        if (this == SINAGONG || this == MACHUDA) return providerName + uri.getRawPath();
         String host = uri.getHost().toLowerCase();
         return host.substring(0, host.indexOf('.'));
     }

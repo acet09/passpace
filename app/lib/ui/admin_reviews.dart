@@ -88,7 +88,7 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
       children: [
         Text(
           '전체 ${adminText(data?['total'])}건 · ${page + 1} / $pages쪽',
-          style: const TextStyle(color: muted, height: 1.6),
+          style: TextStyle(color: muted, height: 1.6),
         ),
         Wrap(
           spacing: 12,
@@ -125,7 +125,7 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
               title: const Text('조회 조건'),
               subtitle: Text(
                 '${adminSources[applied['source']]} · ${adminCertificates[applied['cert']]}',
-                style: const TextStyle(color: muted, fontSize: 12),
+                style: TextStyle(color: muted, fontSize: 12),
               ),
               children: [
                 AdminChoice(
@@ -234,23 +234,17 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
                               children: [
                                 Text(
                                   '#${adminText(r['reviewId'])}',
-                                  style: const TextStyle(
-                                    color: muted,
-                                    fontSize: 12,
-                                  ),
+                                  style: TextStyle(color: muted, fontSize: 12),
                                 ),
                                 Text(
                                   adminSources[r['source']] ??
                                       adminText(r['source']),
-                                  style: const TextStyle(
-                                    color: muted,
-                                    fontSize: 12,
-                                  ),
+                                  style: TextStyle(color: muted, fontSize: 12),
                                 ),
                                 Text(
                                   adminStatuses[r['reviewStatus']] ??
                                       adminText(r['reviewStatus']),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: blue,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
@@ -275,19 +269,19 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
                               adminText(r['evidenceText']),
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: muted, height: 1.6),
+                              style: TextStyle(color: muted, height: 1.6),
                             ),
                             const SizedBox(height: 10),
                             Text(
                               '후기 학습량 · ${adminText(r['prepDays'])}일 / 하루 ${adminText(r['dailyMinutes'])}분 / 총 ${adminText(r['totalHours'])}시간',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: muted,
                                 fontSize: 12,
                                 height: 1.6,
                               ),
                             ),
                             const SizedBox(height: 6),
-                            const Text(
+                            Text(
                               '상세 보기',
                               style: TextStyle(
                                 color: blue,

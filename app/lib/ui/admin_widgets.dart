@@ -65,7 +65,10 @@ class AdminSection extends StatelessWidget {
             Flexible(
               child: Text(
                 title,
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             if (info != null) ...[
@@ -345,7 +348,7 @@ class AdminValueTree extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: const TextStyle(color: muted, fontSize: 12)),
+                Text(label, style: TextStyle(color: muted, fontSize: 12)),
                 const SizedBox(height: 4),
                 SelectableText(
                   _displayValue(e.value),
@@ -360,7 +363,7 @@ class AdminValueTree extends StatelessWidget {
     if (value is List) {
       final list = value as List;
       if (list.isEmpty) {
-        return const Padding(
+        return Padding(
           padding: EdgeInsets.all(12),
           child: Text('표시할 항목이 없습니다.', style: TextStyle(color: muted)),
         );
@@ -436,7 +439,7 @@ class _AdminAccessGateState extends State<AdminAccessGate> {
         ? widget.child
         : Scaffold(
             appBar: AppBar(title: const Text('관리자 접근 확인')),
-            body: const SafeArea(
+            body: SafeArea(
               child: ScrollBody(
                 children: [
                   AlertText('관리자 권한이 없거나 로그인이 만료되었어요. 뒤로 돌아가 로그인 정보를 확인해 주세요.'),

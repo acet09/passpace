@@ -62,6 +62,9 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
       final matches = switch (site) {
         'velog' => host == 'velog.io' || host.endsWith('.velog.io'),
         'tistory' => host == 'tistory.com' || host.endsWith('.tistory.com'),
+        // [12-01] 시나공 시험후기 게시판·글, 맞추다 합격 수기 글
+        'sinagong' => host == 'www.sinagong.co.kr',
+        'machuda' => host == 'www.machuda.kr',
         _ => host == 'search.naver.com',
       };
       return matches &&
@@ -160,7 +163,13 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
               AdminChoice(
                 '사이트',
                 site,
-                const {'velog': 'velog', 'tistory': '티스토리', 'naver': '네이버'},
+                const {
+                  'velog': 'velog',
+                  'tistory': '티스토리',
+                  'naver': '네이버',
+                  'sinagong': '시나공',
+                  'machuda': '맞추다',
+                },
                 blocked
                     ? null
                     : (v) => setState(() {
@@ -168,16 +177,19 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
                         filter.clear();
                       }),
               ),
-              TextField(
-                controller: keyword,
-                enabled: !blocked,
-                maxLength: 50,
-                decoration: const InputDecoration(
-                  labelText: '검색어',
-                  hintText: '예: 정보처리기사 실기 합격',
+              // [12-01] 시나공·맞추다는 검색어 없이 주소만 등록한다
+              if (site != 'sinagong' && site != 'machuda') ...[
+                TextField(
+                  controller: keyword,
+                  enabled: !blocked,
+                  maxLength: 50,
+                  decoration: const InputDecoration(
+                    labelText: '검색어',
+                    hintText: '예: 정보처리기사 실기 합격',
+                  ),
                 ),
-              ),
-              PrimaryAction('검색어 추가', blocked ? null : () => add(false)),
+                PrimaryAction('검색어 추가', blocked ? null : () => add(false)),
+              ],
               if (site != 'naver') ...[
                 const SizedBox(height: 18),
                 TextField(
@@ -186,9 +198,13 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
                   minLines: 2,
                   maxLines: 5,
                   keyboardType: TextInputType.multiline,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: '수집 주소',
-                    helperText: '글 주소·velog 검색·태그·티스토리 RSS를 줄마다 입력해 주세요.',
+                    helperText: switch (site) {
+                      'sinagong' => '시나공 시험후기 게시판 주소나 글 주소를 줄마다 입력해 주세요.',
+                      'machuda' => '맞추다 합격 수기 글 주소(/story/번호)를 줄마다 입력해 주세요.',
+                      _ => '글 주소·velog 검색·태그·티스토리 RSS를 줄마다 입력해 주세요.',
+                    },
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -211,12 +227,9 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
               if (loading)
                 const AdminLoading()
               else ...[
-                Text(
-                  '${values.length}개 표시',
-                  style: const TextStyle(color: muted),
-                ),
+                Text('${values.length}개 표시', style: TextStyle(color: muted)),
                 if (values.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
                     child: Text(
                       '조건에 맞는 등록 항목이 없습니다.',
@@ -229,7 +242,9 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
                       (site == 'velog' &&
                           (uri.path.startsWith('/search') ||
                               uri.path.startsWith('/tags'))) ||
-                      uri.path.endsWith('/rss');
+                      uri.path.endsWith('/rss') ||
+                      (site == 'sinagong' &&
+                          uri.path.endsWith('/exam-reviews'));
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Column(
@@ -245,7 +260,7 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
                         const SizedBox(height: 6),
                         SelectableText(
                           url,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: muted,
                             fontSize: 12,
                             height: 1.5,
@@ -284,7 +299,7 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
               ],
             ]),
             AdminSection('후기 후보 확인', [
-              const Text(
+              Text(
                 '기존 수집 범위에서 후보를 탐색합니다. 미리보기는 후기를 저장하지 않습니다.',
                 style: TextStyle(color: muted, height: 1.6),
               ),

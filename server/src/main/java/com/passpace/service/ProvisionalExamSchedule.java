@@ -31,6 +31,22 @@ public final class ProvisionalExamSchedule {
             date = LocalDate.of(2027, 3, 7);
             basis = "2026 SQLD 제60회 시험일(3월 7일)의 월/일을 2027년에 가상 적용";
             url = "https://www.dataq.or.kr/";
+        } else if (certificationName.contains("빅데이터분석기사") && certificationName.contains("실기")) {
+            date = LocalDate.of(2027, 6, 20);
+            basis = "2026 빅데이터분석기사 제12회 실기 시험일(6월 20일)의 월/일을 2027년에 가상 적용";
+            url = "https://www.dataq.or.kr/";
+        } else if (certificationName.contains("빅데이터분석기사")) {
+            date = LocalDate.of(2027, 4, 4);
+            basis = "2026 빅데이터분석기사 제12회 필기 시험일(4월 4일)의 월/일을 2027년에 가상 적용";
+            url = "https://www.dataq.or.kr/";
+        } else if (certificationName.contains("산업안전기사") && certificationName.contains("실기")) {
+            date = LocalDate.of(2027, 5, 6);
+            basis = "2026 기사 1회 실기 시험기간 마지막 날(5월 6일)을 2027년에 가상 적용";
+            url = "https://www.q-net.or.kr/";
+        } else if (certificationName.contains("산업안전기사")) {
+            date = LocalDate.of(2027, 3, 3);
+            basis = "2026 기사 1회 필기 시험기간 마지막 날(3월 3일)을 2027년에 가상 적용";
+            url = "https://www.q-net.or.kr/";
         } else if (certificationName.contains("정보처리기사") && certificationName.contains("실기")) {
             date = LocalDate.of(2027, 5, 6);
             basis = "2026 기사 1회 실기 시험기간 마지막 날(5월 6일)을 2027년에 가상 적용";

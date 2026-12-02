@@ -13,15 +13,15 @@ typedef _LegendEntry = ({String name, Color color});
 _LegendEntry _legendEntry(StudySubjectSlice subject) =>
     (name: subject.name, color: subject.color ?? muted);
 
-const _plotInset = 5.0;
-const _plotHeight = 150.0;
+final _plotInset = 5.0;
+final _plotHeight = 150.0;
 double _plotWidth(double width) => math.max(1.0, width - _plotInset * 2);
 
 class StudyChart extends StatefulWidget {
   final StudyStats stats;
   final Widget? breakdown;
   final Map<DateTime, List<StudySubjectSlice>>? subjectsByDay;
-  const StudyChart(this.stats, {super.key, this.breakdown, this.subjectsByDay});
+  StudyChart(this.stats, {super.key, this.breakdown, this.subjectsByDay});
   @override
   State<StudyChart> createState() => _StudyChartState();
 }
@@ -96,25 +96,34 @@ class _StudyChartState extends State<StudyChart> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 '총 공부 시간',
                 style: TextStyle(color: muted, fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 6),
+              SizedBox(height: 6),
               Text(
                 durationLabel(stats.totalMinutes),
-                key: const ValueKey('study-total'),
-                style: const TextStyle(
+                key: ValueKey('study-total'),
+                style: TextStyle(
                   fontSize: 32,
                   fontWeight: FontWeight.w800,
                   color: ink,
                   letterSpacing: -.7,
                 ),
               ),
+              // [12-02] 완료율: 이 기간에 배정된 할 일 중 배정 시간을 다 채운 비율
+              if (stats.completionRate case final rate?) ...[
+                SizedBox(height: 6),
+                Text(
+                  '계획 완료율 ${rate % 1 == 0 ? rate.toInt() : rate}%',
+                  key: ValueKey('study-completion-rate'),
+                  style: TextStyle(color: muted, fontWeight: FontWeight.w600),
+                ),
+              ],
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: 12),
         Pane(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -125,7 +134,7 @@ class _StudyChartState extends State<StudyChart> {
                 spacing: 12,
                 runSpacing: 4,
                 children: [
-                  const Text(
+                  Text(
                     '공부시간 추이',
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                   ),
@@ -133,7 +142,7 @@ class _StudyChartState extends State<StudyChart> {
                     spacing: 8,
                     children: [
                       ChoiceChip(
-                        label: const Text('꺾은선'),
+                        label: Text('꺾은선'),
                         selected: !bars,
                         onSelected: (_) => setState(() {
                           bars = false;
@@ -141,7 +150,7 @@ class _StudyChartState extends State<StudyChart> {
                         }),
                       ),
                       ChoiceChip(
-                        label: const Text('막대'),
+                        label: Text('막대'),
                         selected: bars,
                         onSelected: (_) => setState(() => bars = true),
                       ),
@@ -149,13 +158,13 @@ class _StudyChartState extends State<StudyChart> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Text(range, style: const TextStyle(fontWeight: FontWeight.w700)),
-              const Text(
+              SizedBox(height: 12),
+              Text(range, style: TextStyle(fontWeight: FontWeight.w700)),
+              Text(
                 '가로: 일 · 세로: 분',
                 style: TextStyle(color: muted, fontSize: 12),
               ),
-              const SizedBox(height: 14),
+              SizedBox(height: 14),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -167,20 +176,17 @@ class _StudyChartState extends State<StudyChart> {
                       children: [
                         Text(
                           '$ceiling',
-                          style: const TextStyle(color: muted, fontSize: 12),
+                          style: TextStyle(color: muted, fontSize: 12),
                         ),
                         Text(
                           '${ceiling ~/ 2}',
-                          style: const TextStyle(color: muted, fontSize: 12),
-                        ),
-                        const Text(
-                          '0',
                           style: TextStyle(color: muted, fontSize: 12),
                         ),
+                        Text('0', style: TextStyle(color: muted, fontSize: 12)),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  SizedBox(width: 10),
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, box) {
@@ -223,7 +229,7 @@ class _StudyChartState extends State<StudyChart> {
                                     height: _plotHeight,
                                     width: double.infinity,
                                     child: CustomPaint(
-                                      key: const ValueKey('study-plot'),
+                                      key: ValueKey('study-plot'),
                                       painter: _StudyPainter(
                                         chartMinutes,
                                         ceiling,
@@ -236,14 +242,14 @@ class _StudyChartState extends State<StudyChart> {
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 8),
+                            SizedBox(height: 8),
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 for (final index in ticks)
                                   Text(
                                     '${days[index].date.day}',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       color: muted,
                                       fontSize: 12,
                                     ),
@@ -258,7 +264,7 @@ class _StudyChartState extends State<StudyChart> {
                 ],
               ),
               if (legend.isNotEmpty) ...[
-                const SizedBox(height: 12),
+                SizedBox(height: 12),
                 _SubjectLegend(
                   legend,
                   selected: filter,
@@ -267,8 +273,8 @@ class _StudyChartState extends State<StudyChart> {
                   }),
                 ),
               ],
-              const SizedBox(height: 16),
-              const Divider(),
+              SizedBox(height: 16),
+              Divider(),
               Row(
                 children: [
                   IconButton(
@@ -276,7 +282,7 @@ class _StudyChartState extends State<StudyChart> {
                     onPressed: selected > 0
                         ? () => setState(() => selected--)
                         : null,
-                    icon: const Icon(Icons.chevron_left),
+                    icon: Icon(Icons.chevron_left),
                   ),
                   Expanded(
                     child: Semantics(
@@ -286,14 +292,14 @@ class _StudyChartState extends State<StudyChart> {
                           Text(
                             isoDay(day.date),
                             textAlign: TextAlign.center,
-                            style: const TextStyle(color: muted, fontSize: 13),
+                            style: TextStyle(color: muted, fontSize: 13),
                           ),
                           Text(
                             selectedMinutes == null
                                 ? '—'
                                 : durationLabel(selectedMinutes),
-                            key: const ValueKey('study-selected-day'),
-                            style: const TextStyle(
+                            key: ValueKey('study-selected-day'),
+                            style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w700,
                             ),
@@ -307,7 +313,7 @@ class _StudyChartState extends State<StudyChart> {
                     onPressed: selected < days.length - 1
                         ? () => setState(() => selected++)
                         : null,
-                    icon: const Icon(Icons.chevron_right),
+                    icon: Icon(Icons.chevron_right),
                   ),
                 ],
               ),
@@ -316,9 +322,8 @@ class _StudyChartState extends State<StudyChart> {
               else if (selectedSubjects == null &&
                   day.minutes > 0 &&
                   widget.subjectsByDay != null)
-                const HelpText('이 날짜의 과목별 시간을 확인할 수 없어요. 새로고침해 주세요.'),
-              if (stats.totalMinutes == 0)
-                const HelpText('이 기간에 기록한 공부시간이 없어요.'),
+                HelpText('이 날짜의 과목별 시간을 확인할 수 없어요. 새로고침해 주세요.'),
+              if (stats.totalMinutes == 0) HelpText('이 기간에 기록한 공부시간이 없어요.'),
             ],
           ),
         ),
@@ -355,7 +360,7 @@ class _StudyChartState extends State<StudyChart> {
         ),
         Text(
           '${isoDay(days[math.max(0, dailyEnd - 7)].date)} ~ ${isoDay(days[dailyEnd - 1].date)}',
-          style: const TextStyle(color: muted, fontSize: 13),
+          style: TextStyle(color: muted, fontSize: 13),
         ),
         const SizedBox(height: 8),
         for (var i = dailyEnd - 1; i >= math.max(0, dailyEnd - 7); i--)
@@ -445,7 +450,7 @@ class _StudyChartState extends State<StudyChart> {
                                         ),
                                     ],
                                   ),
-                                  null => const ColoredBox(color: muted),
+                                  null => ColoredBox(color: muted),
                                 },
                               ),
                             ),
@@ -480,7 +485,7 @@ class _SubjectLegend extends StatelessWidget {
     children: [
       Semantics(
         header: true,
-        child: const Text(
+        child: Text(
           '과목 범례',
           style: TextStyle(
             fontSize: 12,
@@ -568,7 +573,7 @@ class _StudyPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const inset = _plotInset;
+    final inset = _plotInset;
     final width = _plotWidth(size.width);
     final height = size.height - inset * 2;
     final grid = Paint()
@@ -653,7 +658,7 @@ class _StudyPainter extends CustomPainter {
     }
     if (!bars) {
       canvas.drawPath(path, stroke);
-      canvas.drawCircle(selectedPoint, 5, fill..color = Colors.white);
+      canvas.drawCircle(selectedPoint, 5, fill..color = surface);
       canvas.drawCircle(selectedPoint, 3.5, fill..color = blue);
     }
   }

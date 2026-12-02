@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passpace_mobile/data/api.dart';
 import 'package:passpace_mobile/data/models.dart';
-import 'package:passpace_mobile/ui/design.dart' show muted;
+import 'package:passpace_mobile/ui/design.dart' show muted, lightPalette;
 import 'package:passpace_mobile/ui/subject_color_picker.dart';
 
 import 'study_records_test.dart' show tapStudy;
@@ -127,44 +127,37 @@ void main() {
     expect(barColor(bar), teal);
     expect(t.widget<LinearProgressIndicator>(bar).value, .5);
     expect(barColor(other), secondAutomatic);
-    final homeCalendar = find.byKey(
-      const PageStorageKey('home-month-calendar'),
-    );
-    final toggle = find.byKey(
-      const PageStorageKey('home-month-calendar-toggle'),
-    );
-    final calendarTitle = find.text('월간 일정');
-    expect(homeCalendar, findsOneWidget);
-    expect(t.getTopLeft(toggle).dy, greaterThan(t.getBottomLeft(other).dy));
-    await tapStudy(t, calendarTitle);
-    expect(homeCalendar, findsNothing);
-    await tapStudy(t, calendarTitle);
-    final tomorrowCell = find.byKey(ValueKey('calendar-day-$tomorrow'));
-    await tapStudy(t, tomorrowCell);
-    final preview = find.byKey(const ValueKey('home-month-selected-day'));
+    final homeWeek = find.byKey(const PageStorageKey('home-week-schedule'));
+    expect(homeWeek, findsOneWidget);
+    expect(t.getTopLeft(homeWeek).dy, greaterThan(t.getBottomLeft(other).dy));
+    // 주간 일정: 날짜가 다음 주에 있으면 '다음 주'로 넘긴 뒤 누른다
+    Future<void> showDay(String iso) async {
+      final cell = find.byKey(ValueKey('home-week-day-$iso'));
+      if (cell.evaluate().isEmpty) {
+        await tapStudy(
+          t,
+          find.descendant(of: homeWeek, matching: find.byTooltip('다음 주')),
+        );
+      }
+      await tapStudy(t, cell);
+    }
+
+    await showDay(tomorrow);
+    final preview = find.byKey(const ValueKey('home-week-selected-day'));
     expect(
       find.descendant(of: preview, matching: find.text('2시간')),
       findsOneWidget,
     );
-    final coloredMarker = find.descendant(
-      of: tomorrowCell,
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is DecoratedBox &&
-            widget.decoration is BoxDecoration &&
-            (widget.decoration as BoxDecoration).color == teal,
-      ),
-    );
-    expect(coloredMarker, findsOneWidget);
-    await tapStudy(t, find.byKey(ValueKey('calendar-day-$emptyDay')));
+    await showDay(emptyDay);
     expect(
       find.descendant(of: preview, matching: find.text('계획된 학습 없음')),
       findsOneWidget,
     );
-    await tapStudy(t, calendarTitle);
-    expect(homeCalendar, findsNothing);
     final openSchedule = find.byKey(const ValueKey('home-open-schedule'));
-    expect(find.descendant(of: toggle, matching: openSchedule), findsOneWidget);
+    expect(
+      find.descendant(of: homeWeek, matching: openSchedule),
+      findsOneWidget,
+    );
     await tapStudy(t, openSchedule);
     expect(
       t
@@ -187,7 +180,7 @@ void main() {
     final storage = fixture.session.drafts as MemoryDraftStorage;
     storage.failWrites = true;
     await pick(501, '보라');
-    expect(find.text('과목 색상을 저장하지 못했어요.'), findsOneWidget);
+    expect(find.text('과목 색상 저장 실패'), findsOneWidget);
     expect(barColor(bar), teal);
     storage.failWrites = false;
     String colorName(Color? color) => SubjectColorChoice.values
@@ -223,7 +216,7 @@ void main() {
       teal,
     );
     await tapStudy(t, find.text('과목 연결 없음'));
-    expect(ringColor(), const Color(0xff3155c7));
+    expect(ringColor(), lightPalette.blue);
 
     fixture.planTasks.add({
       ...fixture.planTasks.first,

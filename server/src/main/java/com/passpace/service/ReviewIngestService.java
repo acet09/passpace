@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 불러 쓰기만 한다. 크롤링 영역(ReviewCollectServiceImpl)은 지금처럼 자기 코드로 처리하고 이 클래스를 쓰지 않는다.
  *  - source_id 는 NULL (DATA_SOURCES 행을 추가하지 않음, 사이트 구분은 source_url 주소)
  *  - 요약문 출처는 VALID 로 저장하지 않는다 (ReviewQualityChecker.checkSnippet)
- *  - CERTIFICATIONS 에 자격증 행이 없으면(db/09 실행 전) 저장하지 않고 UNREGISTERED 로 돌려준다
+ *  - CERTIFICATIONS 에 자격증 행이 없으면(db/02_seed.sql 실행 전) 저장하지 않고 UNREGISTERED 로 돌려준다
  */
 @Service
 public class ReviewIngestService {
@@ -71,7 +71,7 @@ public class ReviewIngestService {
         if (code.isEmpty()) return new Outcome("NOT_TARGET", null, null, "대상 자격증 판단 불가 또는 둘 이상 언급");
         Long certId = certId(code.get());
         if (certId == null) {
-            return new Outcome("UNREGISTERED", code.get(), null, "CERTIFICATIONS 에 " + code.get() + " 없음 (db/09 실행 필요)");
+            return new Outcome("UNREGISTERED", code.get(), null, "CERTIFICATIONS 에 " + code.get() + " 없음 (db/02_seed.sql 실행 필요)");
         }
 
         ExtractedReview review = extractor.extract(title, snippet);

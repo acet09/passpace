@@ -46,24 +46,26 @@ public final class StudyHoursEvidence {
      * 2026 합격자의 5과목별 단독 학습 기록: 226,242,240,117,181분.
      * 추가 공통 기출·오답 430분. 총 1,436분 (23시간56분).
      *
-     * 2027년 '소프트웨어 개발'은 구 소프트웨어 설계+개발이 부분 통합된 것으로
-     * 추정용 468분을 대응한다. 일부 범위 이동/삭제를 반영하지 못한다.
+     * [12-02] 2027년 4과목에는 총 시간을 균등하게 나눈다.
+     * 예전에는 구 소프트웨어 설계+개발(226+242분)을 새 '소프트웨어 개발' 한 과목에 합쳐
+     * 그 과목만 다른 과목의 약 두 배(47%)가 됐다. 과목이 합쳐졌다고 공부량이 두 배라는 근거는 없고,
+     * 구 5과목 1명의 기록으로 새 4과목의 비율을 정할 수도 없어 균등 분배로 바꿨다.
      * 신 출제기준의 직접 측정 합격자는 0명이다.
      */
     public static CertificateEstimate informationProcessingWritten2027() {
         List<String> names = List.of("소프트웨어 개발", "데이터베이스 구축",
                 "프로그래밍 언어 활용", "정보시스템 구축관리");
-        int[] directlyIdentifiedMinutes = {226 + 242, 240, 117, 181};
-        List<SubjectEstimate> subjects = proportionalCaseEstimate(names,
-                directlyIdentifiedMinutes, 430, 1, 0,
-                "2026년 구 5과목 1명의 과목별 기록을 2027년 4과목에 임시 대응",
-                "공통 기출 430분은 직접 계측한 과목별 시간이 아니며, 식별된 과목 시간 비율로 배분. " +
-                "구 소프트웨어 설계(226분)와 개발(242분)을 새 개발 과목에 일단 대응했지만 " +
-                "2027 개편에서 범위 이동·삭제가 있어 정확한 대응이 아님.");
+        double total = 1436 / 60.0;
+        double each = round2(total / names.size());
+        List<SubjectEstimate> subjects = names.stream().map(name -> new SubjectEstimate(name, each, 0, 1, 0,
+                "2026년 구 5과목 1명의 총 학습시간을 2027년 4과목에 균등 분배",
+                "총 1,436분(23시간 56분)을 4과목에 똑같이 나눈 " + each + "시간. " +
+                "구 5과목 기록(설계 226분, 개발 242분, DB 240분, 언어 117분, 구축관리 181분, 공통 기출 430분)은 " +
+                "2027 개편에서 과목이 합쳐지고 범위가 옮겨져 새 과목별 비율로 쓰지 않음.")).toList();
         return new CertificateEstimate(
                 "정보처리기사 필기 — 2027~2029 출제기준 (4과목)",
-                "2026년 합격자 1명의 과목별 직접 기록 + 공통 기출 430분의 모형 배분. " +
-                "2027 과목 대응은 시험범위 개편을 완전히 반영하지 못한 잠정 모형.",
+                "2026년 합격자 1명의 총 학습시간 23시간 56분을 2027년 4과목에 균등 분배. " +
+                "과목별 비율은 실측이 아닌 잠정 모형.",
                 "2027년 과목별 실측 합격자 0명, 이전 출제기준 1명만 참고. " +
                 "과목당 50명 기준 미충족. 전체 합격자의 평균이나 필요 학습시간을 뜻하지 않습니다.",
                 1436 / 60.0, 1, 0, "PROVISIONAL_LEGACY_MAPPING",
@@ -214,6 +216,97 @@ public final class StudyHoursEvidence {
                 officialWeightEstimate(List.of("스프레드시트 실무", "데이터베이스 실무"),
                         new int[]{100, 100}, total, "수집 후기 9건 환산 중앙값 × 공식 배점 비율 — 과목별 실측 아님",
                         "공식 배점: 스프레드시트 실무 100점 · 데이터베이스 실무 100점 (각 45분)."));
+    }
+
+    // ------------------------------------------------------------------
+    // [12-02] 산업안전기사 · 컴퓨터활용능력 2급 · 빅데이터분석기사 · 전산회계 1급·2급
+    //   총 시간: 2026-12-02 팀 공용 DB(수집 후기 69,670건, 유효 13,432건)의 STUDY_REFERENCE_STATS 확정(VERIFIED) 행.
+    //            유효 합격 후기 중 총 학습시간(없으면 준비일수 × 하루 시간)을 읽을 수 있는 글의 중앙값(작성자당 1건, 최근 3년).
+    //            개인차가 커서 평균 대신 중앙값을 쓴다.
+    //   과목별: 과목별로 잰 기록이 없어 공식 문항 수·배점 비율로 나눈다
+    //            (산업안전기사·컴활 2급·빅분기 필기는 과목당 20문항, 전산회계는 이론 30점 : 실무 70점).
+    //   서버가 보는 DB 에 확정 행이 있으면 ReviewBasedPlannerController 가 그 DB 의 값으로 바꾼다.
+    //   여기 값은 DB 에 확정 행이 없을 때(로컬 DB 등) 쓰는 기본값이다.
+    // ------------------------------------------------------------------
+
+    /** 산업안전기사 필기 6과목 (과목당 20문항). 합격 후기 113건: 3~720시간, 중앙값 45.5시간. */
+    public static CertificateEstimate industrialSafetyWritten() {
+        return collectedMedian("산업안전기사 필기 — 6과목 (과목당 20문항)", "산업안전기사 필기", 113, 45.5, "3~720시간",
+                List.of("산업재해 예방 및 안전보건교육", "인간공학 및 위험성 평가·관리", "기계·기구 및 설비 안전관리",
+                        "전기설비 안전관리", "화학설비 안전관리", "건설공사 안전관리"),
+                "공식 문항 수: 과목당 20문항 (총 120문항).");
+    }
+
+    /** 산업안전기사 실기 1과목 (필답형 + 작업형). 합격 후기 84건: 1~1740시간, 중앙값 42시간. */
+    public static CertificateEstimate industrialSafetyPractical() {
+        return collectedMedian("산업안전기사 실기 — 1과목 (필답형·작업형)", "산업안전기사 실기", 84, 42.0, "1~1740시간",
+                List.of("산업안전관리 실무"), "실기는 1과목이라 총 시간을 그대로 씁니다.");
+    }
+
+    /** 컴퓨터활용능력 2급 필기 2과목 (과목당 20문항). 합격 후기 140건: 2.5~2880시간, 중앙값 25시간. */
+    public static CertificateEstimate computerLiteracy2Written() {
+        return collectedMedian("컴퓨터활용능력 2급 필기 — 2024~2026 출제기준 (2과목)", "컴퓨터활용능력 2급 필기", 140, 25.0,
+                "2.5~2880시간", List.of("컴퓨터 일반", "스프레드시트 일반"), "공식 문항 수: 과목당 20문항 (총 40문항).");
+    }
+
+    /** 컴퓨터활용능력 2급 실기 1과목. 합격 후기 99건: 2~2572.5시간, 중앙값 36시간. */
+    public static CertificateEstimate computerLiteracy2Practical() {
+        return collectedMedian("컴퓨터활용능력 2급 실기 — 2024~2026 출제기준 (1과목)", "컴퓨터활용능력 2급 실기", 99, 36.0,
+                "2~2572.5시간", List.of("스프레드시트 실무"), "실기는 1과목이라 총 시간을 그대로 씁니다.");
+    }
+
+    /** 빅데이터분석기사 필기 4과목 (과목당 20문항). 합격 후기 64건: 5~450시간, 중앙값 42시간. */
+    public static CertificateEstimate bigDataWritten() {
+        return collectedMedian("빅데이터분석기사 필기 — 4과목 (과목당 20문항)", "빅데이터분석기사 필기", 64, 42.0, "5~450시간",
+                List.of("빅데이터 분석 기획", "빅데이터 탐색", "빅데이터 모델링", "빅데이터 결과 해석"),
+                "공식 문항 수: 과목당 20문항 (총 80문항).");
+    }
+
+    /** 빅데이터분석기사 실기 1과목. 합격 후기 64건: 10~1080시간, 중앙값 58시간. */
+    public static CertificateEstimate bigDataPractical() {
+        return collectedMedian("빅데이터분석기사 실기 — 1과목", "빅데이터분석기사 실기", 64, 58.0, "10~1080시간",
+                List.of("빅데이터 분석 실무"), "실기는 1과목이라 총 시간을 그대로 씁니다.");
+    }
+
+    /** 전산회계 1급 (이론 30점 + 실무 70점, 한 번에 봄). 합격 후기 155건: 1.5~900시간, 중앙값 105시간. */
+    public static CertificateEstimate accounting1() {
+        return collectedMedian("전산회계 1급 — 이론 30점 + 실무 70점", "전산회계 1급", 155, 105.0, "1.5~900시간",
+                List.of("이론 (회계원리·원가회계·세무회계)", "실무 (KcLep 프로그램)"), new int[]{30, 70},
+                "공식 배점: 이론 30점(객관식 15문항), 실무 70점(KcLep 프로그램).");
+    }
+
+    /** 전산회계 2급 (이론 30점 + 실무 70점, 한 번에 봄). 합격 후기 110건: 4.5~3601.5시간, 중앙값 63시간. */
+    public static CertificateEstimate accounting2() {
+        return collectedMedian("전산회계 2급 — 이론 30점 + 실무 70점", "전산회계 2급", 110, 63.0, "4.5~3601.5시간",
+                List.of("이론 (회계원리)", "실무 (KcLep 프로그램)"), new int[]{30, 70},
+                "공식 배점: 이론 30점(객관식 15문항), 실무 70점(KcLep 프로그램).");
+    }
+
+    /** 합격 후기 n건의 중앙값을 과목 수대로 똑같이 나눈 값 (과목당 문항 수가 같은 시험). */
+    private static CertificateEstimate collectedMedian(String version, String name, int count, double median,
+                                                       String range, List<String> subjects, String weightBasis) {
+        int[] weights = new int[subjects.size()];
+        java.util.Arrays.fill(weights, 20);
+        return collectedMedian(version, name, count, median, range, subjects, weights, weightBasis);
+    }
+
+    /** 합격 후기 n건의 중앙값을 공식 문항 수·배점 비율(weights)로 나눈 값. */
+    private static CertificateEstimate collectedMedian(String version, String name, int count, double median,
+                                                       String range, List<String> subjects, int[] weights,
+                                                       String weightBasis) {
+        boolean even = java.util.Arrays.stream(weights).distinct().count() == 1;
+        String split = subjects.size() == 1 ? "1과목이라 그대로 사용."
+                : even ? "과목당 문항 수가 같아 과목 수대로 균등 배분." : "공식 배점 비율대로 배분.";
+        return new CertificateEstimate(version,
+                "수집 합격 후기 " + count + "건의 총 학습시간 중앙값 " + median + "시간. " + split,
+                "합격 후기 " + count + "건의 중앙값이며 대표 평균이 아닙니다 (" + range + "으로 개인차 큼). "
+                        + "과목별 학습시간을 직접 잰 값도 아닙니다. 과목당 50명 기준 미충족입니다.",
+                median, count, count, OFFICIAL_WEIGHT_STATUS,
+                List.of(new Observation("패스페이스 수집 " + name + " 합격 후기 " + count + "건 집계 (2026-12-02 기준)", 2026,
+                        median, "검증된 최근 3년 합격 후기 " + count + "건의 총 학습시간 중앙값. "
+                        + "총 시간을 적지 않은 글은 준비기간×하루시간으로 환산", true, "", true)),
+                officialWeightEstimate(subjects, weights, median,
+                        "수집 후기 " + count + "건 중앙값 × 공식 문항 수·배점 비율 — 과목별 실측 아님", weightBasis));
     }
 
     /** 수집기가 글에서 자동으로 읽은 준비기간·하루시간. 사람이 원문을 다시 확인한 값은 아니다. */

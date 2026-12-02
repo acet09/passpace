@@ -105,7 +105,7 @@ void main() {
     await openStudy(t, fixture);
     await tapStudy(t, find.byKey(const ValueKey('study-timer-open')));
     await tapStudy(t, find.text('기록 저장'));
-    expect(find.textContaining('저장 결과를 확인하지 못했어요'), findsOneWidget);
+    expect(find.textContaining('저장 결과 확인 실패'), findsOneWidget);
     await tapStudy(t, find.text('기록 목록에서 확인'));
     expect(
       t.widget<TextButton>(find.byKey(const ValueKey('history-add'))).onPressed,

@@ -23,7 +23,7 @@ class TodayStudyProgress extends StatefulWidget {
   final Widget Function(Map<StudyTask, TaskProgress>?, Widget?, Widget?)
   builder;
 
-  const TodayStudyProgress({
+  TodayStudyProgress({
     super.key,
     required this.api,
     required this.plan,
@@ -179,17 +179,17 @@ class _TodayStudyProgressState extends State<TodayStudyProgress> {
     builder: (context, snapshot) {
       if (widget.plan == null) return widget.builder(null, null, null);
       if (pendingSave) {
-        return compose(status: const HelpText('저장 상태를 확인한 뒤 진행률을 표시해요.'));
+        return compose(status: HelpText('저장 상태 확인 후 진행률 표시'));
       }
       if (snapshot.connectionState != ConnectionState.done) {
-        return compose(status: const HelpText('오늘 공부시간을 불러오는 중이에요.'));
+        return compose(status: HelpText('오늘 공부시간 불러오는 중'));
       }
       final saved = snapshot.data;
       if (saved == null) {
         return compose(
           status: OutlinedButton(
             onPressed: () => setState(() => savedMinutes = read()),
-            child: const Text('오늘 진행률 다시 불러오기'),
+            child: Text('오늘 진행률 다시 불러오기'),
           ),
         );
       }
@@ -223,12 +223,21 @@ class _TodayStudyProgressState extends State<TodayStudyProgress> {
       plannedMinutes: widget.plannedMinutes,
       studied: studied,
       includesLiveTime: includesLiveTime,
+      // 조기 완료한 오늘 할 일(미리 당겨 온 분량 제외)의 남은 시간을 진행률에 친다.
+      credit: Duration(
+        minutes: (widget.plan?.on(widget.day) ?? const <StudyTask>[])
+            .where((t) => t.completed && !t.pulledAhead)
+            .fold(0, (sum, t) {
+              final time = byTask?[t]?.time.inMinutes ?? t.done;
+              return sum + (time >= t.minutes ? 0 : t.minutes - time);
+            }),
+      ),
     ),
     status ??
         (byTask != null && byTask.length < widget.plan!.on(widget.day).length
             ? TextButton(
                 onPressed: () => setState(() => savedMinutes = read()),
-                child: const Text('과목 연결 다시 확인'),
+                child: Text('과목 연결 다시 확인'),
               )
             : null),
   );
@@ -239,32 +248,45 @@ class TodayProgressSummary extends StatelessWidget {
   final Duration? studied;
   final bool includesLiveTime;
 
-  const TodayProgressSummary({
+  /// [12-02] 다른 날짜를 볼 때의 제목 (없으면 "오늘 전체 진행률").
+  final String? heading;
+
+  /// [12-02] 조기 완료로 한 것으로 치는 시간 (진행률에만 반영).
+  final Duration credit;
+
+  TodayProgressSummary({
     super.key,
     required this.plannedMinutes,
     this.studied,
     this.includesLiveTime = false,
+    this.heading,
+    this.credit = Duration.zero,
   });
 
-  static const title = '오늘 전체 진행률';
+  static final title = '오늘 전체 진행률';
 
   @override
   Widget build(BuildContext context) {
     final progressBar = StudyProgressBar(
-      barKey: const ValueKey('today-study-progress'),
-      label: title,
+      barKey: ValueKey('today-study-progress'),
+      label: heading ?? title,
       studied: studied,
       plannedMinutes: plannedMinutes,
-      detail: includesLiveTime ? '측정 시간 포함' : '',
-      trackColor: const Color(0xffe2e7ee),
+      credit: credit,
+      detail: credit > Duration.zero
+          ? '조기 완료한 분량 포함'
+          : includesLiveTime
+          ? '측정 시간 포함'
+          : '',
+      trackColor: line,
       header: (percent) {
         final progress = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const HelpText(title),
+            HelpText(heading ?? title),
             Text(
               percent,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 38,
                 height: 1.15,
                 fontWeight: FontWeight.w800,
@@ -273,7 +295,7 @@ class TodayProgressSummary extends StatelessWidget {
           ],
         );
         final times = Table(
-          defaultColumnWidth: const IntrinsicColumnWidth(),
+          defaultColumnWidth: IntrinsicColumnWidth(),
           defaultVerticalAlignment: TableCellVerticalAlignment.middle,
           children: [
             _timeRow(
@@ -289,7 +311,7 @@ class TodayProgressSummary extends StatelessWidget {
             if (constraints.maxWidth < 210 * scale) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [progress, const SizedBox(height: 6), times],
+                children: [progress, SizedBox(height: 6), times],
               );
             }
             return Row(
@@ -297,10 +319,7 @@ class TodayProgressSummary extends StatelessWidget {
               children: [
                 Expanded(child: progress),
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    start: 12,
-                    bottom: 3,
-                  ),
+                  padding: EdgeInsetsDirectional.only(start: 12, bottom: 3),
                   child: times,
                 ),
               ],
@@ -312,14 +331,14 @@ class TodayProgressSummary extends StatelessWidget {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xffdde4ee)),
+        border: Border.all(color: line),
       ),
       child: Stack(
         children: [
-          Padding(padding: const EdgeInsets.all(14), child: progressBar),
-          const PositionedDirectional(
+          Padding(padding: EdgeInsets.all(14), child: progressBar),
+          PositionedDirectional(
             start: 0,
             top: 0,
             bottom: 0,
@@ -337,13 +356,13 @@ class TodayProgressSummary extends StatelessWidget {
   TableRow _timeRow(String label, String value) => TableRow(
     children: [
       Padding(
-        padding: const EdgeInsetsDirectional.only(end: 10, bottom: 2),
+        padding: EdgeInsetsDirectional.only(end: 10, bottom: 2),
         child: HelpText(label),
       ),
       Text(
         value,
         textAlign: TextAlign.end,
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
       ),
     ],
   );
@@ -354,20 +373,24 @@ class StudyProgressBar extends StatelessWidget {
   final String label, detail;
   final Duration? studied;
   final int plannedMinutes;
+
+  /// [12-02] 조기 완료로 "한 것으로 치는" 시간. 진행률에만 더하고, 공부 시간 표시에는 넣지 않는다.
+  final Duration credit;
   final bool compact;
-  final Color trackColor;
+  final Color? trackColor;
   final Color? fillColor;
   final Widget Function(String percent)? header;
 
-  const StudyProgressBar({
+  StudyProgressBar({
     super.key,
     required this.barKey,
     required this.label,
     required this.detail,
     required this.studied,
     required this.plannedMinutes,
+    this.credit = Duration.zero,
     this.compact = false,
-    this.trackColor = pale,
+    this.trackColor,
     this.fillColor,
     this.header,
   });
@@ -377,7 +400,7 @@ class StudyProgressBar extends StatelessWidget {
     final time = studied;
     final fraction = time == null || plannedMinutes <= 0
         ? null
-        : (time.inMilliseconds /
+        : ((time + credit).inMilliseconds /
                   Duration(minutes: plannedMinutes).inMilliseconds)
               .clamp(0.0, 1.0);
     final percent = fraction == null ? '—' : '${(fraction * 100).floor()}%';
@@ -391,10 +414,7 @@ class StudyProgressBar extends StatelessWidget {
                 const SizedBox(width: 6),
                 Text(
                   percent,
-                  style: const TextStyle(
-                    color: muted,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: TextStyle(color: muted, fontWeight: FontWeight.w600),
                 ),
               ],
             ),
@@ -406,7 +426,7 @@ class StudyProgressBar extends StatelessWidget {
               height: compact ? 5 : 8,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: trackColor,
+                  color: trackColor ?? line,
                   borderRadius: const BorderRadius.all(Radius.circular(8)),
                 ),
               ),
@@ -418,7 +438,7 @@ class StudyProgressBar extends StatelessWidget {
             value: fraction,
             minHeight: compact ? 5 : 8,
             borderRadius: const BorderRadius.all(Radius.circular(8)),
-            backgroundColor: trackColor,
+            backgroundColor: trackColor ?? line,
             color: fillColor,
             semanticsLabel: label,
             semanticsValue: percent,

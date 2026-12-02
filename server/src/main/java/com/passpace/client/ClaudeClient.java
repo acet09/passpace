@@ -74,6 +74,16 @@ public class ClaudeClient {
      * @return 모델 답변 문자열
      */
     public String chat(String systemPrompt, String userContent, Map<String, Object> jsonSchema) {
+        return chat(systemPrompt, userContent, jsonSchema, maxTokens);
+    }
+
+    /** 키가 있어 LLM 을 부를 수 있는가 (없으면 부르지 않고 바로 Java 기본 안내로 간다) */
+    public boolean isAvailable() {
+        return client != null;
+    }
+
+    /** @param maxTokens 이 호출의 답변 최대 길이 (짧은 답만 필요한 호출에서 설정값보다 낮게 준다) */
+    public String chat(String systemPrompt, String userContent, Map<String, Object> jsonSchema, long maxTokens) {
         if (client == null)
             throw new LlmUnavailableException("Claude API 키 없음 - ANTHROPIC_API_KEY 설정 확인", null);
         long started = System.currentTimeMillis();

@@ -7,7 +7,7 @@ import 'design.dart';
 class AccountWithdrawalScreen extends StatefulWidget {
   final Session session;
   final Future<bool> Function()? prepare;
-  const AccountWithdrawalScreen(this.session, {super.key, this.prepare});
+  AccountWithdrawalScreen(this.session, {super.key, this.prepare});
 
   @override
   State<AccountWithdrawalScreen> createState() =>
@@ -103,7 +103,7 @@ class _AccountWithdrawalScreenState extends State<AccountWithdrawalScreen> {
     canPop: !busy,
     child: Scaffold(
       appBar: AppBar(
-        title: const Text('회원탈퇴'),
+        title: Text('회원탈퇴'),
         leading: IgnorePointer(
           ignoring: busy,
           child: BackButton(
@@ -114,8 +114,8 @@ class _AccountWithdrawalScreenState extends State<AccountWithdrawalScreen> {
       body: SafeArea(
         child: ScrollBody(
           children: [
-            const Heading('회원탈퇴 전 확인해 주세요'),
-            const Pane(
+            Heading('회원탈퇴 전 확인해 주세요'),
+            Pane(
               color: pale,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -135,42 +135,42 @@ class _AccountWithdrawalScreenState extends State<AccountWithdrawalScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            SizedBox(height: 24),
             TextField(
-              key: const ValueKey('withdrawal-password'),
+              key: ValueKey('withdrawal-password'),
               controller: password,
               enabled: !busy && !uncertain && !changed,
               obscureText: true,
               autocorrect: false,
               enableSuggestions: false,
-              autofillHints: const [],
+              autofillHints: [],
               keyboardType: TextInputType.visiblePassword,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: '현재 비밀번호'),
+              decoration: InputDecoration(labelText: '현재 비밀번호'),
               onChanged: (_) => setState(() {}),
             ),
-            const SizedBox(height: 20),
-            const HelpText('아래 문구를 정확히 입력해 주세요.'),
-            const SizedBox(height: 8),
+            SizedBox(height: 20),
+            HelpText('아래 문구를 정확히 입력해 주세요.'),
+            SizedBox(height: 8),
             SelectableText(
               phrase,
-              style: const TextStyle(fontWeight: FontWeight.w700, height: 1.6),
+              style: TextStyle(fontWeight: FontWeight.w700, height: 1.6),
             ),
-            const SizedBox(height: 12),
+            SizedBox(height: 12),
             TextField(
-              key: const ValueKey('withdrawal-confirmation'),
+              key: ValueKey('withdrawal-confirmation'),
               controller: confirmation,
               enabled: !busy && !uncertain && !changed,
               autocorrect: false,
               enableSuggestions: false,
-              autofillHints: const [],
+              autofillHints: [],
               textInputAction: TextInputAction.done,
-              decoration: const InputDecoration(labelText: '아이디 확인 문구'),
+              decoration: InputDecoration(labelText: '아이디 확인 문구'),
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) => submit(),
             ),
-            const SizedBox(height: 12),
-            const HelpText('취소하거나 서버가 요청을 거부하면 계정을 유지해요.'),
+            SizedBox(height: 12),
+            HelpText('취소하거나 서버가 요청을 거부하면 계정을 유지해요.'),
             if (error != null) AlertText(error!),
             const SizedBox(height: 20),
             FilledButton(

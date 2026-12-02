@@ -909,7 +909,7 @@ function initializeMultiGoalPlanner(root) {
                     for (const s of g.subjects || []) {
                         messageArea.appendChild(node('p','pp-chat-quick-description',
                             '· ' + s.name + ': ' + basis + Number(s.baseHours).toFixed(1) + '시간 × 이해도 ' +
-                            s.weight + ' = ' + (s.remainingMinutes/60).toFixed(1) + '시간'));
+                            s.weight + ' → 30분 단위로 올려 ' + (s.remainingMinutes/60).toFixed(1) + '시간'));
                     }
                 }
                 const firstWeek = node('details','pp-chat-quick-adjust');

@@ -14,8 +14,8 @@ Future<DateTimeRange?> pickStudyRange(
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
-  backgroundColor: Colors.white,
-  constraints: const BoxConstraints(maxWidth: 520),
+  backgroundColor: surface,
+  constraints: BoxConstraints(maxWidth: 520),
   builder: (context) =>
       _StudyRangePicker(initial: initial, today: DateUtils.dateOnly(today)),
 );
@@ -23,15 +23,15 @@ Future<DateTimeRange?> pickStudyRange(
 class _StudyRangePicker extends StatefulWidget {
   final DateTimeRange initial;
   final DateTime today;
-  const _StudyRangePicker({required this.initial, required this.today});
+  _StudyRangePicker({required this.initial, required this.today});
 
   @override
   State<_StudyRangePicker> createState() => _StudyRangePickerState();
 }
 
 class _StudyRangePickerState extends State<_StudyRangePicker> {
-  static const maxDays = 366;
-  static const yearColumns = 3;
+  static final maxDays = 366;
+  static final yearColumns = 3;
   final first = DateTime(1000);
   late DateTime start = _bounded(widget.initial.start);
   late DateTime? end = _bounded(widget.initial.end);
@@ -101,7 +101,7 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
                   : () => setState(
                       () => month = DateTime(month.year, month.month - 1),
                     ),
-              icon: const Icon(Icons.chevron_left_rounded),
+              icon: Icon(Icons.chevron_left_rounded),
             ),
             Expanded(
               child: Tooltip(
@@ -132,7 +132,7 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
                   : () => setState(
                       () => month = DateTime(month.year, month.month + 1),
                     ),
-              icon: const Icon(Icons.chevron_right_rounded),
+              icon: Icon(Icons.chevron_right_rounded),
             ),
           ],
         ),
@@ -140,7 +140,7 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
           SizedBox(
             height: 252,
             child: GridView.builder(
-              key: const ValueKey('study-range-year-picker'),
+              key: ValueKey('study-range-year-picker'),
               controller: years,
               itemCount: widget.today.year - first.year + 1,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -173,15 +173,15 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
                 Expanded(
                   child: Text(
                     weekday,
-                    style: const TextStyle(color: muted, fontSize: 12),
+                    style: TextStyle(color: muted, fontSize: 12),
                     textAlign: TextAlign.center,
                   ),
                 ),
             ],
           ),
           GridView.builder(
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(top: 6),
+            physics: NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.only(top: 6),
             shrinkWrap: true,
             itemCount: leading + length,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -194,7 +194,7 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
             itemBuilder: (context, i) {
               final number = i - leading + 1;
               return number < 1
-                  ? const SizedBox.shrink()
+                  ? SizedBox.shrink()
                   : _dayCell(DateTime(month.year, month.month, number));
             },
           ),
@@ -231,7 +231,7 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(endpoint ? 12 : 0),
             side: today && !endpoint
-                ? const BorderSide(color: blue)
+                ? BorderSide(color: blue)
                 : BorderSide.none,
           ),
           child: InkWell(
@@ -270,24 +270,24 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
         children: [
           Flexible(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              padding: EdgeInsets.fromLTRB(12, 0, 12, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    padding: EdgeInsets.symmetric(horizontal: 8),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           '조회 기간 선택',
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        const HelpText('시작일과 종료일을 차례로 선택하세요. 최대 366일'),
+                        SizedBox(height: 4),
+                        HelpText('시작일과 종료일을 차례로 선택하세요. 최대 366일'),
                       ],
                     ),
                   ),
@@ -296,10 +296,10 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
               ),
             ),
           ),
-          const Divider(height: 1),
+          Divider(height: 1),
           SafeArea(
             top: false,
-            minimum: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+            minimum: EdgeInsets.fromLTRB(20, 12, 20, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -312,12 +312,12 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
                     children: [
                       Text(
                         '${dateLabel(start)} ~',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                        style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                       if (last != null) ...[
                         Text(
                           dateLabel(last),
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                          style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                         HelpText('$count일'),
                       ] else if (tooLong)
@@ -328,7 +328,7 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
                           ),
                         )
                       else
-                        const HelpText('종료일 선택'),
+                        HelpText('종료일 선택'),
                     ],
                   ),
                 ),

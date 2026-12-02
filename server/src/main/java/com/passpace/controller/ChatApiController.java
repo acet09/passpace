@@ -2,12 +2,17 @@ package com.passpace.controller;
 
 import com.passpace.dto.chat.ChatDtos.ChatRequest;
 import com.passpace.jwt.JwtPrincipal;
+import com.passpace.error.ErrorCode;
+import com.passpace.error.ErrorResponseDto;
+import com.passpace.repository.ChatRepository;
 import com.passpace.service.ChatService;
 import com.passpace.util.ResponseUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,8 +32,30 @@ public class ChatApiController {
 
     private final ChatService chatService;
 
-    public ChatApiController(ChatService chatService) {
+    private final ChatRepository chatRepository;
+
+    /** conversations shown in the list / messages returned for one conversation */
+    static final int MAX_CONVERSATIONS = 50, MAX_MESSAGES = 200;
+
+    public ChatApiController(ChatService chatService, ChatRepository chatRepository) {
         this.chatService = chatService;
+        this.chatRepository = chatRepository;
+    }
+
+    @Operation(summary = "My conversations", description = "Newest first. Only the caller's own conversations.")
+    @GetMapping("/api/chat/con")
+    public ResponseEntity<?> conversations(@AuthenticationPrincipal JwtPrincipal loginUser) {
+        return ResponseUtil.SUCCESS(java.util.Map.of("conversations",
+                chatRepository.findConversations(loginUser.getUserId(), MAX_CONVERSATIONS)));
+    }
+
+    @Operation(summary = "Messages of a conversation", description = "Oldest first. 404 when it is not the caller's.")
+    @GetMapping("/api/chat/con/{conId}/messages")
+    public ResponseEntity<?> messages(@PathVariable Long conId, @AuthenticationPrincipal JwtPrincipal loginUser) {
+        if (!chatRepository.isOwner(conId, loginUser.getUserId()))
+            return ResponseUtil.ERROR(404, new ErrorResponseDto(ErrorCode.NOT_FOUND_CONVERSATION, null));
+        return ResponseUtil.SUCCESS(java.util.Map.of("conId", conId,
+                "messages", chatRepository.findMessages(conId, MAX_MESSAGES)));
     }
 
     @Operation(summary = "챗봇 질문", description = "conId 가 없으면 새 대화방을 만들고, 응답의 conId 를 다음 질문에 넣습니다.")

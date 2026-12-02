@@ -1,6 +1,7 @@
 package com.passpace.repository;
 
 import com.passpace.constant.ExamType;
+import com.passpace.dto.chat.ChatDtos.ChatTurn;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -10,6 +11,8 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -93,5 +96,42 @@ public class JdbcChatRepository implements ChatRepository {
                 WHERE con_id = ? AND role = 'user'
                 ORDER BY message_id DESC LIMIT ?
                 """, (rs, i) -> rs.getString(1), conId, limit);
+    }
+
+    @Override
+    public List<ChatTurn> findRecentTurns(Long conId, int limit) {
+        if (limit <= 0) return List.of();
+        List<ChatTurn> turns = new ArrayList<>(jdbc.query("""
+                SELECT role, content FROM CHAT_MESSAGES
+                WHERE con_id = ?
+                ORDER BY message_id DESC LIMIT ?
+                """, (rs, i) -> new ChatTurn(rs.getString(1), rs.getString(2)), conId, limit));
+        Collections.reverse(turns);
+        return turns;
+    }
+
+    @Override
+    public List<com.passpace.dto.chat.ChatDtos.ConversationSummary> findConversations(Long userId, int limit) {
+        return jdbc.query("""
+                SELECT c.con_id, c.title, c.created_at, MAX(m.created_at) AS last_at, COUNT(m.message_id) AS cnt
+                FROM CHAT_CONVERSATIONS c JOIN CHAT_MESSAGES m ON m.con_id = c.con_id
+                WHERE c.user_id = ?
+                GROUP BY c.con_id, c.title, c.created_at
+                ORDER BY MAX(m.message_id) DESC LIMIT ?
+                """, (rs, i) -> new com.passpace.dto.chat.ChatDtos.ConversationSummary(rs.getLong("con_id"),
+                rs.getString("title"), rs.getObject("created_at", java.time.LocalDateTime.class),
+                rs.getObject("last_at", java.time.LocalDateTime.class), rs.getInt("cnt")), userId, limit);
+    }
+
+    @Override
+    public List<com.passpace.dto.chat.ChatDtos.ConversationMessage> findMessages(Long conId, int limit) {
+        List<com.passpace.dto.chat.ChatDtos.ConversationMessage> rows = new ArrayList<>(jdbc.query("""
+                SELECT message_id, role, content, created_at FROM CHAT_MESSAGES
+                WHERE con_id = ? ORDER BY message_id DESC LIMIT ?
+                """, (rs, i) -> new com.passpace.dto.chat.ChatDtos.ConversationMessage(rs.getLong("message_id"),
+                rs.getString("role"), rs.getString("content"),
+                rs.getObject("created_at", java.time.LocalDateTime.class)), conId, limit));
+        Collections.reverse(rows);
+        return rows;
     }
 }

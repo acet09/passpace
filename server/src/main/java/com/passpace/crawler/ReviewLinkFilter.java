@@ -47,7 +47,9 @@ public final class ReviewLinkFilter {
             String url = UrlText.canonical(link.url());
             ReviewSite site = ReviewSite.of(url).orElse(null);
             if (site == null || !site.isPostUrl(url) || !seen.add(url)) continue;
-            if (!looksLikeReview(link.label(), url)) continue;
+            // [12-01] 시나공 시험후기 게시판은 글 전체가 후기이고 자격증은 게시판으로 정해진다 → 제목 단어 검사를 하지 않는다
+            //         (품질 검사: 시간 정보·합격 여부·3년 이내는 그대로 거친다)
+            if (site != ReviewSite.SINAGONG && !looksLikeReview(link.label(), url)) continue;
             result.add(new Candidate(url, site, link.label(), link.postedAt()));
         }
         return result;

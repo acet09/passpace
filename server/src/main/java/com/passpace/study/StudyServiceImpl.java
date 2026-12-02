@@ -240,7 +240,12 @@ public class StudyServiceImpl implements StudyService {
         List<DailyStudyMinutes> daily = new ArrayList<>();
         for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1))
             daily.add(new DailyStudyMinutes(date, byDate.getOrDefault(date, 0L)));
-        return new StudyStatsResponse(selected, startDate, endDate, SEOUL.getId(), total, daily, null);
+        // [동건 · 12-02] 완료율: 기간 안에 배정된 할 일 중 배정 시간만큼 기록한 할 일의 비율(%).
+        //               배정된 할 일이 없으면 계산할 것이 없어 null.
+        long[] tasks = repository.countTasksAndCompleted(userId, startDate, endDate);
+        Double completionRate = tasks == null || tasks[0] <= 0 ? null
+                : Math.round(tasks[1] * 1000.0 / tasks[0]) / 10.0;
+        return new StudyStatsResponse(selected, startDate, endDate, SEOUL.getId(), total, daily, completionRate);
     }
 
     private void verifyUser(long userId, MajorType authenticatedMajor, boolean lock) {

@@ -24,4 +24,17 @@ class ChatCertificateMentionTest {
         assertTrue(ChatServiceImpl.mentionsComputer1("컴활 2급 말고 컴활 1급 계획"));
         assertFalse(ChatServiceImpl.mentionsComputer1(null));
     }
+
+    @Test
+    void newCertificatesAreRecognizedByNameOrAbbreviation() {
+        assertTrue(ChatServiceImpl.mentionsComputer2("컴활 2급 계획 짜줘"));
+        assertTrue(ChatServiceImpl.mentionsComputer2("컴퓨터활용능력 2급 필기"));
+        assertFalse(ChatServiceImpl.mentionsComputer2("컴활 계획"));
+        assertTrue(ChatServiceImpl.mentionsSafety("산업안전기사 필기 계획"));
+        assertTrue(ChatServiceImpl.mentionsSafety("산안기 실기 준비"));
+        assertFalse(ChatServiceImpl.mentionsSafety("산업안전산업기사"));
+        assertTrue(ChatServiceImpl.mentionsBigData("빅분기 계획 짜줘"));
+        assertTrue(ChatServiceImpl.mentionsBigData("빅데이터 분석기사 실기"));
+        assertFalse(ChatServiceImpl.mentionsBigData("빅데이터 공부"));
+    }
 }

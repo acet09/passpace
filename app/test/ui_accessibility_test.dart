@@ -84,11 +84,11 @@ void main() {
       ),
     );
     final theme = Theme.of(t.element(find.byType(Scaffold)));
-    expect(theme.scaffoldBackgroundColor, Colors.white);
-    expect(theme.appBarTheme.backgroundColor, Colors.white);
+    expect(theme.scaffoldBackgroundColor, lightPalette.paper);
+    expect(theme.appBarTheme.backgroundColor, lightPalette.paper);
     expect(theme.bottomSheetTheme.backgroundColor, Colors.white);
-    expect(theme.colorScheme.primary, const Color(0xff3155c7));
-    expect(theme.navigationBarTheme.indicatorColor, const Color(0xffedf2ff));
+    expect(theme.colorScheme.primary, lightPalette.blue);
+    expect(theme.navigationBarTheme.indicatorColor, lightPalette.pale);
     await t.tap(find.text('과목 상세 열기'));
     await t.pumpAndSettle();
     final sheet = t.widget<BottomSheet>(find.byType(BottomSheet));

@@ -13,6 +13,8 @@ import 'whole_plan.dart';
 
 const emulatorOrigin = 'http://10.0.2.2:8080';
 const usbOrigin = 'http://127.0.0.1:8080';
+// 팀 서버 (A-PC Docker, Tailscale). 서버 PC가 바뀌면 이 값과 network_security_config.xml 2곳을 함께 바꾼다
+const teamServerOrigin = 'http://100.112.211.106:8102';
 const configuredOrigin = String.fromEnvironment(
   'PASS_PACE_API_URL',
   defaultValue: kDebugMode ? emulatorOrigin : '',
@@ -207,10 +209,24 @@ class PassApi {
   }
 
   Future<void> signup(Json form) => _send('POST', '/auth/signup', body: form);
+
+  /// [12-02] 아이디 중복 확인: (쓸 수 있는가, 안내 문구).
+  Future<({bool available, String message})> checkLoginId(String id) async {
+    final data = await _send(
+      'GET',
+      Uri(path: '/auth/check-id', queryParameters: {'loginId': id}).toString(),
+    );
+    return (
+      available: data['available'] == true,
+      message: data['message'] as String? ?? '',
+    );
+  }
+
   // [11-26] 지원 자격증 정보 (로그인 없이 열리는 API, 응답 data = {certifications: [...]})
-  Future<List<CertSummary>> certifications() async => rows(
-    (await _send('GET', '/api/certifications'))['certifications'],
-  ).map(CertSummary.from).toList();
+  Future<List<CertSummary>> certifications() async =>
+      rows((await _send('GET', '/api/certifications'))['certifications'])
+          .map(CertSummary.from)
+          .toList();
   Future<CertDetail> certification(int id) async =>
       CertDetail.from(await _send('GET', '/api/certifications/$id'));
   Future<Profile> profile() async =>
@@ -295,15 +311,29 @@ class PassApi {
       Preview.from(await _send('POST', '$plannerPath/preview', body: form));
 
   /// [activate] 가 true 면 바로 사용하고 쓰던 계획은 목록에 보관, false 면 목록에만 추가한다.
-  Future<Json> save(Json form, {bool activate = true}) => _changePlan(
-    () => _send(
-      'POST',
-      '$plannerPath/save${activate ? '' : '?activate=false'}',
-      body: form,
-    ),
-    changesActivePlan: activate,
-    allowWithTimer: !activate,
-  );
+  /// [manual] = "학습계획 만들기" 화면에서 직접 짠 계획 (이름이 "직접 짠 학습계획 (…)"으로 저장된다).
+  Future<Json> save(
+    Json form, {
+    bool activate = true,
+    bool manual = false,
+    String? name,
+  }) {
+    final query = [
+      if (!activate) 'activate=false',
+      if (manual) 'manual=true',
+      if (name != null && name.trim().isNotEmpty)
+        'name=${Uri.encodeQueryComponent(name.trim())}',
+    ].join('&');
+    return _changePlan(
+      () => _send(
+        'POST',
+        '$plannerPath/save${query.isEmpty ? '' : '?$query'}',
+        body: form,
+      ),
+      changesActivePlan: activate,
+      allowWithTimer: !activate,
+    );
+  }
 
   /// 저장한 계획 목록 (지금 쓰는 계획이 맨 위).
   Future<List<PlanSummary>> plans() async =>
@@ -414,19 +444,52 @@ class PassApi {
       });
 
   /// 지금 계획이 많이 밀렸으면 다시 짠 일정을 돌려준다. 추천할 것이 없으면 null.
-  Future<ReplanAdvice?> replan() async {
-    final data = await _send('GET', '$plannerPath/replan');
+  /// [force] = 밀린 양이 추천 기준에 못 미쳐도 밀린 것이 있으면 다시 나눈 일정을 받는다.
+  Future<ReplanAdvice?> replan({bool force = false}) async {
+    final data = await _send(
+      'GET',
+      '$plannerPath/replan${force ? '?force=true' : ''}',
+    );
     return data['needed'] == true && data['proposal'] != null
         ? ReplanAdvice.from(data)
         : null;
   }
 
   /// 추천을 받아들인다: 다시 짠 일정이 사용 중인 계획이 되고 쓰던 계획은 목록에 보관된다.
-  Future<Json> acceptReplan() =>
-      _changePlan(() => _send('POST', '$plannerPath/replan/accept'));
+  Future<Json> acceptReplan({bool force = false}) => _changePlan(
+    () => _send(
+      'POST',
+      '$plannerPath/replan/accept${force ? '?force=true' : ''}',
+    ),
+  );
 
   /// 추천을 거절한다: 한동안 다시 묻지 않는다.
   Future<void> dismissReplan() => _send('POST', '$plannerPath/replan/dismiss');
+
+  /// [12-02] AI replan: sends why the plan slipped, gets the cause analysis and the explanation of the new schedule.
+  Future<Json> explainReplan(String reason, String? detail) => _send(
+    'POST',
+    '$plannerPath/replan/explain',
+    body: {'reason': reason, 'detail': ?detail},
+    seconds: 120,
+  );
+
+  /// [12-02] AI study strategy: subject order and methods for the exams of a calculated plan.
+  Future<Json> strategy(List<Json> goals) => _send(
+    'POST',
+    '$plannerPath/strategy',
+    body: {'goals': goals},
+    seconds: 120,
+  );
+
+  /// [12-02] My past conversations, newest first.
+  Future<List<Json>> conversations() async =>
+      rows((await _send('GET', '/api/chat/con'))['conversations']);
+
+  /// [12-02] Stored messages of one of my conversations, oldest first.
+  Future<List<Json>> conversationMessages(int conversation) async => rows(
+    (await _send('GET', '/api/chat/con/$conversation/messages'))['messages'],
+  );
 
   /// 채팅 안 계획 계산. 서버가 요약 답변을 같은 대화방에 남긴다.
   Future<ChatPlanReply> previewChat(Json form, int conversation) async =>
@@ -437,14 +500,31 @@ class PassApi {
           body: {'plan': form, 'conId': conversation},
         ),
       );
-  Future<Reply> chat(String message, int? conversation) async => Reply.from(
-    await _send(
-      'POST',
-      '/api/chat',
-      body: {'message': message, 'conId': conversation},
-      seconds: 205,
-    ),
+
+  /// [plan]: 열려 있는 계획 카드의 지금 상태. 보내면 서버가 "주말은 빼줘" 같은 조정 요청을
+  /// 이 값에 비추어 읽고, 바꿀 값을 [Reply.planChange]로 돌려준다.
+  Future<Reply> chat(String message, int? conversation, {Json? plan}) async =>
+      Reply.from(
+        await _send(
+          'POST',
+          '/api/chat',
+          body: {'message': message, 'conId': conversation, 'plan': ?plan},
+          seconds: 205,
+        ),
+      );
+
+  /// [12-02] 계획 이름 바꾸기.
+  Future<void> renamePlan(int id, String name) =>
+      _send('POST', '$plannerPath/plans/$id/name', body: {'name': name});
+
+  /// [12-02] 밀린 학습을 오늘로 가져온다.
+  Future<void> bringPlanTaskToToday(int planId, int taskId) => _changePlan(
+    () => _send('POST', '$plannerPath/plans/$planId/tasks/$taskId/bring-today'),
   );
+
+  /// [12-02] 조기 학습 종료: 이 할 일을 끝낸 것으로 표시한다 (배정 시간·공부 시간은 바뀌지 않는다).
+  Future<void> completePlanTask(int planId, int taskId) =>
+      _send('POST', '$plannerPath/plans/$planId/tasks/$taskId/complete');
 
   Future<StudyRecord> saveStudySession(
     DateTime date,

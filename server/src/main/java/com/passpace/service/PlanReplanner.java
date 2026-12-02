@@ -72,6 +72,19 @@ public final class PlanReplanner {
      */
     public static PlanRequest request(List<PlannedTask> tasks, Map<String, Integer> doneBySubject,
                                       Map<Integer, Integer> dayCaps, LocalDate today) {
+        return request(tasks, doneBySubject, dayCaps, today, today, Map.of());
+    }
+
+    /**
+     * [12-02] 오늘 분량은 그대로 두고 그 뒤부터 다시 나누는 요청.
+     *
+     * @param start    다시 나누기 시작할 날 (오늘 분량을 그대로 두면 내일)
+     * @param reserved "자격증|과목" → 오늘 할 일에 남겨 둘 시간(분). 오늘 할 일의 아직 하지 않은 양이며,
+     *                 다시 나눌 양에서 뺀다 (오늘 할 일에 그대로 남아 있으므로).
+     */
+    public static PlanRequest request(List<PlannedTask> tasks, Map<String, Integer> doneBySubject,
+                                      Map<Integer, Integer> dayCaps, LocalDate today, LocalDate start,
+                                      Map<String, Integer> reserved) {
         // 자격증 → 과목 → 계획한 시간, 그리고 자격증별 마지막 공부일
         Map<String, Map<String, Integer>> planned = new LinkedHashMap<>();
         Map<String, LocalDate> lastDay = new LinkedHashMap<>();
@@ -84,17 +97,18 @@ public final class PlanReplanner {
         for (Map.Entry<String, Map<String, Integer>> cert : planned.entrySet()) {
             // 원래 계획의 마지막 공부일 다음 날을 끝낼 날짜로 본다 → 새 일정이 원래 기간을 넘지 않는다.
             LocalDate end = lastDay.get(cert.getKey()).plusDays(1);
-            if (!end.isAfter(today)) continue;   // 이미 기간이 끝난 자격증
+            if (!end.isAfter(start)) continue;   // 다시 나눌 날이 남지 않은 자격증
             List<SubjectInput> subjects = new ArrayList<>();
             for (Map.Entry<String, Integer> subject : cert.getValue().entrySet()) {
                 int done = doneBySubject.getOrDefault(cert.getKey() + "|" + subject.getKey(), 0);
-                int remaining = subject.getValue() - Math.max(0, done);
+                int remaining = subject.getValue() - Math.max(0, done)
+                        - Math.max(0, reserved.getOrDefault(cert.getKey() + "|" + subject.getKey(), 0));
                 if (remaining <= 0) continue;
                 // 이해도 2(가중치 1.0)로 넣어 남은 분을 그대로 배정한다.
                 subjects.add(new SubjectInput(subject.getKey(), remaining / 60.0, 2, 0, 0));
             }
             if (!subjects.isEmpty())
-                goals.add(new GoalInput(goalKey(cert.getKey()), cert.getKey(), end, List.copyOf(subjects), today));
+                goals.add(new GoalInput(goalKey(cert.getKey()), cert.getKey(), end, List.copyOf(subjects), start));
         }
         if (goals.isEmpty() || dayCaps == null || dayCaps.isEmpty()) return null;
         return new PlanRequest(null, List.copyOf(goals), null, new TreeMap<>(dayCaps));
