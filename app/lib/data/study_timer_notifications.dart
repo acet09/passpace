@@ -15,6 +15,10 @@ class StudyTimerNotifications extends ChangeNotifier {
   String? _owner, _signature, notice;
   int? _taskId;
   StudyTimer? _timer;
+
+  /// [12-03] 배정 시간에 도달하는 측정 시간(없으면 null)과 배정 분 → 그 순간에 알림을 보낸다.
+  Duration? _goal;
+  int _goalMinutes = 0;
   Future<void> _pending = Future.value();
   final _retired = <String>{};
   StudyTimerNotifications({MethodChannel? channel})
@@ -92,7 +96,7 @@ class StudyTimerNotifications extends ChangeNotifier {
         !timer.dayEnded &&
         (running || timer.phase == StudyTimerPhase.paused && _owner != null);
     final signature =
-        '${timer.phase.name}:${timer.task?.id}:${timer.task?.name}';
+        '${timer.phase.name}:${timer.task?.id}:${timer.task?.name}:${_goal?.inMinutes}';
     final sameTimer = identical(timer, _timer);
     final changedTask = sameTimer && timer.task?.id != _taskId;
     if (!sameTimer || !visible || changedTask) {
@@ -136,6 +140,12 @@ class StudyTimerNotifications extends ChangeNotifier {
             'elapsedMs': timer.elapsed.inMilliseconds,
             'endUtcMs': timer.endOfDayUtc!.millisecondsSinceEpoch,
             'running': running,
+            // [12-03] 집중 잠금(측정 중 다른 앱으로 나가면 돌아오라는 안내)과 배정 시간 도달 알림
+            'lock': true,
+            if (_goal case final goal?) ...{
+              'goalMs': goal.inMilliseconds,
+              'goalMinutes': _goalMinutes,
+            },
           });
         })
         .catchError((Object e) {
@@ -175,6 +185,40 @@ class StudyTimerNotifications extends ChangeNotifier {
       return true;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// [12-03] 과목의 배정 시간까지 남은 분을 알려 준다 (이번 측정이 그만큼 되면 알림).
+  void setGoal(StudyTimer timer, int? remainingMinutes, int allocatedMinutes) {
+    final next = remainingMinutes == null
+        ? null
+        : Duration(minutes: remainingMinutes);
+    if (next == _goal && allocatedMinutes == _goalMinutes) return;
+    _goal = next;
+    _goalMinutes = allocatedMinutes;
+    if (identical(timer, _timer) && _owner != null) unawaited(sync(timer));
+  }
+
+  /// "다른 앱 위에 표시" 권한이 있는지. 알 수 없으면 null.
+  Future<bool?> overlayAllowed() async {
+    if (!enabled || _disposed) return null;
+    try {
+      return await channel.invokeMethod<bool>('overlayAllowed');
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  Future<void> openOverlaySettings() async {
+    if (!enabled || _disposed) return;
+    try {
+      await channel.invokeMethod<void>('openOverlaySettings');
+    } on PlatformException {
+      _notice('기기의 설정에서 PASS PACE 의 "다른 앱 위에 표시"를 허용해 주세요.');
+    } on MissingPluginException {
+      // 지원하지 않는 기기에서는 앱 안의 잠금만 쓴다.
     }
   }
 

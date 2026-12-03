@@ -144,7 +144,7 @@ public class ReplanAdvisor {
 
     static String behind(PlanReplanner.Status s) {
         return "전체 계획 " + StudyProgressBrief.minutes(s.totalMinutes()) + " / 어제까지 배정 "
-                + StudyProgressBrief.minutes(s.dueMinutes()) + " / 어제까지 기록 "
+                + StudyProgressBrief.minutes(s.dueMinutes()) + " / 어제까지 진행 "
                 + StudyProgressBrief.minutes(s.doneMinutes()) + " / 밀린 시간 "
                 + StudyProgressBrief.minutes(s.behindMinutes()) + " (전체 계획의 " + s.behindPercent() + "%)";
     }

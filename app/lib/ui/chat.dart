@@ -333,6 +333,11 @@ class ChatScreenState extends State<ChatScreen> {
     if (mounted) toast(context, '복사했어요.');
   }
 
+  OutlineInputBorder _composeBorder(Color color) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(15),
+    borderSide: BorderSide(color: color),
+  );
+
   @override
   Widget build(BuildContext context) => WidthLimit(
     child: Column(
@@ -401,135 +406,165 @@ class ChatScreenState extends State<ChatScreen> {
                     key: turn.key,
                     alignment: Alignment.centerRight,
                     child: Container(
-                      margin: EdgeInsets.only(left: 24, top: 14, bottom: 16),
+                      // [12-03] 시안: 내 질문은 옅은 보라 말풍선, 답변은 로고 옆 흰 말풍선
+                      margin: EdgeInsets.only(left: 40, top: 14, bottom: 18),
                       padding: EdgeInsets.symmetric(
-                        horizontal: 17,
-                        vertical: 13,
+                        horizontal: 14,
+                        vertical: 12,
                       ),
                       decoration: BoxDecoration(
-                        color: blue,
+                        color: pale,
                         borderRadius: BorderRadius.only(
-                          topLeft: Radius.circular(20),
-                          topRight: Radius.circular(20),
-                          bottomLeft: Radius.circular(20),
-                          bottomRight: Radius.circular(5),
+                          topLeft: Radius.circular(15),
+                          topRight: Radius.circular(15),
+                          bottomLeft: Radius.circular(15),
+                          bottomRight: Radius.circular(4),
                         ),
                       ),
                       child: SelectableText(
                         turn.question,
                         style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          height: 1.6,
+                          color: ink,
+                          fontSize: 14,
+                          height: 1.55,
                         ),
                       ),
                     ),
                   ),
                 if (turn.reply case final r?)
-                  Pane(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 30,
+                        height: 30,
+                        margin: EdgeInsets.only(top: 4),
+                        decoration: BoxDecoration(
+                          color: Color(0xff5145ee),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: CustomPaint(painter: MarkPainter(Colors.white)),
+                      ),
+                      SizedBox(width: 9),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Icon(
-                              Icons.chat_bubble_outline_rounded,
-                              size: 17,
-                              color: blue,
-                            ),
-                            SizedBox(width: 7),
-                            Expanded(
-                              child: Text(
-                                r.past
-                                    ? '지난 답변'
-                                    : r.llm
-                                    ? 'AI 상담 답변'
-                                    : '기본 학습 안내',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: blue,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: '답변 복사',
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => copy(r.answer),
-                              icon: Icon(
-                                Icons.content_copy_rounded,
-                                size: 16,
-                                color: muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: 6),
-                        SelectableText(
-                          r.answer,
-                          style: TextStyle(fontSize: 14, height: 1.7),
-                        ),
-                        // [12-02] 자격증을 추천한 답변: 추천한 시험의 계획을 바로 만들 수 있는 버튼
-                        if (r.notice != autoPlanNotice &&
-                            (r.planGoals ?? []).isNotEmpty) ...[
-                          SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
-                            children: [
-                              for (final goal in r.planGoals!)
-                                OutlinedButton.icon(
-                                  onPressed: busy
-                                      ? null
-                                      : () => send('$goal 계획 짜줘'),
-                                  icon: Icon(
-                                    Icons.event_note_rounded,
-                                    size: 16,
+                            Row(
+                              children: [
+                                Text(
+                                  'PASS PACE',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
                                   ),
-                                  label: Text('$goal 계획 만들기'),
                                 ),
-                            ],
-                          ),
-                        ],
-                        if ((r.notice ?? '').trim().isNotEmpty &&
-                            r.notice != autoPlanNotice) ...[
-                          SizedBox(height: 14),
-                          Divider(),
-                          SizedBox(height: 12),
-                          HelpText(r.notice!),
-                        ],
-                        if (r.sources.isNotEmpty)
-                          ExpansionTile(
-                            tilePadding: EdgeInsets.zero,
-                            title: Text(
-                              '참고 출처',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                            children: r.sources
-                                .map(
-                                  (s) => ListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: SelectableText(
-                                      s,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: blue,
-                                      ),
+                                SizedBox(width: 5),
+                                Expanded(
+                                  child: Text(
+                                    r.past
+                                        ? '지난 답변'
+                                        : r.llm
+                                        ? 'AI 상담 답변'
+                                        : '기본 학습 안내',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: muted,
                                     ),
-                                    trailing: IconButton(
-                                      tooltip: '출처 주소 복사',
-                                      onPressed: () => copy(s),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '답변 복사',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => copy(r.answer),
+                                  icon: Icon(
+                                    Icons.content_copy_rounded,
+                                    size: 16,
+                                    color: muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Container(
+                              padding: EdgeInsets.fromLTRB(13, 12, 13, 12),
+                              decoration: BoxDecoration(
+                                color: surface,
+                                border: Border.all(color: line),
+                                borderRadius: BorderRadius.only(
+                                  topLeft: Radius.circular(4),
+                                  topRight: Radius.circular(15),
+                                  bottomLeft: Radius.circular(15),
+                                  bottomRight: Radius.circular(15),
+                                ),
+                              ),
+                              child: SelectableText(
+                                r.answer,
+                                style: TextStyle(fontSize: 14, height: 1.7),
+                              ),
+                            ),
+                            // [12-02] 자격증을 추천한 답변: 추천한 시험의 계획을 바로 만들 수 있는 버튼
+                            if (r.notice != autoPlanNotice &&
+                                (r.planGoals ?? []).isNotEmpty) ...[
+                              SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: [
+                                  for (final goal in r.planGoals!)
+                                    OutlinedButton.icon(
+                                      onPressed: busy
+                                          ? null
+                                          : () => send('$goal 계획 짜줘'),
                                       icon: Icon(
-                                        Icons.content_copy_rounded,
+                                        Icons.event_note_rounded,
                                         size: 16,
                                       ),
+                                      label: Text('$goal 계획 만들기'),
                                     ),
-                                  ),
-                                )
-                                .toList(),
-                          ),
-                      ],
-                    ),
+                                ],
+                              ),
+                            ],
+                            if ((r.notice ?? '').trim().isNotEmpty &&
+                                r.notice != autoPlanNotice) ...[
+                              SizedBox(height: 14),
+                              Divider(),
+                              SizedBox(height: 12),
+                              HelpText(r.notice!),
+                            ],
+                            if (r.sources.isNotEmpty)
+                              ExpansionTile(
+                                tilePadding: EdgeInsets.zero,
+                                title: Text(
+                                  '참고 출처',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                                children: r.sources
+                                    .map(
+                                      (s) => ListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        title: SelectableText(
+                                          s,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: blue,
+                                          ),
+                                        ),
+                                        trailing: IconButton(
+                                          tooltip: '출처 주소 복사',
+                                          onPressed: () => copy(s),
+                                          icon: Icon(
+                                            Icons.content_copy_rounded,
+                                            size: 16,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 if (turn.plan case final plan?)
                   ChatPlanCard(
@@ -599,7 +634,7 @@ class ChatScreenState extends State<ChatScreen> {
           color: surface,
           shape: Border(top: BorderSide(color: line)),
           child: Padding(
-            padding: EdgeInsets.fromLTRB(20, 12, 20, 12),
+            padding: EdgeInsets.fromLTRB(19, 10, 19, 8),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -609,7 +644,14 @@ class ChatScreenState extends State<ChatScreen> {
                     enabled: !busy,
                     minLines: 1,
                     maxLines: 4,
-                    decoration: InputDecoration(hintText: '궁금한 학습 내용을 입력하세요'),
+                    decoration: InputDecoration(
+                      hintText: '궁금한 학습 내용을 입력하세요',
+                      hintStyle: TextStyle(color: muted, fontSize: 14),
+                      border: _composeBorder(line),
+                      enabledBorder: _composeBorder(line),
+                      disabledBorder: _composeBorder(line),
+                      focusedBorder: _composeBorder(blue),
+                    ),
                     textInputAction: TextInputAction.newline,
                   ),
                 ),
@@ -623,8 +665,12 @@ class ChatScreenState extends State<ChatScreen> {
                         : () => send(),
                     style: IconButton.styleFrom(
                       minimumSize: Size(48, 50),
+                      backgroundColor: blue,
+                      foregroundColor: pal.onBlue,
+                      disabledBackgroundColor: rail,
+                      disabledForegroundColor: muted,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(15),
+                        borderRadius: BorderRadius.circular(13),
                       ),
                     ),
                     icon: Icon(Icons.arrow_upward_rounded),

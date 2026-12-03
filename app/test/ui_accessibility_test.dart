@@ -237,7 +237,9 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(planTab);
         await t.pumpAndSettle();
-        final create = find.byTooltip('새 계획 만들기');
+        await t.tap(find.byTooltip('학습계획 메뉴'));
+        await t.pumpAndSettle();
+        final create = find.byKey(const ValueKey('plan-menu-create'));
         await t.tap(create);
         await t.pumpAndSettle();
         final defaults = find.text('새 계획 기본값');

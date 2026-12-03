@@ -41,11 +41,21 @@ class StudyTimerBridge(private val activity: Activity, messenger: BinaryMessenge
                             .putExtra("elapsedMs", call.argument<Number>("elapsedMs")?.toLong() ?: -1L)
                             .putExtra("endUtcMs", call.argument<Number>("endUtcMs")?.toLong() ?: -1L)
                             .putExtra("running", call.argument<Boolean>("running") ?: true)
+                            .putExtra("lock", call.argument<Boolean>("lock") ?: false)
+                            .putExtra("goalMs", call.argument<Number>("goalMs")?.toLong() ?: -1L)
+                            .putExtra("goalMinutes", call.argument<Number>("goalMinutes")?.toInt() ?: 0)
                         if (Build.VERSION.SDK_INT >= 26) activity.startForegroundService(intent) else activity.startService(intent)
                         result.success(null)
                     }
                     "stop" -> { StudyTimerService.stopOwner(call.argument<String>("owner") ?: ""); result.success(null) }
                     "elapsed" -> result.success(StudyTimerService.elapsed(call.argument<String>("owner") ?: ""))
+                    // [12-03] 집중 잠금에 쓰는 "다른 앱 위에 표시" 권한
+                    "overlayAllowed" -> result.success(Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(activity))
+                    "openOverlaySettings" -> {
+                        activity.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:" + activity.packageName)))
+                        result.success(null)
+                    }
                     "openSettings" -> {
                         activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
                         result.success(null)

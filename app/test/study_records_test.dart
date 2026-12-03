@@ -33,17 +33,37 @@ Future<void> tapStudy(WidgetTester t, Finder finder) async {
   }
 }
 
+/// 큰 글자에서는 기간 요약 카드 아래로 밀려 아직 그려지지 않은 줄이 있다 → 보일 때까지 내린다.
+Future<void> revealStudyRow(WidgetTester t, Finder row) async {
+  if (row.evaluate().isNotEmpty) return;
+  final scrollable = find.descendant(
+    of: find.byKey(const ValueKey('study-view-0')),
+    matching: find.byType(Scrollable),
+  );
+  if (scrollable.evaluate().isEmpty) return;
+  try {
+    await t.scrollUntilVisible(row, 200, scrollable: scrollable.first);
+  } on StateError {
+    // 목록에 없는 줄이면 원래 위치로 돌아간다.
+    t.state<ScrollableState>(scrollable.first).position.jumpTo(0);
+    await t.pumpAndSettle();
+  }
+}
+
 Future<void> selectStudyRecordAction(
   WidgetTester t,
   int id,
   String action,
 ) async {
-  await tapStudy(t, find.byKey(ValueKey('study-actions-$id')));
+  final actions = find.byKey(ValueKey('study-actions-$id'));
+  await revealStudyRow(t, actions);
+  await tapStudy(t, actions);
   await tapStudy(t, find.byKey(ValueKey('study-$action-$id')));
 }
 
 Future<void> openStudyDay(WidgetTester t, DateTime day) async {
   final header = find.byKey(ValueKey('history-day-${isoDay(day)}'));
+  await revealStudyRow(t, header);
   final closed = find.descendant(
     of: header,
     matching: find.byIcon(Icons.expand_more),

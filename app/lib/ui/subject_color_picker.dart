@@ -71,8 +71,10 @@ enum SubjectColorChoice {
   }
 }
 
-Color subjectColorTrack(Color color) =>
-    Color.alphaBlend(color.withValues(alpha: .12), paper);
+// 어두운 화면에서는 카드 위에서도 보이도록 막대 바탕(rail)에 섞는다.
+Color subjectColorTrack(Color color) => pal.dark
+    ? Color.alphaBlend(color.withValues(alpha: .22), pal.rail)
+    : Color.alphaBlend(color.withValues(alpha: .12), paper);
 
 Map<String, Color> automaticSubjectColors(
   Iterable<String> subjectKeys,
