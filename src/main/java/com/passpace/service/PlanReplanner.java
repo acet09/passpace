@@ -40,7 +40,8 @@ public final class PlanReplanner {
     }
 
     /**
-     * @param doneMinutes 계획 시작일부터 어제까지 기록한 공부 시간(분). 할 일에 연결하지 않은 기록도 포함한다.
+     * @param doneMinutes 어제까지 배정된 할 일에서 진행한 것으로 인정하는 시간(분).
+     *                    [12-03] 할 일마다 배정 시간까지만, 조기 완료는 배정 시간만큼 인정한다 (앱의 진행률과 같은 규칙).
      */
     public static Status status(List<PlannedTask> tasks, int doneMinutes, LocalDate today) {
         int total = 0, due = 0;

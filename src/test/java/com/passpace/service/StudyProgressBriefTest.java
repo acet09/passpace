@@ -34,7 +34,7 @@ class StudyProgressBriefTest {
                 Map.of("SQLD|SQL 기본 및 활용", 480), Map.of(
                         LocalDate.of(2026, 12, 7), 120, LocalDate.of(2026, 12, 9), 90, TODAY, 30), TODAY);
         assertThat(text).contains("계획 기간: 2026-12-01 ~ 2026-12-30");
-        assertThat(text).contains("전체 계획 3600분(60시간) / 어제까지 배정 1560분(26시간) / 어제까지 기록 600분(10시간)"
+        assertThat(text).contains("전체 계획 3600분(60시간) / 어제까지 배정 1560분(26시간) / 어제까지 진행 600분(10시간)"
                 + " / 밀린 시간 960분(16시간) (전체 계획의 26%)");
         assertThat(text).contains("재편성 추천: 해당");
         // 남은 17일(12-14 ~ 12-30): 원래 2040분(하루 120분), 밀린 양까지 3000분 → 하루 177분
