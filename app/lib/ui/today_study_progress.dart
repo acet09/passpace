@@ -11,6 +11,9 @@ typedef _RecordedStudy = ({
   int total,
   Map<int, int> byTask,
   Map<StudyTask, int> links,
+
+  /// [12-03] 그날 과목 연결 없이 저장한 기록(분). 어느 과목의 진행인지 알 수 없어 진행률에는 넣지 않는다.
+  int unlinked,
 });
 
 class TodayStudyProgress extends StatefulWidget {
@@ -129,8 +132,9 @@ class _TodayStudyProgressState extends State<TodayStudyProgress> {
     if (!current()) return null;
     final ids = links.length == tasks.length ? links.values.toSet() : null;
     final byTask = <int, int>{};
-    var total = 0;
+    var total = 0, unlinked = 0;
     for (final record in records) {
+      if (record.taskId == null) unlinked += record.minutes;
       if (record.planId != plan.id) continue;
       final id = record.taskId;
       if (ids != null && !ids.contains(id)) continue;
@@ -143,7 +147,7 @@ class _TodayStudyProgressState extends State<TodayStudyProgress> {
         );
       }
     }
-    return (total: total, byTask: byTask, links: links);
+    return (total: total, byTask: byTask, links: links, unlinked: unlinked);
   }
 
   void timerChanged() {
@@ -194,7 +198,6 @@ class _TodayStudyProgressState extends State<TodayStudyProgress> {
         );
       }
       final live = liveTime(saved.links);
-      final total = Duration(minutes: saved.total) + live;
       final byTask = <StudyTask, TaskProgress>{
         for (final link in saved.links.entries)
           link.key: (
@@ -204,10 +207,31 @@ class _TodayStudyProgressState extends State<TodayStudyProgress> {
                 (widget.timer?.task?.id == link.value ? live : Duration.zero),
           ),
       };
+      // [12-03] 진행률 규칙을 하나로 맞춘다: 과목마다 배정 시간까지만 인정한다.
+      //   - 배정 60분에 120분을 해도 60분 (한 과목을 몰아서 해도 다른 과목 분량까지 채워지지 않는다)
+      //   - 미리 당겨 온 분량은 오늘 진행률에 넣지 않는다 (배정 합계에도 없다)
+      //   - 과목 연결을 다 확인하지 못했으면 예전처럼 합계를 쓰되 배정 합계를 넘기지 않는다
+      final today = widget.plan!
+          .on(widget.day)
+          .where((t) => !t.pulledAhead)
+          .toList();
+      final planned = Duration(minutes: widget.plannedMinutes);
+      var counted = Duration.zero;
+      if (today.every(byTask.containsKey)) {
+        for (final task in today) {
+          final time = byTask[task]!.time;
+          final cap = Duration(minutes: task.minutes);
+          counted += time > cap ? cap : time;
+        }
+      } else {
+        counted = Duration(minutes: saved.total) + live;
+        if (counted > planned) counted = planned;
+      }
       return compose(
-        studied: total,
+        studied: counted,
         includesLiveTime: live > Duration.zero,
         byTask: byTask,
+        unlinked: saved.unlinked,
       );
     },
   );
@@ -217,12 +241,14 @@ class _TodayStudyProgressState extends State<TodayStudyProgress> {
     bool includesLiveTime = false,
     Map<StudyTask, TaskProgress>? byTask,
     Widget? status,
+    int unlinked = 0,
   }) => widget.builder(
     byTask,
     TodayProgressSummary(
       plannedMinutes: widget.plannedMinutes,
       studied: studied,
       includesLiveTime: includesLiveTime,
+      unlinkedMinutes: unlinked,
       // 조기 완료한 오늘 할 일(미리 당겨 온 분량 제외)의 남은 시간을 진행률에 친다.
       credit: Duration(
         minutes: (widget.plan?.on(widget.day) ?? const <StudyTask>[])
@@ -254,6 +280,9 @@ class TodayProgressSummary extends StatelessWidget {
   /// [12-02] 조기 완료로 한 것으로 치는 시간 (진행률에만 반영).
   final Duration credit;
 
+  /// [12-03] 과목 연결 없이 저장한 그날 기록(분). 진행률에 넣지 않았다는 안내를 붙인다.
+  final int unlinkedMinutes;
+
   TodayProgressSummary({
     super.key,
     required this.plannedMinutes,
@@ -261,111 +290,164 @@ class TodayProgressSummary extends StatelessWidget {
     this.includesLiveTime = false,
     this.heading,
     this.credit = Duration.zero,
+    this.unlinkedMinutes = 0,
   });
 
   static final title = '오늘 전체 진행률';
 
+  /// [12-03] 시안의 진행률 카드 내용: 공부한 시간(크게) / 배정 시간, 달성률, 12칸 막대, 남은 시간.
+  /// 카드 테두리는 이 위젯을 담는 쪽(홈의 Pane)이 그린다.
   @override
   Widget build(BuildContext context) {
-    final progressBar = StudyProgressBar(
+    final time = studied;
+    final counted = time == null ? null : (time + credit).inMinutes;
+    final left = counted == null ? null : plannedMinutes - counted;
+    final note = credit > Duration.zero
+        ? '조기 완료한 분량 포함'
+        : includesLiveTime
+        ? '측정 시간 포함'
+        : '';
+    final caption = TextStyle(color: muted, fontSize: 11);
+    return StudyProgressBar(
       barKey: ValueKey('today-study-progress'),
       label: heading ?? title,
       studied: studied,
       plannedMinutes: plannedMinutes,
       credit: credit,
-      detail: credit > Duration.zero
-          ? '조기 완료한 분량 포함'
-          : includesLiveTime
-          ? '측정 시간 포함'
-          : '',
-      trackColor: line,
-      header: (percent) {
-        final progress = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            HelpText(heading ?? title),
-            Text(
-              percent,
-              style: TextStyle(
-                fontSize: 38,
-                height: 1.15,
-                fontWeight: FontWeight.w800,
+      detail: '',
+      compact: true,
+      barHeight: 12,
+      segments: 12,
+      trackColor: rail,
+      header: (percent) => Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        spacing: 12,
+        runSpacing: 4,
+        children: [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                heading ?? '오늘 진행한 학습',
+                style: TextStyle(
+                  color: muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-          ],
-        );
-        final times = Table(
-          defaultColumnWidth: IntrinsicColumnWidth(),
-          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-          children: [
-            _timeRow(
-              '공부',
-              studied == null ? '—' : durationLabel(studied!.inMinutes),
-            ),
-            _timeRow('배정', durationLabel(plannedMinutes)),
-          ],
-        );
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-            if (constraints.maxWidth < 210 * scale) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [progress, SizedBox(height: 6), times],
-              );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.end,
+                spacing: 6,
+                children: [
+                  Text(
+                    time == null ? '—' : durationLabel(time.inMinutes),
+                    style: TextStyle(
+                      fontSize: 34,
+                      height: 1.25,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -2,
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      '/ ${durationLabel(plannedMinutes)}',
+                      style: TextStyle(
+                        color: muted,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          Padding(
+            padding: EdgeInsets.only(bottom: 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
               children: [
-                Expanded(child: progress),
-                Padding(
-                  padding: EdgeInsetsDirectional.only(start: 12, bottom: 3),
-                  child: times,
+                Text(
+                  percent,
+                  style: TextStyle(
+                    color: blue,
+                    fontSize: 23,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1.2,
+                  ),
+                ),
+                SizedBox(width: 5),
+                Text(
+                  '달성',
+                  style: TextStyle(
+                    color: blue,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ],
-            );
-          },
-        );
-      },
-    );
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: line),
-      ),
-      child: Stack(
-        children: [
-          Padding(padding: EdgeInsets.all(14), child: progressBar),
-          PositionedDirectional(
-            start: 0,
-            top: 0,
-            bottom: 0,
-            width: 4,
-            child: ColoredBox(
-              key: ValueKey('today-progress-accent'),
-              color: blue,
             ),
           ),
         ],
       ),
+      footer: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 8,
+        children: [
+          Text('0분', style: caption),
+          if (left != null)
+            Text.rich(
+              TextSpan(
+                children: left > 0
+                    ? [
+                        TextSpan(text: '목표까지 '),
+                        TextSpan(
+                          text: durationLabel(left),
+                          style: TextStyle(
+                            color: blue,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ]
+                    : [
+                        TextSpan(
+                          text: '목표 달성',
+                          style: TextStyle(
+                            color: blue,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+              ),
+              style: caption,
+            ),
+          Text(
+            note.isEmpty
+                ? durationLabel(plannedMinutes)
+                : '${durationLabel(plannedMinutes)} · $note',
+            style: caption,
+          ),
+          if (unlinkedMinutes > 0)
+            SizedBox(
+              width: double.infinity,
+              child: Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text(
+                  '과목 연결 없는 기록 ${durationLabel(unlinkedMinutes)}은 진행률에서 제외 (통계에는 포함)',
+                  key: ValueKey('today-unlinked-note'),
+                  style: caption,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
-
-  TableRow _timeRow(String label, String value) => TableRow(
-    children: [
-      Padding(
-        padding: EdgeInsetsDirectional.only(end: 10, bottom: 2),
-        child: HelpText(label),
-      ),
-      Text(
-        value,
-        textAlign: TextAlign.end,
-        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-      ),
-    ],
-  );
 }
 
 class StudyProgressBar extends StatelessWidget {
@@ -381,6 +463,16 @@ class StudyProgressBar extends StatelessWidget {
   final Color? fillColor;
   final Widget Function(String percent)? header;
 
+  /// [12-03] 막대 아래에 놓는 것 (홈 진행률 카드의 "0분 · 목표까지 · 배정").
+  final Widget? footer;
+
+  /// [12-03] 막대 높이(없으면 compact 5 / 기본 8)와 막대를 나눠 보이는 칸 수.
+  final double? barHeight;
+  final int segments;
+
+  /// [12-03] 달성률을 막대 오른쪽에 붙인다 (시안의 과목 진행률 줄). header 는 쓰지 않는다.
+  final bool trailingPercent;
+
   StudyProgressBar({
     super.key,
     required this.barKey,
@@ -393,6 +485,10 @@ class StudyProgressBar extends StatelessWidget {
     this.trackColor,
     this.fillColor,
     this.header,
+    this.footer,
+    this.barHeight,
+    this.segments = 1,
+    this.trailingPercent = false,
   });
 
   @override
@@ -404,6 +500,76 @@ class StudyProgressBar extends StatelessWidget {
                   Duration(minutes: plannedMinutes).inMilliseconds)
               .clamp(0.0, 1.0);
     final percent = fraction == null ? '—' : '${(fraction * 100).floor()}%';
+    final height = barHeight ?? (compact ? 5.0 : 8.0);
+    final radius = BorderRadius.all(Radius.circular(segments > 1 ? 3 : 8));
+    Widget bar = fraction == null
+        ? Semantics(
+            label: '$label 확인 중',
+            child: SizedBox(
+              height: height,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: trackColor ?? rail,
+                  borderRadius: radius,
+                ),
+              ),
+            ),
+          )
+        : LinearProgressIndicator(
+            key: barKey,
+            value: fraction,
+            minHeight: height,
+            borderRadius: radius,
+            backgroundColor: trackColor ?? rail,
+            color: fillColor,
+            semanticsLabel: label,
+            semanticsValue: percent,
+          );
+    if (segments > 1) {
+      // 한 막대 위에 카드 바탕색 틈을 얹어 칸으로 나뉘어 보이게 한다.
+      bar = Stack(
+        children: [
+          bar,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Row(
+                children: [
+                  for (var i = 0; i < segments; i++)
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: i == segments - 1
+                            ? null
+                            : SizedBox(
+                                width: 4,
+                                height: height,
+                                child: ColoredBox(color: surface),
+                              ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    if (trailingPercent) {
+      return Row(
+        children: [
+          Expanded(child: bar),
+          SizedBox(width: 10),
+          Text(
+            percent,
+            style: TextStyle(
+              color: fillColor ?? blue,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -418,31 +584,9 @@ class StudyProgressBar extends StatelessWidget {
                 ),
               ],
             ),
-        SizedBox(height: compact ? 5 : 8),
-        if (fraction == null)
-          Semantics(
-            label: '$label 확인 중',
-            child: SizedBox(
-              height: compact ? 5 : 8,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: trackColor ?? line,
-                  borderRadius: const BorderRadius.all(Radius.circular(8)),
-                ),
-              ),
-            ),
-          )
-        else
-          LinearProgressIndicator(
-            key: barKey,
-            value: fraction,
-            minHeight: compact ? 5 : 8,
-            borderRadius: const BorderRadius.all(Radius.circular(8)),
-            backgroundColor: trackColor ?? line,
-            color: fillColor,
-            semanticsLabel: label,
-            semanticsValue: percent,
-          ),
+        SizedBox(height: segments > 1 ? 13 : (compact ? 5 : 8)),
+        bar,
+        if (footer != null) ...[const SizedBox(height: 6), footer!],
         if (!compact && detail.isNotEmpty) ...[
           const SizedBox(height: 6),
           HelpText(detail),

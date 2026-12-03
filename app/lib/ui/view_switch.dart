@@ -18,8 +18,8 @@ class ViewSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: line,
-      borderRadius: BorderRadius.circular(14),
+      color: rail,
+      borderRadius: BorderRadius.circular(12),
     ),
     child: Padding(
       padding: const EdgeInsets.all(4),
@@ -38,10 +38,16 @@ class ViewSwitch extends StatelessWidget {
                         : const Duration(milliseconds: 160),
                     decoration: BoxDecoration(
                       color: selected == i ? surface : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: selected == i ? blue : Colors.transparent,
-                      ),
+                      borderRadius: BorderRadius.circular(9),
+                      boxShadow: selected == i
+                          ? const [
+                              BoxShadow(
+                                color: Color(0x0e182134),
+                                blurRadius: 4,
+                                offset: Offset(0, 1),
+                              ),
+                            ]
+                          : null,
                     ),
                     child: TextButton(
                       key: options[i].key,
@@ -54,12 +60,14 @@ class ViewSwitch extends StatelessWidget {
                         minimumSize: const Size(48, 48),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 6,
-                          vertical: 12,
+                          vertical: 10,
                         ),
                         foregroundColor: selected == i ? blue : muted,
-                        textStyle: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
+                        textStyle: TextStyle(
+                          fontSize: 13,
+                          fontWeight: selected == i
+                              ? FontWeight.w800
+                              : FontWeight.w600,
                         ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(9),

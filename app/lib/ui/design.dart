@@ -22,6 +22,9 @@ class Palette {
 
   /// 주의 상자 바탕, 포인트 버튼 위의 글자
   final Color warm, onBlue;
+
+  /// [12-03] 진행 막대·선택 바의 바탕, 과목 진행 색, 카드 테두리, 카드 그림자
+  final Color rail, purple, cardBorder, shadow;
   Palette({
     required this.dark,
     required this.ink,
@@ -37,41 +40,54 @@ class Palette {
     required this.amber,
     required this.warm,
     required this.onBlue,
+    required this.rail,
+    required this.purple,
+    required this.cardBorder,
+    required this.shadow,
   });
 }
 
+// [12-03] 디자인 시안(PASS_PACE_전체_앱.html)의 색을 그대로 옮겼다.
 final lightPalette = Palette(
   dark: false,
-  ink: Color(0xff0f172a),
-  muted: Color(0xff64748b),
-  blue: Color(0xff4f46e5),
-  pale: Color(0xffeef0ff),
-  paper: Color(0xfff4f5fa),
+  ink: Color(0xff182134),
+  muted: Color(0xff69768a),
+  blue: Color(0xff5145ee),
+  pale: Color(0xffefedff),
+  paper: Color(0xfff3f5f9),
   surface: Color(0xffffffff),
-  line: Color(0xffe6e8f0),
-  outline: Color(0xffcdd3e1),
+  line: Color(0xffe7eaf1),
+  outline: Color(0xffcfd5e2),
   acid: Color(0xffc7d2fe),
-  green: Color(0xff059669),
+  green: Color(0xff258d78),
   amber: Color(0xffb45309),
   warm: Color(0xfffff4e5),
   onBlue: Color(0xffffffff),
+  rail: Color(0xffececf4),
+  purple: Color(0xff8965d6),
+  cardBorder: Color(0x70dbe1eb),
+  shadow: Color(0x0c22304e),
 );
 
 final darkPalette = Palette(
   dark: true,
-  ink: Color(0xfff1f5f9),
-  muted: Color(0xff94a3b8),
-  blue: Color(0xff8187ff),
-  pale: Color(0xff20244a),
-  paper: Color(0xff0b0e17),
-  surface: Color(0xff151927),
-  line: Color(0xff242a3b),
-  outline: Color(0xff384056),
+  ink: Color(0xfff2f3fa),
+  muted: Color(0xffa6afc2),
+  blue: Color(0xffa295ff),
+  pale: Color(0xff393353),
+  paper: Color(0xff151923),
+  surface: Color(0xff202632),
+  line: Color(0xff343b4b),
+  outline: Color(0xff4a5266),
   acid: Color(0xff3730a3),
-  green: Color(0xff34d399),
+  green: Color(0xff69cbb1),
   amber: Color(0xfffbbf24),
   warm: Color(0xff2a2114),
-  onBlue: Color(0xff0b0e17),
+  onBlue: Color(0xff171328),
+  rail: Color(0xff363d4d),
+  purple: Color(0xffb69aee),
+  cardBorder: Color(0xff343b4b),
+  shadow: Color(0x22000000),
 );
 
 /// 다크 모드 설정 (기기에 저장한다 → main.dart 의 setDarkMode).
@@ -88,6 +104,8 @@ Color get line => pal.line;
 Color get acid => pal.acid;
 Color get green => pal.green;
 Color get amber => pal.amber;
+Color get rail => pal.rail;
+Color get purple => pal.purple;
 
 ThemeData paceTheme() {
   final p = pal;
@@ -113,10 +131,10 @@ ThemeData paceTheme() {
           error: p.dark ? Color(0xfff87171) : Color(0xffdc2626),
         ),
   );
-  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
+  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
   OutlineInputBorder field(Color color, [double width = 1]) =>
       OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide(color: color, width: width),
       );
   return base.copyWith(
@@ -134,10 +152,10 @@ ThemeData paceTheme() {
           ? SystemUiOverlayStyle.light
           : SystemUiOverlayStyle.dark,
       titleTextStyle: TextStyle(
-        fontSize: 20,
+        fontSize: 24,
         fontWeight: FontWeight.w800,
         color: p.ink,
-        letterSpacing: -.6,
+        letterSpacing: -1.3,
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
@@ -149,26 +167,26 @@ ThemeData paceTheme() {
     dividerTheme: DividerThemeData(color: p.line, space: 1),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: Color(0xff1f2937),
-      contentTextStyle: TextStyle(color: Colors.white, fontSize: 14),
+      backgroundColor: Color(0xff253047),
+      contentTextStyle: TextStyle(color: Colors.white, fontSize: 13),
       shape: shape,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: Size(48, 54),
+        minimumSize: Size(48, 48),
         shape: shape,
         elevation: 0,
         textStyle: TextStyle(
-          fontWeight: FontWeight.w800,
-          fontSize: 16,
-          letterSpacing: -.2,
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+          letterSpacing: -.3,
         ),
         padding: EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: Size(48, 52),
+        minimumSize: Size(48, 48),
         foregroundColor: p.ink,
         backgroundColor: p.surface,
         side: BorderSide(color: p.line),
@@ -185,13 +203,13 @@ ThemeData paceTheme() {
       ),
     ),
     chipTheme: base.chipTheme.copyWith(
-      shape: StadiumBorder(),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
       side: BorderSide(color: p.line),
       backgroundColor: p.surface,
       selectedColor: p.pale,
       checkmarkColor: p.blue,
       labelStyle: TextStyle(
-        fontSize: 14,
+        fontSize: 13,
         fontWeight: FontWeight.w700,
         color: p.ink,
       ),
@@ -204,7 +222,7 @@ ThemeData paceTheme() {
       helperMaxLines: 4,
       labelStyle: TextStyle(color: p.muted, fontSize: 14),
       hintStyle: TextStyle(color: p.muted, fontSize: 15),
-      contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 17),
+      contentPadding: EdgeInsets.symmetric(horizontal: 15, vertical: 15),
       border: field(p.line),
       enabledBorder: field(p.line),
       disabledBorder: field(p.line),
@@ -214,10 +232,15 @@ ThemeData paceTheme() {
       backgroundColor: p.surface,
       surfaceTintColor: Colors.transparent,
       indicatorColor: p.pale,
-      height: 74,
+      indicatorShape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(11),
+      ),
+      height: 66,
+      labelPadding: EdgeInsets.only(top: 1),
       labelTextStyle: WidgetStateProperty.resolveWith(
         (s) => TextStyle(
-          fontSize: 12,
+          fontSize: 11,
+          letterSpacing: -.3,
           fontWeight: s.contains(WidgetState.selected)
               ? FontWeight.w800
               : FontWeight.w500,
@@ -227,14 +250,14 @@ ThemeData paceTheme() {
       iconTheme: WidgetStateProperty.resolveWith(
         (s) => IconThemeData(
           color: s.contains(WidgetState.selected) ? p.blue : p.muted,
-          size: 24,
+          size: 22,
         ),
       ),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: p.surface,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       titleTextStyle: TextStyle(
         fontSize: 20,
         fontWeight: FontWeight.w800,
@@ -247,19 +270,36 @@ ThemeData paceTheme() {
       backgroundColor: p.surface,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
+      dragHandleColor: p.rail,
+      dragHandleSize: Size(33, 4),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(23)),
+      ),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: p.surface,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: p.line),
+      ),
+      textStyle: TextStyle(
+        color: p.ink,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+      ),
     ),
     switchTheme: SwitchThemeData(
-      trackOutlineColor: WidgetStatePropertyAll(p.line),
+      trackOutlineColor: WidgetStatePropertyAll(Colors.transparent),
+      trackColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? Color(0xff5145ee) : p.rail,
+      ),
+      thumbColor: WidgetStatePropertyAll(Colors.white),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
       color: p.blue,
-      linearTrackColor: p.line,
-      circularTrackColor: p.line,
+      linearTrackColor: p.rail,
+      circularTrackColor: p.rail,
     ),
     listTileTheme: ListTileThemeData(
       textColor: p.ink,
@@ -456,17 +496,18 @@ class Pane extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = pal;
     final plain = color == null;
+    final radius = BorderRadius.circular(18);
     return SizedBox(
       width: double.infinity,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
-          boxShadow: plain && !p.dark
+          borderRadius: radius,
+          boxShadow: plain
               ? [
                   BoxShadow(
-                    color: Color(0x0f0f172a),
-                    blurRadius: 18,
-                    offset: Offset(0, 6),
+                    color: p.shadow,
+                    blurRadius: 16,
+                    offset: Offset(0, 5),
                   ),
                 ]
               : null,
@@ -474,10 +515,8 @@ class Pane extends StatelessWidget {
         child: Material(
           color: color ?? p.surface,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-            side: BorderSide(
-              color: plain && p.dark ? p.line : Colors.transparent,
-            ),
+            borderRadius: radius,
+            side: BorderSide(color: plain ? p.cardBorder : Colors.transparent),
           ),
           clipBehavior: Clip.antiAlias,
           child: Padding(padding: EdgeInsets.all(padding), child: child),
@@ -600,15 +639,15 @@ class Heading extends StatelessWidget {
   Heading(this.text, {super.key});
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(top: 24, bottom: 12),
+    padding: EdgeInsets.only(top: 20, bottom: 10),
     child: Semantics(
       header: true,
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 18,
+          fontSize: 17,
           fontWeight: FontWeight.w800,
-          letterSpacing: -.5,
+          letterSpacing: -.7,
         ),
       ),
     ),
@@ -661,10 +700,10 @@ class PageTitle extends StatelessWidget {
         child: Text(
           title,
           style: TextStyle(
-            fontSize: 26,
+            fontSize: 25,
             fontWeight: FontWeight.w800,
             height: 1.3,
-            letterSpacing: -.7,
+            letterSpacing: -1.3,
           ),
         ),
       ),
@@ -687,9 +726,9 @@ class SectionRow extends StatelessWidget {
           child: Text(
             title,
             style: TextStyle(
-              fontSize: 18,
+              fontSize: 17,
               fontWeight: FontWeight.w800,
-              letterSpacing: -.5,
+              letterSpacing: -.7,
             ),
           ),
         ),
@@ -714,7 +753,7 @@ class HelpText extends StatelessWidget {
   HelpText(this.text, {super.key});
   @override
   Widget build(BuildContext context) =>
-      Text(text, style: TextStyle(color: muted, fontSize: 14, height: 1.5));
+      Text(text, style: TextStyle(color: muted, fontSize: 13, height: 1.5));
 }
 
 class StatusTag extends StatelessWidget {
@@ -895,7 +934,7 @@ class StickyActions extends StatelessWidget {
     );
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surface,
         border: Border(top: BorderSide(color: line)),
       ),
       child: SafeArea(
@@ -1027,7 +1066,7 @@ class LoadingPanel extends StatelessWidget {
             height: h,
             decoration: BoxDecoration(
               color: line.withValues(alpha: .6),
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(18),
             ),
           ),
         ),

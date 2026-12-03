@@ -55,6 +55,10 @@ class StudyTimerScreen extends StatefulWidget {
   final bool active;
   final bool Function()? canSave;
   final StudySubjectColor? colorForSubject;
+
+  /// [12-03] 배정 시간까지 남은 분·배정 분 (알림용), 측정을 시작했을 때(집중 잠금 안내용)
+  final void Function(int? remainingMinutes, int allocatedMinutes)? onGoal;
+  final VoidCallback? onMeasurementStarted;
   StudyTimerScreen(
     this.session,
     this.timer, {
@@ -69,6 +73,8 @@ class StudyTimerScreen extends StatefulWidget {
     this.active = true,
     this.canSave,
     this.colorForSubject,
+    this.onGoal,
+    this.onMeasurementStarted,
   });
   @override
   State<StudyTimerScreen> createState() => _StudyTimerScreenState();
@@ -107,7 +113,16 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
   bool get current =>
       mounted && !blocked && identical(account, widget.session.account);
 
+  /// [12-03] 측정한 시간이 있으면 과목을 바꾸지 못한다 (A 과목으로 잰 시간이 B 과목 기록이 되지 않게).
+  static const subjectLockedMessage =
+      '측정한 시간이 있어 과목을 바꿀 수 없어요 · 기록 저장 또는 측정 초기화 후 선택';
+
   Future<void> choose() async {
+    if (timer.phase == StudyTimerPhase.running ||
+        timer.elapsed > Duration.zero) {
+      setState(() => error = subjectLockedMessage);
+      return;
+    }
     if (!await timer.pause() ||
         !mounted ||
         !current ||
@@ -352,6 +367,9 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
       await timer.pause();
     } else {
       await timer.start();
+      if (mounted && timer.phase == StudyTimerPhase.running) {
+        widget.onMeasurementStarted?.call();
+      }
     }
   }
 
@@ -390,10 +408,10 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
           style: readyToSave
               ? OutlinedButton.styleFrom(
                   backgroundColor: blue,
-                  foregroundColor: Colors.white,
+                  foregroundColor: pal.onBlue,
                   side: BorderSide(color: blue),
                   textStyle: TextStyle(
-                    fontSize: 16,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
                 )
@@ -454,20 +472,32 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                           foregroundColor: ink,
                           backgroundColor: surface,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            side: BorderSide(color: line),
+                            borderRadius: BorderRadius.circular(18),
+                            side: BorderSide(color: pal.cardBorder),
                           ),
                           padding: EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
+                            horizontal: 13,
+                            vertical: 9,
                           ),
                         ),
                         child: Padding(
                           padding: EdgeInsets.symmetric(vertical: 4),
                           child: Row(
                             children: [
-                              Icon(Icons.menu_book_outlined, color: blue),
-                              SizedBox(width: 12),
+                              Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: pale,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(
+                                  Icons.menu_book_outlined,
+                                  color: blue,
+                                  size: 20,
+                                ),
+                              ),
+                              SizedBox(width: 10),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -489,7 +519,7 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                                           child: Text(
                                             timer.task?.name ?? '과목 연결 없음',
                                             style: TextStyle(
-                                              fontSize: 16,
+                                              fontSize: 14,
                                               fontWeight: FontWeight.w700,
                                             ),
                                           ),
@@ -499,12 +529,12 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                                   ],
                                 ),
                               ),
-                              Icon(Icons.chevron_right),
+                              Icon(Icons.chevron_right, size: 20, color: muted),
                             ],
                           ),
                         ),
                       ),
-                      SizedBox(height: 16),
+                      SizedBox(height: 12),
                       if (timer.phase == StudyTimerPhase.running ||
                           timer.phase == StudyTimerPhase.paused)
                         Semantics(
@@ -524,35 +554,40 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                         ),
                         SizedBox(height: 14),
                       ],
-                      StudyTimerProgress(
-                        api: account,
-                        task: timer.task,
-                        subjectColor: taskColor,
-                        date: timer.date ?? dayInSeoul(),
-                        elapsed: timer.elapsed,
-                        label: timer.label,
-                        active: widget.active,
-                        maxDiameter: (constraints.maxHeight * .43).clamp(
-                          200.0,
-                          288.0,
+                      // [12-03] 시안: 원형 타이머와 누적 시간을 한 카드에 담는다.
+                      Pane(
+                        padding: 12,
+                        child: StudyTimerProgress(
+                          api: account,
+                          task: timer.task,
+                          subjectColor: taskColor,
+                          date: timer.date ?? dayInSeoul(),
+                          elapsed: timer.elapsed,
+                          label: timer.label,
+                          active: widget.active,
+                          maxDiameter: (constraints.maxHeight * .43).clamp(
+                            200.0,
+                            288.0,
+                          ),
+                          phase: timer.phase,
+                          canRead: () =>
+                              current &&
+                              timer.phase != StudyTimerPhase.saving &&
+                              timer.phase != StudyTimerPhase.uncertain,
+                          onGoal: widget.onGoal,
+                          onDone: (done) {
+                            if (mounted && done != _subjectDone) {
+                              setState(() => _subjectDone = done);
+                            }
+                          },
+                          onForbidden: () {
+                            if (!current) return;
+                            widget.onForbidden();
+                            setState(() => blocked = true);
+                          },
                         ),
-                        phase: timer.phase,
-                        canRead: () =>
-                            current &&
-                            timer.phase != StudyTimerPhase.saving &&
-                            timer.phase != StudyTimerPhase.uncertain,
-                        onDone: (done) {
-                          if (mounted && done != _subjectDone) {
-                            setState(() => _subjectDone = done);
-                          }
-                        },
-                        onForbidden: () {
-                          if (!current) return;
-                          widget.onForbidden();
-                          setState(() => blocked = true);
-                        },
                       ),
-                      SizedBox(height: 16),
+                      SizedBox(height: 13),
                       if (timer.error != null) AlertText(timer.error!),
                       if (error != null) AlertText(error!),
                       if (timer.notice != null) AlertText(timer.notice!),
@@ -587,8 +622,16 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                       if (timer.phase == StudyTimerPhase.idle &&
                           timer.available &&
                           !timer.locked)
-                        HelpText(
-                          '다른 앱을 열어도 측정 유지, 자정에 중지 · 일시정지 시간은 공부시간에서 제외',
+                        Padding(
+                          padding: EdgeInsets.only(top: 9, left: 3, right: 3),
+                          child: Text(
+                            '다른 앱을 열어도 측정 유지, 자정에 중지 · 일시정지 시간은 공부시간에서 제외',
+                            style: TextStyle(
+                              color: muted,
+                              fontSize: 11,
+                              height: 1.65,
+                            ),
+                          ),
                         ),
                     ],
                   ),

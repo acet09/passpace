@@ -251,7 +251,9 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
                       if (!loading && error == null && items.isEmpty)
                         EmptyPanel(
                           Icons.link_outlined,
-                          widget.assignedOnly ? '오늘 배정된 과목 없음' : '연결할 학습계획 없음',
+                          widget.assignedOnly
+                              ? '이 날짜에 배정된 과목 없음'
+                              : '연결할 학습계획 없음',
                           '학습계획 저장 후 선택 또는 과목 연결 없이 기록 가능',
                         ),
                     ],

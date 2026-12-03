@@ -832,6 +832,43 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     return mounted && isCurrent() && identical(timer, clock);
   }
 
+  /// [12-03] 측정 중인지 (집중 잠금: 측정 중에는 타이머 화면에서 벗어나지 못한다).
+  bool get measuring => timer?.phase == StudyTimerPhase.running;
+
+  static const lockedMessage = '측정 중에는 이동할 수 없어요 · 일시정지 후 이동';
+  static bool _lockOffered = false;
+
+  /// [12-03] 측정을 시작할 때 "다른 앱 위에 표시" 권한이 없으면 한 번 안내한다.
+  /// 권한이 없어도 앱 안의 잠금은 동작하고, 다른 앱으로 나갔을 때 돌아오라는 안내만 빠진다.
+  Future<void> offerFocusLock() async {
+    if (_lockOffered || !mounted) return;
+    final allowed = await notifications.overlayAllowed();
+    if (allowed != false || !mounted || _lockOffered) return;
+    _lockOffered = true;
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text('집중 잠금 사용'),
+        content: Text(
+          '측정 중 다른 앱으로 나가면 측정 화면으로 돌아오도록 안내해요.\n'
+          '사용하려면 설정에서 PASS PACE 의 "다른 앱 위에 표시"를 허용해 주세요.\n'
+          '알림창은 그대로 내려서 볼 수 있고, 일시정지하면 잠금이 풀려요.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text('나중에'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text('설정 열기'),
+          ),
+        ],
+      ),
+    );
+    if (open == true) await notifications.openOverlaySettings();
+  }
+
   void showTimer() {
     if (!mounted || covered) return;
     if (uncertainDate != null && timer?.phase != StudyTimerPhase.uncertain) {
@@ -876,6 +913,9 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
                 identical(api, widget.session.account),
             notificationNotice: notifications.notice,
             onNotificationSettings: notifications.openSettings,
+            onGoal: (left, minutes) =>
+                notifications.setGoal(clock, left, minutes),
+            onMeasurementStarted: offerFocusLock,
             onUncertain: (date, minutes) {
               if (mounted && identical(api, widget.session.account)) {
                 timerChanged();
@@ -947,12 +987,17 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
               ViewSwitchOption(
                 '학습기록',
                 ValueKey('open-study-history'),
-                () => openRecords(0),
+                () =>
+                    measuring ? toast(context, lockedMessage) : openRecords(0),
               ),
               ViewSwitchOption(
                 '통계',
                 ValueKey('open-study-statistics'),
-                uncertainDate == null ? () => openRecords(1) : null,
+                uncertainDate == null
+                    ? () => measuring
+                          ? toast(context, lockedMessage)
+                          : openRecords(1)
+                    : null,
               ),
             ],
           ),
@@ -995,6 +1040,9 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
                 : null,
             onForbidden: forbid,
             canSave: () => !widget.session.accountActionsBlocked,
+            onGoal: (left, minutes) =>
+                notifications.setGoal(clock, left, minutes),
+            onMeasurementStarted: offerFocusLock,
             onUncertain: (date, minutes) {
               timerChanged();
             },
@@ -1041,13 +1089,16 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
                 if (index == 0) return header();
                 if (index <= rows.length) {
                   final (day, record) = rows[index - 1];
-                  if (record != null) return recordRow(record);
+                  // [12-03] 날짜 묶음을 카드처럼 보이게: 묶음의 마지막 줄만 아래를 둥글게 한다.
+                  final last = index == rows.length || rows[index].$2 == null;
+                  if (record != null) return recordRow(record, last: last);
                   final minutes =
                       totals[day] ??
                       byDay[day]!.fold<int>(0, (n, r) => n + r.minutes);
                   return dayRow(
                     day,
                     minutes,
+                    last: last,
                     expanded: isExpanded(day),
                     partial: totals[day] == null && hasNext && day == days.last,
                   );
@@ -1199,9 +1250,10 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           child: Text('기록 확인 완료'),
         ),
       ],
-      if (view == 0)
-        historyToolbar()
-      else ...[
+      if (view == 0) ...[
+        historyToolbar(),
+        ?historySummary(),
+      ] else ...[
         Wrap(
           spacing: 8,
           runSpacing: 4,
@@ -1270,17 +1322,33 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
             ],
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: 48),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      label,
-                      style: TextStyle(fontWeight: FontWeight.w600),
+              child: Center(
+                widthFactor: 1,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: pale,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(10, 7, 6, 7),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              color: blue,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Icon(Icons.expand_more, size: 17, color: blue),
+                      ],
                     ),
                   ),
-                  Icon(Icons.expand_more, size: 18, color: muted),
-                ],
+                ),
               ),
             ),
           ),
@@ -1298,48 +1366,103 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     );
   }
 
-  Widget dayRow(
-    DateTime day,
-    int minutes, {
-    required bool partial,
-    required bool expanded,
-  }) {
-    final date = start.year == end.year
-        ? shortDay(day)
-        : '${day.year}년 ${shortDay(day)}';
-    return Semantics(
-      expanded: expanded,
-      child: ListTile(
-        key: ValueKey('history-day-${isoDay(day)}'),
-        contentPadding: EdgeInsets.zero,
-        shape: Border(top: BorderSide(color: line)),
-        onTap: () => setState(() {
-          dayExpansion[day] = !expanded;
-        }),
-        title: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
+  /// [12-03] 시안: 선택한 기간의 공부시간 요약 (목록 위의 옅은 카드). 보여 줄 기록이 없으면 null.
+  Widget? historySummary() {
+    if (loadingRecords || recordError != null || records.isEmpty) return null;
+    final known = stats != null && !loadingStats && statsError == null;
+    final minutes = known
+        ? stats!.totalMinutes
+        : records.fold<int>(0, (n, r) => n + r.minutes);
+    final open = !known && hasNext;
+    return Padding(
+      padding: EdgeInsets.only(bottom: 5),
+      child: Pane(
+        key: ValueKey('history-summary'),
+        color: pale,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text('선택 기간의 공부시간', style: TextStyle(color: muted, fontSize: 12)),
+            SizedBox(height: 3),
             Text(
-              '$date · ${weekdays[day.weekday - 1]}',
-              style: TextStyle(fontWeight: FontWeight.w600),
+              '합계 ${durationLabel(minutes)}${open ? ' 이상' : ''}',
+              style: TextStyle(
+                fontSize: 26,
+                height: 1.3,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -1.2,
+              ),
             ),
+            SizedBox(height: 3),
             Text(
-              '총 ${durationLabel(minutes)}${partial ? ' 이상' : ''}',
-              style: TextStyle(fontWeight: FontWeight.w700),
+              '${records.length}${hasNext ? '개 이상의' : '개'} 학습기록',
+              style: TextStyle(color: muted, fontSize: 12),
             ),
           ],
-        ),
-        trailing: Icon(
-          expanded ? Icons.expand_less : Icons.expand_more,
-          size: 20,
         ),
       ),
     );
   }
 
-  Widget recordRow(StudyRecord record) {
+  ShapeBorder _groupShape({required bool top, required bool bottom}) =>
+      RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: top ? Radius.circular(18) : Radius.zero,
+          bottom: bottom ? Radius.circular(18) : Radius.zero,
+        ),
+      );
+
+  Widget dayRow(
+    DateTime day,
+    int minutes, {
+    required bool partial,
+    required bool expanded,
+    bool last = true,
+  }) {
+    final date = start.year == end.year
+        ? shortDay(day)
+        : '${day.year}년 ${shortDay(day)}';
+    return Padding(
+      padding: EdgeInsets.only(top: 8),
+      child: Material(
+        color: surface,
+        shape: _groupShape(top: true, bottom: last),
+        clipBehavior: Clip.antiAlias,
+        child: Semantics(
+          expanded: expanded,
+          child: ListTile(
+            key: ValueKey('history-day-${isoDay(day)}'),
+            contentPadding: EdgeInsets.symmetric(horizontal: 13),
+            onTap: () => setState(() {
+              dayExpansion[day] = !expanded;
+            }),
+            title: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              children: [
+                Text(
+                  '$date · ${weekdays[day.weekday - 1]}',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  '총 ${durationLabel(minutes)}${partial ? ' 이상' : ''}',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            trailing: Icon(
+              expanded ? Icons.expand_less : Icons.expand_more,
+              size: 18,
+              color: muted,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget recordRow(StudyRecord record, {bool last = false}) {
     final hasName = record.subjectName?.trim().isNotEmpty == true;
     final color = hasName ? _recordColor(record) : null;
     final name = hasName
@@ -1348,49 +1471,59 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         ? '과목 미연결'
         : '연결된 과목 이름 없음';
     final editable = record.inputMethod == 'MANUAL';
-    final entry = ConstrainedBox(
-      constraints: BoxConstraints(minHeight: 52),
-      child: Padding(
-        padding: EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 10,
-              child: color == null
-                  ? null
-                  : SubjectColorDot(
-                      color,
-                      markerKey: ValueKey('study-record-color-${record.id}'),
-                    ),
-            ),
-            SizedBox(width: 8),
-            Expanded(
-              flex: 2,
-              child: Text(name, style: TextStyle(fontWeight: FontWeight.w500)),
-            ),
-            SizedBox(width: 8),
-            Flexible(
-              fit: FlexFit.tight,
-              child: Text(
-                durationLabel(record.minutes),
-                textAlign: TextAlign.end,
-                style: TextStyle(fontWeight: FontWeight.w600),
+    final entry = DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: line)),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: 52),
+        child: Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(13, 8, 13, 8),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 10,
+                child: color == null
+                    ? null
+                    : SubjectColorDot(
+                        color,
+                        markerKey: ValueKey('study-record-color-${record.id}'),
+                      ),
               ),
-            ),
-            SizedBox(width: 6),
-            SizedBox(
-              width: 18,
-              child: editable
-                  ? Icon(Icons.more_horiz, size: 18, color: muted)
-                  : null,
-            ),
-          ],
+              SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: Text(
+                  name,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+              SizedBox(width: 8),
+              Flexible(
+                fit: FlexFit.tight,
+                child: Text(
+                  durationLabel(record.minutes),
+                  textAlign: TextAlign.end,
+                  style: TextStyle(color: muted, fontSize: 13),
+                ),
+              ),
+              SizedBox(width: 6),
+              SizedBox(
+                width: 18,
+                child: editable
+                    ? Icon(Icons.more_horiz, size: 18, color: muted)
+                    : null,
+              ),
+            ],
+          ),
         ),
       ),
     );
     return Material(
       key: ValueKey('study-record-${record.id}'),
-      color: paper,
+      color: surface,
+      shape: _groupShape(top: false, bottom: last),
+      clipBehavior: Clip.antiAlias,
       child: editable
           ? PopupMenuButton<bool>(
               key: ValueKey('study-actions-${record.id}'),
