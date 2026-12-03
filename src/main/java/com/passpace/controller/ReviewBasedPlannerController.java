@@ -383,12 +383,12 @@ public class ReviewBasedPlannerController {
         return ResponseUtil.SUCCESS(Map.of("planId", planId, "planName", name));
     }
 
-    /** 목록에서 계획 삭제 (학습기록이 연결된 계획은 지우지 않는다) */
+    /** 목록에서 계획 삭제. [12-03] 학습기록이 연결돼 있어도 지운다 (기록은 남고 계획과의 연결만 끊김) */
     @DeleteMapping("/plans/{planId}")
     public ResponseEntity<?> deletePlan(@PathVariable long planId,
                                         @AuthenticationPrincipal JwtPrincipal loginUser) {
-        planStore.delete(loginUser.getUserId(), planId);
-        return ResponseUtil.SUCCESS(Map.of("planId", planId, "deleted", true));
+        int unlinked = planStore.delete(loginUser.getUserId(), planId);
+        return ResponseUtil.SUCCESS(Map.of("planId", planId, "deleted", true, "unlinkedSessions", unlinked));
     }
 
     /** 마이페이지 표시용: 저장된 챗봇 계획 (없으면 plan = null) */

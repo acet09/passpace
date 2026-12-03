@@ -326,25 +326,27 @@ public class ChatPlanStore {
 
     /**
      * 목록에서 계획을 지운다 (할 일까지 함께).
-     * 학습기록이 이 계획의 할 일에 연결돼 있으면 기록이 끊기므로 지우지 않는다.
+     * [12-03] 학습기록이 연결돼 있어도 지운다. 학습기록(날짜·공부 시간)은 남기고,
+     * 이 계획의 할 일과의 연결(task_id)만 끊는다 — 할 일을 지우려면 연결을 먼저 끊어야 한다(fk_sessions_task).
+     *
+     * @return 연결을 끊은 학습기록 수
      */
     @Transactional
-    public void delete(long userId, long planId) {
+    public int delete(long userId, long planId) {
         lockOwner(userId);
         requireOwned(userId, planId);
-        Integer linked = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM STUDY_SESSIONS s
-                JOIN STUDY_PLAN_DETAILS t ON t.task_id = s.task_id
-                WHERE t.plan_id = ? AND t.user_id = ?
-                """, Integer.class, planId, userId);
-        if (linked != null && linked > 0)
-            throw new IllegalArgumentException("이 계획에 연결된 학습기록이 " + linked + "건 있어 삭제할 수 없습니다.");
+        int unlinked = jdbc.update("""
+                UPDATE STUDY_SESSIONS SET task_id = NULL
+                WHERE user_id = ? AND task_id IN (
+                    SELECT task_id FROM STUDY_PLAN_DETAILS WHERE plan_id = ? AND user_id = ?)
+                """, userId, planId, userId);
         // 이 계획에 대한 재편성 추천 기록도 함께 지운다 (남아 있으면 계획을 지울 수 없다).
         jdbc.update("DELETE FROM AI_PLAN_PROPOSALS WHERE user_id = ? AND (current_plan_id = ? OR proposed_plan_id = ?)",
                 userId, planId, planId);
         jdbc.update("DELETE FROM STUDY_PLAN_DETAILS WHERE plan_id = ? AND user_id = ?", planId, userId);
         jdbc.update("DELETE FROM STUDY_PLANS WHERE plan_id = ? AND user_id = ? AND plan_type = ?",
                 planId, userId, PLAN_TYPE);
+        return unlinked;
     }
 
     // ---------------------------------------------------------------------
