@@ -63,12 +63,7 @@ public class AccountWithdrawalRepository {
         jdbc.update("DELETE FROM AI_PLAN_PROPOSALS WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM STUDY_SESSIONS WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM STUDY_PLAN_DETAILS WHERE user_id = ?", userId);
-        // Both ends must be this member's; inconsistent foreign ownership is not erased.
-        jdbc.update("""
-                DELETE FROM PLAN_GOALS
-                WHERE plan_id IN (SELECT plan_id FROM STUDY_PLANS WHERE user_id = ?)
-                  AND goal_id IN (SELECT goal_id FROM USER_GOALS WHERE user_id = ?)
-                """, userId, userId);
+        // [12-03] PLAN_GOALS 는 값을 넣는 곳이 없어 항상 비어 있던 테이블이라 없앴다 (db/update/1203_drop_unused.sql).
         jdbc.update("""
                 DELETE FROM GOAL_SUBJECTS
                 WHERE goal_id IN (SELECT goal_id FROM USER_GOALS WHERE user_id = ?)

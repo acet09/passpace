@@ -59,15 +59,13 @@ class AccountWithdrawalDatabaseTest {
         jdbc.update("INSERT INTO GOAL_SUBJECTS(goal_id,certification_subject_id,familiarity_level) VALUES(?,11,1)", goal);
         jdbc.update("INSERT INTO STUDY_PLANS(user_id,plan_name,version_no,start_date,end_date,status) VALUES(?,'SAMPLE',1,CURRENT_DATE(),DATE_ADD(CURRENT_DATE(),INTERVAL 7 DAY),'ACTIVE')",id);
         long plan = jdbc.queryForObject("SELECT plan_id FROM STUDY_PLANS WHERE user_id=?", Long.class,id);
-        jdbc.update("INSERT INTO PLAN_GOALS(plan_id,goal_id) VALUES(?,?)",plan,goal);
         jdbc.update("INSERT INTO STUDY_PLAN_DETAILS(user_id,plan_id,goal_id,certification_subject_id,subject_name,scheduled_date,estimated_minutes) VALUES(?,?,?,11,'SAMPLE',CURRENT_DATE(),60)",id,plan,goal);
         long task=jdbc.queryForObject("SELECT task_id FROM STUDY_PLAN_DETAILS WHERE user_id=?",Long.class,id);
         jdbc.update("INSERT INTO STUDY_SESSIONS(user_id,task_id,study_date,actual_minutes,input_method) VALUES(?,?,CURRENT_DATE(),30,'MANUAL')",id,task);
         jdbc.update("INSERT INTO CHAT_CONVERSATIONS(user_id,title,status) VALUES(?,'SAMPLE','ACTIVE')",id);
         long conversation=jdbc.queryForObject("SELECT con_id FROM CHAT_CONVERSATIONS WHERE user_id=?",Long.class,id);
         jdbc.update("INSERT INTO CHAT_MESSAGES(con_id,role,content) VALUES(?,'USER','SAMPLE')",conversation);
-        long message=jdbc.queryForObject("SELECT message_id FROM CHAT_MESSAGES WHERE con_id=?",Long.class,conversation);
-        jdbc.update("INSERT INTO AI_PLAN_PROPOSALS(user_id,goal_id,current_plan_id,proposed_plan_id,message_id,model_name) VALUES(?,?,?,?,?,'SAMPLE')",id,goal,plan,plan,message);
+        jdbc.update("INSERT INTO AI_PLAN_PROPOSALS(user_id,current_plan_id,proposed_plan_id,model_name) VALUES(?,?,?,'SAMPLE')",id,plan,plan);
         return new Account(id,login,goal,plan,task,conversation);
     }
 
@@ -77,7 +75,6 @@ class AccountWithdrawalDatabaseTest {
         result.put("USER_GOALS","user_id="+a.id);
         result.put("GOAL_SUBJECTS","goal_id="+a.goal);
         result.put("STUDY_PLANS","user_id="+a.id);
-        result.put("PLAN_GOALS","plan_id="+a.plan+" OR goal_id="+a.goal);
         result.put("STUDY_PLAN_DETAILS","user_id="+a.id);
         result.put("STUDY_SESSIONS","user_id="+a.id);
         result.put("CHAT_CONVERSATIONS","user_id="+a.id);
