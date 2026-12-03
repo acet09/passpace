@@ -92,7 +92,7 @@ class _StudyChartState extends State<StudyChart> {
       children: [
         Pane(
           color: pale,
-          padding: 20,
+          padding: 16,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -105,10 +105,10 @@ class _StudyChartState extends State<StudyChart> {
                 durationLabel(stats.totalMinutes),
                 key: ValueKey('study-total'),
                 style: TextStyle(
-                  fontSize: 32,
+                  fontSize: 30,
                   fontWeight: FontWeight.w800,
                   color: ink,
-                  letterSpacing: -.7,
+                  letterSpacing: -1.5,
                 ),
               ),
               // [12-02] 완료율: 이 기간에 배정된 할 일 중 배정 시간을 다 채운 비율
@@ -136,7 +136,11 @@ class _StudyChartState extends State<StudyChart> {
                 children: [
                   Text(
                     '공부시간 추이',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -.7,
+                    ),
                   ),
                   Wrap(
                     spacing: 8,
@@ -328,8 +332,8 @@ class _StudyChartState extends State<StudyChart> {
           ),
         ),
         if (widget.breakdown case final breakdown?) ...[
-          const SizedBox(height: 20),
-          breakdown,
+          const SizedBox(height: 12),
+          Pane(padding: 14, child: breakdown),
         ],
         const SizedBox(height: 12),
         Row(
@@ -337,7 +341,11 @@ class _StudyChartState extends State<StudyChart> {
             const Expanded(
               child: Text(
                 '일별 공부시간',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -.7,
+                ),
               ),
             ),
             IconButton(

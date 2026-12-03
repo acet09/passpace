@@ -66,11 +66,11 @@ class _SupportedCertsSectionState extends State<SupportedCertsSection> {
             ),
           ),
           SizedBox(
-            height: 112,
+            height: 104,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: list.length,
-              separatorBuilder: (_, _) => SizedBox(width: 10),
+              separatorBuilder: (_, _) => SizedBox(width: 8),
               itemBuilder: (context, i) => _CertChip(
                 list[i],
                 onTap: () => openCertDetail(
@@ -97,36 +97,43 @@ class _CertChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final urgent = cert.next?.urgent == true;
     return SizedBox(
-      width: 140,
+      width: 150,
       child: Material(
         color: urgent ? pale : surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: urgent ? acid : line),
+          side: BorderSide(color: urgent ? acid : pal.cardBorder),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: onTap,
           child: Padding(
-            padding: EdgeInsets.all(12),
+            padding: EdgeInsets.fromLTRB(12, 11, 10, 11),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  cert.alwaysOpen
-                      ? '상시 시험'
-                      : (cert.next == null
-                            ? '일정 준비 중'
-                            : '${cert.next!.label.split(' ').last} ${cert.next!.dDayText}'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: urgent ? amber : green,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        cert.alwaysOpen
+                            ? '상시 시험'
+                            : (cert.next == null
+                                  ? '일정 준비 중'
+                                  : '${cert.next!.label.split(' ').last} ${cert.next!.dDayText}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: urgent ? amber : green,
+                        ),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, size: 15, color: muted),
+                  ],
                 ),
-                SizedBox(height: 5),
+                SizedBox(height: 6),
                 Text(
                   cert.name,
                   maxLines: 2,

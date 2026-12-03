@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:passpace_mobile/data/models.dart';
 import 'package:passpace_mobile/data/study_timer.dart';
 
 import 'study_records_test.dart' show openStudy, tapStudy;
@@ -188,8 +189,10 @@ void main() {
         await seedTimer(fixture);
         await openStudy(t, fixture);
         await tapStudy(t, find.byKey(const ValueKey('study-timer-open')));
+        // [12-03] 측정한 시간이 있으면 과목을 바꿀 수 없다는 안내가 뜨고 과목 선택 화면은 열리지 않는다.
         await tapStudy(t, find.text('과목 선택'));
-        await tapStudy(t, find.text('SAMPLE 데이터베이스'));
+        expect(find.textContaining('과목을 바꿀 수 없어요'), findsOneWidget);
+        expect(find.text('SAMPLE 데이터베이스'), findsNothing);
         await t.ensureVisible(find.text('기록 저장'));
         await t.pumpAndSettle();
         expect(find.text('00:01:25'), findsOneWidget);
@@ -240,7 +243,8 @@ void main() {
         ...template,
         'taskId': i + 1000,
         'subjectName': 'SAMPLE 과목${i % 4}',
-        'scheduledDate': '2026-11-${10 + i ~/ 16}',
+        // [12-03] 직접 추가는 그 날짜에 배정된 과목만 고를 수 있다 → 오늘 배정으로 둔다.
+        'scheduledDate': isoDay(fixture.today),
       });
     }
     await openStudy(t, fixture);

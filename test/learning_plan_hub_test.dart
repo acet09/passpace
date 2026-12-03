@@ -167,8 +167,9 @@ void main() {
     await open(t, f);
     await tap(t, tab('학습계획'));
     expect(find.byKey(const ValueKey('plan-month-calendar')), findsOneWidget);
+    // 과목 이름은 위쪽 계획 카드에도 나온다 → 날짜별 학습의 항목까지 내린다.
     await t.scrollUntilVisible(
-      find.text('SQL 활용'),
+      find.widgetWithText(ListTile, 'SQL 활용'),
       240,
       scrollable: find
           .descendant(
@@ -177,7 +178,7 @@ void main() {
           )
           .first,
     );
-    await tap(t, find.text('SQL 활용'));
+    await tap(t, find.text('SQL 활용').last);
     expect(find.text('계획 45분'), findsWidgets);
     expect(find.text('SQLD'), findsWidgets);
     expect(find.text('이 과목 공부 방법 상담'), findsOneWidget);
@@ -216,7 +217,7 @@ void main() {
     );
     expect(
       t.getTopLeft(dayHeading).dy,
-      lessThan(t.getTopLeft(find.text('SQL 활용')).dy),
+      lessThan(t.getTopLeft(find.text('SQL 활용').last).dy),
     );
     expect(f.goalWrites, isEmpty);
     expect(f.planWrites, 0);
@@ -232,7 +233,8 @@ void main() {
     await tap(t, tab('내 정보'));
     await tap(t, tab('학습계획'));
     expect(find.text('새 계획 기본값'), findsNothing);
-    await tap(t, find.byTooltip('새 계획 만들기'));
+    await tap(t, find.byTooltip('학습계획 메뉴'));
+    await tap(t, find.byKey(const ValueKey('plan-menu-create')));
     expect(find.text('새 계획 기본값'), findsOneWidget);
     await tap(t, find.text('새 계획 기본값'));
     expect(find.text('기존 값 불러오기'), findsOneWidget);
@@ -246,7 +248,8 @@ void main() {
     final f = HubFixture();
     await open(t, f);
     await tap(t, tab('학습계획'));
-    await tap(t, find.byTooltip('새 계획 만들기'));
+    await tap(t, find.byTooltip('학습계획 메뉴'));
+    await tap(t, find.byKey(const ValueKey('plan-menu-create')));
     await t.enterText(find.byType(TextField).first, '130');
     await tap(t, find.text('새 계획 기본값'));
     await tap(t, find.text('기본값 수정'));
@@ -344,7 +347,8 @@ void main() {
     final f = HubFixture();
     await open(t, f);
     await tap(t, tab('학습계획'));
-    await tap(t, find.byTooltip('새 계획 만들기'));
+    await tap(t, find.byTooltip('학습계획 메뉴'));
+    await tap(t, find.byKey(const ValueKey('plan-menu-create')));
     await tap(t, find.text('새 계획 기본값'));
     await tap(t, find.text('기본값 수정'));
     await t.enterText(find.byType(TextField).first, '180');
@@ -376,7 +380,8 @@ void main() {
     final f = HubFixture();
     await open(t, f);
     await tap(t, tab('학습계획'));
-    await tap(t, find.byTooltip('새 계획 만들기'));
+    await tap(t, find.byTooltip('학습계획 메뉴'));
+    await tap(t, find.byKey(const ValueKey('plan-menu-create')));
     await tap(t, find.text('새 계획 기본값'));
     await tap(t, find.text('기본값 수정'));
     await t.enterText(find.byType(TextField).first, '120');
@@ -410,11 +415,13 @@ void main() {
       expect(find.text('새 계획 기본값'), findsNothing);
       if (goalFails) {
         expect(find.text('저장된 학습계획'), findsOneWidget);
-        await tap(t, find.byTooltip('새 계획 만들기'));
+        await tap(t, find.byTooltip('학습계획 메뉴'));
+        await tap(t, find.byKey(const ValueKey('plan-menu-create')));
         expect(find.textContaining('저장한 목표를 불러오지 못했어요'), findsOneWidget);
       } else {
         expect(find.text('계획 불러오기 실패'), findsOneWidget);
-        await tap(t, find.byTooltip('새 계획 만들기'));
+        await tap(t, find.byTooltip('학습계획 메뉴'));
+        await tap(t, find.byKey(const ValueKey('plan-menu-create')));
         await tap(t, find.text('새 계획 기본값'));
         await tap(t, find.text('기본값 수정'));
         expect(find.text('기본값 저장'), findsOneWidget);

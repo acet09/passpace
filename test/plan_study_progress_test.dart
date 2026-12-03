@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:passpace_mobile/ui/design.dart' show lightPalette;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passpace_mobile/data/api.dart';
 import 'package:passpace_mobile/data/models.dart';
@@ -38,14 +37,12 @@ void main() {
     );
     expect(find.text('50%'), findsOneWidget);
     expect(find.text('8시간'), findsOneWidget);
-    expect(find.text('16시간'), findsOneWidget);
-    final accent = find.byKey(const ValueKey('today-progress-accent'));
-    expect(t.widget<ColoredBox>(accent).color, lightPalette.blue);
-    expect(t.getSize(accent).width, 4);
-    expect(
-      t.getTopLeft(accent).dx,
-      lessThan(t.getTopLeft(find.text('50%')).dx),
-    );
+    expect(find.text('/ 16시간'), findsOneWidget);
+    expect(find.text('오늘 진행한 학습'), findsOneWidget);
+    expect(find.text('달성'), findsOneWidget);
+    final bar = find.byKey(const ValueKey('today-study-progress'));
+    expect(t.widget<LinearProgressIndicator>(bar).value, .5);
+    expect(t.getSize(bar).height, 12);
     expect(t.takeException(), isNull);
   });
 
@@ -85,13 +82,10 @@ void main() {
     expect(total, findsOneWidget);
     expect(find.text('다음 학습'), findsNothing);
     expect(find.text('타이머 열기'), findsNothing);
-    final studied = find.text('공부');
-    final planned = find.text('배정');
-    expect(
-      t.getTopLeft(studied).dx,
-      greaterThan(t.getTopLeft(find.text('오늘 전체 진행률')).dx),
-    );
-    expect(t.getTopLeft(planned).dy, greaterThan(t.getTopLeft(studied).dy));
+    final heading = find.text('오늘 진행한 학습');
+    expect(heading, findsOneWidget);
+    expect(t.getTopLeft(heading).dy, lessThan(t.getTopLeft(total).dy));
+    expect(find.text('/ 2시간'), findsOneWidget);
     expect(t.getBottomLeft(total).dy, lessThan(t.getTopLeft(next).dy));
     expect(t.widget<TaskTile>(next).task.id, 502);
     expect(find.text('100%'), findsOneWidget);
@@ -159,9 +153,11 @@ void main() {
     expect(await clock.start(), isTrue);
     await clock.alignElapsed(const Duration(minutes: 12).inMilliseconds);
     await t.pump();
-    expect(find.text('60%'), findsOneWidget);
+    // [12-03] 측정을 시작하면 타이머 화면으로 옮겨진다 → 홈의 진행률은 가려진 채로 갱신된다.
+    expect(find.text('60%', skipOffstage: false), findsOneWidget);
     await clock.pause();
     await t.pumpAndSettle();
+    await nav(t, '홈');
     expect(find.text('60%'), findsOneWidget);
 
     expect(await clock.beginSave(), isTrue);
@@ -359,5 +355,123 @@ void main() {
       find.descendant(of: breakdown, matching: find.text('과목 미연결')),
       findsOneWidget,
     );
+  });
+  testWidgets('오늘 할 학습에 과목·자격증 전체의 누적 진도를 표시하고 조기 종료는 배정 시간만큼 친다', (t) async {
+    final today = dayInSeoul();
+    final day = isoDay(today), yesterday = isoDay(plusDays(today, -1));
+    Map<String, Object?> task(
+      int id,
+      String date,
+      String subject, {
+      int done = 0,
+      bool completed = false,
+    }) => {
+      'taskId': id,
+      'date': date,
+      'certificationName': 'SAMPLE 기사',
+      'subjectName': subject,
+      'minutes': 60,
+      'doneMinutes': done,
+      'completed': completed,
+    };
+    final fixture = StudyFixture(
+      empty: true,
+      override: (r) async => r.url.path == '$plannerPath/saved'
+          ? studyEnvelope({
+              'plan': {
+                'planId': 5,
+                'planName': 'SAMPLE 누적',
+                'versionNo': 3,
+                'startDate': yesterday,
+                'endDate': day,
+                'tasks': [
+                  // 어제: 1분만 하고 조기 종료 → 60분을 다 한 것으로 친다.
+                  task(601, yesterday, 'SAMPLE 과목 A', done: 1, completed: true),
+                  // 어제: 다른 과목 30분 (완료 표시 없음) → 30분만 친다.
+                  task(602, yesterday, 'SAMPLE 과목 B', done: 30),
+                  task(501, day, 'SAMPLE 과목 A'),
+                  task(502, day, 'SAMPLE 과목 B'),
+                ],
+              },
+            })
+          : null,
+    );
+    addTearDown(fixture.dispose);
+    await boot(t, fixture);
+    String share(int id) =>
+        t.widget<Text>(find.byKey(ValueKey('today-task-share-$id'))).data!;
+    // 과목 A: 60/120 = 50%, 과목 B: 30/120 = 25%, 자격증 전체: 90/240 = 37%
+    expect(share(501), '지금까지 · 과목의 50% · SAMPLE 기사 전체의 37%');
+    expect(share(502), '지금까지 · 과목의 25% · SAMPLE 기사 전체의 37%');
+    expect(t.takeException(), isNull);
+  });
+  testWidgets('한 과목을 배정보다 더 해도 그 과목 배정 시간까지만 인정하고 주간 칸도 같은 값을 쓴다', (t) async {
+    final today = dayInSeoul();
+    final day = isoDay(today);
+    final fixture = StudyFixture(
+      empty: true,
+      override: (r) async => r.url.path == '$plannerPath/saved'
+          ? studyEnvelope({
+              'plan': {
+                'planId': 5,
+                'planName': 'SAMPLE 상한',
+                'versionNo': 3,
+                'startDate': day,
+                'endDate': day,
+                'tasks': [
+                  for (final (id, name) in [
+                    (501, 'SAMPLE 과목 A'),
+                    (502, 'SAMPLE 과목 B'),
+                  ])
+                    {
+                      'taskId': id,
+                      'date': day,
+                      'certificationName': 'SAMPLE 기사',
+                      'subjectName': name,
+                      'minutes': 60,
+                    },
+                ],
+              },
+            })
+          : null,
+    );
+    addTearDown(fixture.dispose);
+    fixture.history.addAll([
+      // 과목 A: 배정 60분에 120분 기록 → 60분만 인정
+      {
+        'sessionId': 1,
+        'studyDate': day,
+        'durationMinutes': 120,
+        'taskId': 501,
+        'planId': 5,
+        'subjectId': null,
+        'subjectName': 'SAMPLE 과목 A',
+        'inputMethod': 'MANUAL',
+      },
+      // 과목 연결 없는 기록 30분 → 진행률에 넣지 않고 안내만 한다
+      {
+        'sessionId': 2,
+        'studyDate': day,
+        'durationMinutes': 30,
+        'taskId': null,
+        'planId': null,
+        'subjectId': null,
+        'subjectName': null,
+        'inputMethod': 'MANUAL',
+      },
+    ]);
+    await boot(t, fixture);
+    final bar = find.byKey(const ValueKey('today-study-progress'));
+    expect(t.widget<LinearProgressIndicator>(bar).value, .5);
+    expect(find.text('/ 2시간'), findsOneWidget);
+    expect(
+      t.widget<Text>(find.byKey(const ValueKey('today-unlinked-note'))).data,
+      contains('30분'),
+    );
+    expect(
+      t.widget<Text>(find.byKey(ValueKey('home-week-percent-$day'))).data,
+      '50%',
+    );
+    expect(t.takeException(), isNull);
   });
 }

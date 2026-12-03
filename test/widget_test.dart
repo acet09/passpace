@@ -210,7 +210,7 @@ void main() {
     expect(find.text('SQL 활용'), findsOneWidget);
     expect(
       t.getTopLeft(find.text('D-35')).dy,
-      lessThan(t.getTopLeft(find.text('오늘 전체 진행률')).dy),
+      lessThan(t.getTopLeft(find.text('오늘 진행한 학습')).dy),
     );
     expect(
       t.getBottomLeft(find.text('SQL 활용')).dy,
@@ -238,7 +238,7 @@ void main() {
     expect(messages.map((m) => m['conId']), [null, 7]);
     await t.tap(find.text('내 정보'));
     await t.pumpAndSettle();
-    final logout = find.widgetWithText(OutlinedButton, '로그아웃');
+    final logout = find.widgetWithText(ListTile, '로그아웃');
     await t.ensureVisible(logout);
     await t.tap(logout);
     await t.pumpAndSettle();

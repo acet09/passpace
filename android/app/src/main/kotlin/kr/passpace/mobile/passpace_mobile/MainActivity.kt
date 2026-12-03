@@ -15,6 +15,15 @@ class MainActivity : FlutterActivity() {
         studyTimer = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
+    // [12-03] 집중 잠금: 앱 화면이 보이는지 타이머 서비스에 알린다 (알림창을 내리는 것은 화면을 벗어난 것이 아니다).
+    override fun onStart() {
+        super.onStart()
+        StudyTimerService.setAppVisible(true)
+    }
+    override fun onStop() {
+        StudyTimerService.setAppVisible(false)
+        super.onStop()
+    }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

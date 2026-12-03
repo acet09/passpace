@@ -72,12 +72,19 @@ void main() {
     expect(f.requests.where((r) => r.method == 'POST'), isEmpty);
     await clock.choose(StudyTaskChoice.from(f.planTasks.first));
     await clock.start();
+    await t.pumpAndSettle();
+    // [12-03] 집중 잠금: 측정 중에는 다른 탭으로 가지 못한다.
+    await nav(t, '홈');
+    expect(find.text(StudyRecordsScreenState.lockedMessage), findsOneWidget);
+    expect(find.byKey(const ValueKey('study-timer-clock')), findsOneWidget);
+    await clock.alignElapsed(const Duration(minutes: 1).inMilliseconds);
+    await clock.pause();
+    await t.pumpAndSettle();
     await nav(t, '홈');
     await tapStudy(t, find.text('SAMPLE 데이터베이스'));
     expect(find.textContaining('기존 측정 시간이 남아 있어요'), findsOneWidget);
     expect(clock.task?.id, 801);
-    expect(clock.phase, StudyTimerPhase.running);
-    await clock.pause();
+    expect(clock.phase, StudyTimerPhase.paused);
   });
 
   testWidgets('입력 화면 위에서 알림을 열면 타이머가 보이고 원래 입력은 보존한다', (t) async {
@@ -168,6 +175,12 @@ void main() {
         .timer!;
     await clock.start();
     await t.pumpAndSettle();
+    // [12-03] 집중 잠금: 측정 중에는 학습기록·통계로 넘어가지 못한다.
+    await tapStudy(t, find.byKey(const ValueKey('open-study-history')));
+    expect(find.text(StudyRecordsScreenState.lockedMessage), findsOneWidget);
+    expect(find.byKey(const ValueKey('study-timer-clock')), findsOneWidget);
+    await clock.pause();
+    await t.pumpAndSettle();
     await tapStudy(t, find.byKey(const ValueKey('open-study-history')));
     expect(find.byKey(const ValueKey('history-add')), findsOneWidget);
     expect(find.byKey(const ValueKey('study-timer-clock')), findsNothing);
@@ -190,9 +203,9 @@ void main() {
       t.state<StudyRecordsScreenState>(find.byType(StudyRecordsScreen)).timer,
       same(clock),
     );
-    expect(clock.phase, StudyTimerPhase.running);
+    // 측정은 위에서 일시정지했다 (측정 중에는 목록·통계로 넘어갈 수 없다).
+    expect(clock.phase, StudyTimerPhase.paused);
     expect(f.requests.where((r) => r.method == 'POST'), isEmpty);
-    await clock.pause();
     await nav(t, '홈');
     expect(navigation().selectedIndex, 2);
     await nav(t, '기록');

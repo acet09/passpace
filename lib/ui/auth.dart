@@ -553,21 +553,71 @@ class ProfileScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              PageTitle(p.name),
-              SizedBox(height: 16),
+              // [12-03] 시안: 아바타 + 이름, 정보 줄, 옅은 보라색 수정 버튼
+              Row(
+                children: [
+                  Container(
+                    width: 50,
+                    height: 50,
+                    decoration: BoxDecoration(
+                      color: pale,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Icon(
+                      Icons.person_outline_rounded,
+                      color: blue,
+                      size: 29,
+                    ),
+                  ),
+                  SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            p.name,
+                            style: TextStyle(
+                              fontSize: 20,
+                              height: 1.3,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -1,
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          '회원 정보',
+                          style: TextStyle(color: muted, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: 15),
               _InfoRow('아이디', p.id),
               SizedBox(height: 12),
               _InfoRow('이메일', p.email),
               SizedBox(height: 12),
               _InfoRow('전공 구분', p.major),
-              SizedBox(height: 8),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: edit,
-                  icon: Icon(Icons.edit_outlined, size: 18),
-                  label: Text('회원정보 수정'),
+              SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: edit,
+                style: FilledButton.styleFrom(
+                  backgroundColor: pale,
+                  foregroundColor: blue,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  textStyle: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
+                icon: Icon(Icons.edit_outlined, size: 16),
+                label: Text('회원정보 수정'),
               ),
             ],
           ),
@@ -583,24 +633,37 @@ class ProfileScreen extends StatelessWidget {
             valueListenable: darkMode,
             builder: (context, on, _) => SwitchListTile(
               key: ValueKey('dark-mode-switch'),
-              title: Text('다크 모드'),
-              subtitle: Text('어두운 화면으로 봐요'),
+              contentPadding: EdgeInsets.symmetric(horizontal: 9),
+              secondary: _SettingIcon(Icons.dark_mode_outlined),
+              title: Text(
+                '다크 모드',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text('어두운 화면으로 봐요', style: TextStyle(fontSize: 11)),
               value: on,
               onChanged: setDarkMode,
             ),
           ),
         ),
         Heading('계정 설정'),
-        OutlinedButton.icon(
-          onPressed: () async {
-            try {
-              await session.logout();
-            } catch (e) {
-              if (context.mounted) toast(context, friendly(e));
-            }
-          },
-          icon: const Icon(Icons.logout_rounded, size: 18),
-          label: const Text('로그아웃'),
+        Pane(
+          padding: 4,
+          child: ListTile(
+            contentPadding: EdgeInsets.symmetric(horizontal: 9),
+            onTap: () async {
+              try {
+                await session.logout();
+              } catch (e) {
+                if (context.mounted) toast(context, friendly(e));
+              }
+            },
+            leading: _SettingIcon(Icons.logout_rounded, neutral: true),
+            title: Text(
+              '로그아웃',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+            trailing: Icon(Icons.chevron_right_rounded, size: 18, color: muted),
+          ),
         ),
         const SizedBox(height: 8),
         TextButton(
@@ -613,12 +676,33 @@ class ProfileScreen extends StatelessWidget {
           ),
           child: Text(
             '회원탈퇴',
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.error,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ],
     );
   }
+}
+
+/// [12-03] 설정 줄 앞의 네모 아이콘 (시안의 icon-block).
+class _SettingIcon extends StatelessWidget {
+  final IconData icon;
+  final bool neutral;
+  const _SettingIcon(this.icon, {this.neutral = false});
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 36,
+    height: 36,
+    decoration: BoxDecoration(
+      color: neutral ? paper : pale,
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Icon(icon, size: 20, color: neutral ? muted : blue),
+  );
 }
 
 class _InfoRow extends StatelessWidget {
@@ -627,10 +711,10 @@ class _InfoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, b) {
-      final name = Text(label, style: TextStyle(color: muted, fontSize: 14));
+      final name = Text(label, style: TextStyle(color: muted, fontSize: 12));
       final content = Text(
         value,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
       );
       if (b.maxWidth < 260 || MediaQuery.textScalerOf(context).scale(14) > 20) {
         return Column(
