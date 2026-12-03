@@ -163,6 +163,7 @@ class _PlanListScreenState extends State<PlanListScreen> {
         title: Text('이 계획을 삭제할까요?'),
         content: Text(
           '${plan.name}\n\n날짜별 할 일까지 함께 지워지고 되돌릴 수 없어요.'
+          '\n공부한 기록은 남지만, 이 계획과의 연결은 끊어져요.'
           '${plan.active ? '\n지금 사용 중인 계획이라, 지우면 사용 중인 계획이 없어집니다.' : ''}',
         ),
         actions: [
