@@ -33,7 +33,8 @@ public final class StudyProgressBrief {
     /**
      * @param planName      지금 쓰는 계획 이름 (계획이 없으면 null)
      * @param tasks         그 계획의 할 일 (계획이 없으면 빈 목록)
-     * @param doneBeforeToday 계획 시작일부터 어제까지 기록한 시간(분)
+     * @param doneBeforeToday 어제까지 배정된 할 일에서 진행한 것으로 인정하는 시간(분).
+     *                        할 일마다 배정 시간까지만, 조기 완료는 배정 시간만큼 (ChatPlanStore.creditedMinutes)
      * @param doneBySubject "자격증|과목" → 그 과목 할 일에 연결해 기록한 시간(분)
      * @param doneByDay     날짜 → 그날 기록한 시간(분). 최근 {@value #PATTERN_DAYS}일과 오늘
      */
@@ -53,7 +54,7 @@ public final class StudyProgressBrief {
                     .append("계획 기간: ").append(first).append(" ~ ").append(last).append("\n")
                     .append("전체 계획 ").append(minutes(status.totalMinutes()))
                     .append(" / 어제까지 배정 ").append(minutes(status.dueMinutes()))
-                    .append(" / 어제까지 기록 ").append(minutes(status.doneMinutes()))
+                    .append(" / 어제까지 진행 ").append(minutes(status.doneMinutes()))
                     .append(" / 밀린 시간 ").append(minutes(status.behindMinutes()))
                     .append(" (전체 계획의 ").append(status.behindPercent()).append("%)\n");
             if (last.isBefore(today)) {
@@ -117,9 +118,9 @@ public final class StudyProgressBrief {
             Map<LocalDate, Integer> doneByDay = store.doneByDay(userId, today.minusDays(PATTERN_DAYS), today);
             if (plan == null || plan.tasks().isEmpty())
                 return describe(null, List.of(), 0, Map.of(), doneByDay, today);
-            // 조기 완료한 분량은 한 것으로 친다 (밀린 시간으로 잡히지 않게).
+            // [12-03] 앱의 진행률과 같은 규칙: 할 일마다 배정 시간까지만, 조기 완료는 배정 시간만큼 인정한다.
             return describe(plan.planName(), plan.tasks(),
-                    store.doneMinutes(userId, plan.startDate(), today) + store.earlyCredit(userId, plan.planId(), today),
+                    store.creditedMinutes(userId, plan.planId(), today),
                     store.doneBySubject(userId, plan.planId()), doneByDay, today);
         } catch (org.springframework.dao.DataAccessException e) {
             return null;

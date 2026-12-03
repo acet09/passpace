@@ -93,18 +93,22 @@ public class JdbcStudyRepository implements StudyRepository {
     public int updateOwnedSession(long userId, long sessionId, LocalDate date, int minutes,
                                   LocalDate expectedDate, int expectedMinutes, Long taskId, Long expectedTaskId) {
         return jdbc.update("""
-                UPDATE STUDY_SESSIONS SET study_date = ?, actual_minutes = ?, task_id = ?
+                UPDATE STUDY_SESSIONS SET study_date = ?, actual_minutes = ?,
+                       digestion_level = CASE WHEN task_id <=> ? THEN digestion_level ELSE NULL END,
+                       task_id = ?
                 WHERE user_id = ? AND session_id = ? AND input_method = 'MANUAL'
                   AND study_date = ? AND actual_minutes = ? AND task_id <=> ?
                 """, ps -> {
             ps.setObject(1, date);
             ps.setInt(2, minutes);
+            // [12-03] 과목 연결을 바꾸면 조기 완료 표시(digestion_level)를 지운다 → 표시가 다른 과목으로 따라가지 않는다.
             if (taskId == null) ps.setNull(3, Types.BIGINT); else ps.setLong(3, taskId);
-            ps.setLong(4, userId);
-            ps.setLong(5, sessionId);
-            ps.setObject(6, expectedDate);
-            ps.setInt(7, expectedMinutes);
-            if (expectedTaskId == null) ps.setNull(8, Types.BIGINT); else ps.setLong(8, expectedTaskId);
+            if (taskId == null) ps.setNull(4, Types.BIGINT); else ps.setLong(4, taskId);
+            ps.setLong(5, userId);
+            ps.setLong(6, sessionId);
+            ps.setObject(7, expectedDate);
+            ps.setInt(8, expectedMinutes);
+            if (expectedTaskId == null) ps.setNull(9, Types.BIGINT); else ps.setLong(9, expectedTaskId);
         });
     }
 

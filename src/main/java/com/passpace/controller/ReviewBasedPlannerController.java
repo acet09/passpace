@@ -289,8 +289,7 @@ public class ReviewBasedPlannerController {
         ChatPlanStore.ReplanSource source = planStore.findActiveForReplan(userId);
         if (source != null) {
             PlanReplanner.Status status = PlanReplanner.status(source.tasks(),
-                    planStore.doneMinutes(userId, source.startDate(), LocalDate.now())
-                            + planStore.earlyCredit(userId, source.planId(), LocalDate.now()), LocalDate.now());
+                    planStore.creditedMinutes(userId, source.planId(), LocalDate.now()), LocalDate.now());
             planStore.recordProposal(userId, source.planId(), null, note(status), null);
         }
         return ResponseUtil.SUCCESS(Map.of("dismissed", true, "days", DISMISS_DAYS));
@@ -306,8 +305,8 @@ public class ReviewBasedPlannerController {
         if (source == null || source.tasks().isEmpty() || source.startDate() == null)
             return new ReplanAdvice(false, null, null, null, null);
         PlanReplanner.Status status = PlanReplanner.status(source.tasks(),
-                planStore.doneMinutes(userId, source.startDate(), today)
-                        + planStore.earlyCredit(userId, source.planId(), today), today);
+                // [12-03] 앱의 진행률과 같은 규칙: 할 일마다 배정 시간까지만, 조기 완료는 배정 시간만큼 인정
+                planStore.creditedMinutes(userId, source.planId(), today), today);
         boolean wanted = status.needed() || (force && status.behindMinutes() > 0);
         if (!wanted || (respectDismissal && planStore.dismissedRecently(userId, source.planId(), DISMISS_DAYS)))
             return new ReplanAdvice(false, source.planId(), source.planName(), status, null);

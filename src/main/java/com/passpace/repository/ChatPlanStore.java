@@ -108,6 +108,28 @@ public class ChatPlanStore {
         return sum == null ? 0 : sum;
     }
 
+    /**
+     * [12-03] 진행한 것으로 인정하는 시간(분)의 합. 앱의 진행률과 같은 규칙을 쓴다:
+     *  - 할 일마다 배정 시간까지만 인정한다 (배정 60분에 120분을 기록해도 60분).
+     *  - 조기 완료한 할 일은 기록 시간과 상관없이 배정 시간만큼 인정한다 (3분만 해도 60분).
+     *  - 할 일에 연결하지 않은 기록은 어느 과목의 진행인지 알 수 없어 넣지 않는다.
+     * 밀린 시간 = 어제까지 배정된 시간 − 이 값. (예전에는 모든 기록의 합을 써서, 한 과목만 몰아서 하거나
+     * 과목 연결 없이 기록하면 앱은 "밀림"인데 서버는 "밀리지 않음"으로 달랐다.)
+     *
+     * @param beforeExclusive 이 날짜 전에 배정된 할 일만 (null 이면 전부)
+     */
+    public int creditedMinutes(long userId, long planId, LocalDate beforeExclusive) {
+        String sql = "SELECT COALESCE(SUM(CASE WHEN " + COMPLETED_SQL
+                + " THEN t.estimated_minutes ELSE LEAST(t.estimated_minutes, " + DONE_SQL + ") END), 0)"
+                + " FROM STUDY_PLAN_DETAILS t"
+                + " WHERE t.user_id = ? AND t.plan_id = ? AND t.estimated_minutes > 0"
+                + (beforeExclusive == null ? "" : " AND t.scheduled_date < ?");
+        Integer sum = jdbc.queryForObject(sql, Integer.class,
+                beforeExclusive == null ? new Object[]{userId, planId}
+                        : new Object[]{userId, planId, Date.valueOf(beforeExclusive)});
+        return sum == null ? 0 : sum;
+    }
+
     /** "자격증|과목" → 조기 완료로 한 것으로 치는 시간(분). 재편성할 때 남은 양에서 뺀다. */
     public Map<String, Integer> earlyCreditBySubject(long userId, long planId) {
         Map<String, Integer> credit = new java.util.HashMap<>();
