@@ -1,5 +1,7 @@
 -- =====================================================================
--- 01_schema.sql : PASS PACE 전체 테이블 (23개) — 새로 설치할 때 이 파일 하나로 구조를 만든다
+-- 01_schema.sql : PASS PACE 전체 테이블 (20개) — 새로 설치할 때 이 파일 하나로 구조를 만든다
+--   [12-03] 쓰지 않는 테이블 3개(PLAN_GOALS·SUBJECT_LINKS·CERT_RELATIONS)와 칸 16개를 없앴다 (db/update/1203_drop_unused.sql)
+--           ※ 12-03 이전에 받은 데이터 덤프(칸 이름 없이 값만 넣는 형식)는 칸 수가 달라 이 구조에 그대로 넣을 수 없다 → 덤프를 다시 받을 것
 --   = 팀 ERD(passpace_erd.sql, 20개) + 확장 컬럼(옛 02·08) + 새 테이블 3개(옛 10·12)
 --   실행 순서: 01_schema(이 파일) → 02_seed
 --   DBeaver: 파일을 열고 "스크립트 실행"(Alt+X). 다시 실행하면 모든 테이블을 지우고 새로 만든다 (데이터도 삭제됨)
@@ -15,7 +17,7 @@ USE passpace_merged;
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS REVIEW_SUBJECT_MENTIONS, CERTIFICATION_EXAM_INFO, CERTIFICATION_INFO, AI_PLAN_PROPOSALS, CHAT_MESSAGES, CHAT_CONVERSATIONS, STUDY_SESSIONS,
   STUDY_PLAN_DETAILS, PLAN_GOALS, STUDY_PLANS, GOAL_SUBJECTS, USER_GOALS, USERS, PASS_REVIEWS,
-  STUDY_REFERENCE_STATS, EXAM_SCHEDULE_CHANGE_LOGS, EXAM_ROUNDS, CERT_RELATIONS, SUBJECT_LINKS,
+  STUDY_REFERENCE_STATS, EXAM_SCHEDULE_CHANGE_LOGS, EXAM_ROUNDS, CERT_RELATIONS, SUBJECT_LINKS,   -- [12-03] PLAN_GOALS·CERT_RELATIONS·SUBJECT_LINKS 는 없앤 테이블 (예전 DB 정리용으로만 남김)
   CERTIFICATION_SUBJECTS, CERTIFICATIONS, DATA_SYNC_JOBS, DATA_SOURCES;
 SET FOREIGN_KEY_CHECKS = 1;
 
@@ -70,42 +72,11 @@ CREATE TABLE CERTIFICATION_SUBJECTS (
   certification_id          BIGINT        NOT NULL,
   subject_name              VARCHAR(150)  NOT NULL,
   exam_type                 VARCHAR(30)   NULL,
-  base_hours                DECIMAL(8,2)  NULL,
-  no_base_hours             DECIMAL(8,2)  NULL,
   display_order             INT           NULL,
-  scope_version             VARCHAR(80)   NULL,
-  official_reference_url    VARCHAR(500)  NULL,
   source_id                 BIGINT        NULL,
-  verified_at               DATETIME      NULL,
   PRIMARY KEY (certification_subject_id),
   CONSTRAINT fk_cert_subjects_cert   FOREIGN KEY (certification_id) REFERENCES CERTIFICATIONS (certification_id),
   CONSTRAINT fk_cert_subjects_source FOREIGN KEY (source_id)        REFERENCES DATA_SOURCES (source_id)
-) ENGINE=InnoDB;
-
-CREATE TABLE SUBJECT_LINKS (
-  link_id            BIGINT        NOT NULL AUTO_INCREMENT,
-  subject_id         BIGINT        NOT NULL,
-  linked_subject_id  BIGINT        NOT NULL,
-  link_note          VARCHAR(200)  NULL,
-  created_at         DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (link_id),
-  CONSTRAINT fk_subject_links_subject FOREIGN KEY (subject_id)        REFERENCES CERTIFICATION_SUBJECTS (certification_subject_id),
-  CONSTRAINT fk_subject_links_linked  FOREIGN KEY (linked_subject_id) REFERENCES CERTIFICATION_SUBJECTS (certification_subject_id)
-) ENGINE=InnoDB;
-
-CREATE TABLE CERT_RELATIONS (
-  relation_id       BIGINT       NOT NULL AUTO_INCREMENT,
-  certification_id  BIGINT       NOT NULL,
-  related_cert_id   BIGINT       NOT NULL,
-  relation_type     VARCHAR(30)  NULL,
-  rank_no           INT          NULL,
-  source_id         BIGINT       NULL,
-  sample_count      INT          NULL,
-  created_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (relation_id),
-  CONSTRAINT fk_cert_rel_cert    FOREIGN KEY (certification_id) REFERENCES CERTIFICATIONS (certification_id),
-  CONSTRAINT fk_cert_rel_related FOREIGN KEY (related_cert_id)  REFERENCES CERTIFICATIONS (certification_id),
-  CONSTRAINT fk_cert_rel_source  FOREIGN KEY (source_id)        REFERENCES DATA_SOURCES (source_id)
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
@@ -147,8 +118,6 @@ CREATE TABLE EXAM_SCHEDULE_CHANGE_LOGS (
   old_exam_end_date    DATE          NULL,
   new_exam_start_date  DATE          NULL,
   new_exam_end_date    DATE          NULL,
-  old_schedule         JSON          NULL,
-  new_schedule         JSON          NULL,
   changed_fields       JSON          NULL,
   change_reason        VARCHAR(500)  NULL,
   detected_at          DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -258,9 +227,6 @@ CREATE TABLE GOAL_SUBJECTS (
   goal_id                   BIGINT        NOT NULL,
   certification_subject_id  BIGINT        NOT NULL,
   familiarity_level         INT           NULL,
-  priority                  INT           NULL,
-  target_hours              DECIMAL(8,2)  NULL,
-  progress_rate             DECIMAL(5,2)  NULL,
   PRIMARY KEY (goal_subject_id),
   CONSTRAINT fk_goal_subjects_goal    FOREIGN KEY (goal_id)                  REFERENCES USER_GOALS (goal_id),
   CONSTRAINT fk_goal_subjects_subject FOREIGN KEY (certification_subject_id) REFERENCES CERTIFICATION_SUBJECTS (certification_subject_id)
@@ -281,16 +247,6 @@ CREATE TABLE STUDY_PLANS (
   status           VARCHAR(30)   NULL,
   PRIMARY KEY (plan_id),
   CONSTRAINT fk_study_plans_user FOREIGN KEY (user_id) REFERENCES USERS (user_id)
-) ENGINE=InnoDB;
-
-CREATE TABLE PLAN_GOALS (
-  plan_id    BIGINT       NOT NULL,
-  goal_id    BIGINT       NOT NULL,
-  goal_role  VARCHAR(30)  NULL,
-  priority   INT          NULL,
-  PRIMARY KEY (plan_id, goal_id),
-  CONSTRAINT fk_plan_goals_plan FOREIGN KEY (plan_id) REFERENCES STUDY_PLANS (plan_id),
-  CONSTRAINT fk_plan_goals_goal FOREIGN KEY (goal_id) REFERENCES USER_GOALS (goal_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE STUDY_PLAN_DETAILS (
@@ -318,8 +274,6 @@ CREATE TABLE STUDY_SESSIONS (
   user_id          BIGINT       NOT NULL,
   task_id          BIGINT       NULL,
   study_date       DATE         NULL,
-  start_time       TIME         NULL,
-  end_time         TIME         NULL,
   actual_minutes   INT          NULL,
   input_method     VARCHAR(30)  NULL,
   digestion_level  INT          NULL,
@@ -355,10 +309,8 @@ CREATE TABLE CHAT_MESSAGES (
 CREATE TABLE AI_PLAN_PROPOSALS (
   proposal_id        BIGINT        NOT NULL AUTO_INCREMENT,
   user_id            BIGINT        NOT NULL,
-  goal_id            BIGINT        NULL,
   current_plan_id    BIGINT        NULL,
   proposed_plan_id   BIGINT        NULL,
-  message_id         BIGINT        NULL,
   delay_reason_type  VARCHAR(50)   NULL,
   delay_note         VARCHAR(500)  NULL,
   model_name         VARCHAR(100)  NULL,
@@ -368,10 +320,8 @@ CREATE TABLE AI_PLAN_PROPOSALS (
   accepted_at        DATETIME      NULL,
   PRIMARY KEY (proposal_id),
   CONSTRAINT fk_proposals_user     FOREIGN KEY (user_id)          REFERENCES USERS (user_id),
-  CONSTRAINT fk_proposals_goal     FOREIGN KEY (goal_id)          REFERENCES USER_GOALS (goal_id),
   CONSTRAINT fk_proposals_current  FOREIGN KEY (current_plan_id)  REFERENCES STUDY_PLANS (plan_id),
-  CONSTRAINT fk_proposals_proposed FOREIGN KEY (proposed_plan_id) REFERENCES STUDY_PLANS (plan_id),
-  CONSTRAINT fk_proposals_message  FOREIGN KEY (message_id)       REFERENCES CHAT_MESSAGES (message_id)
+  CONSTRAINT fk_proposals_proposed FOREIGN KEY (proposed_plan_id) REFERENCES STUDY_PLANS (plan_id)
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
