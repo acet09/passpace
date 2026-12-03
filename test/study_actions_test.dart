@@ -4,10 +4,19 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:passpace_mobile/data/models.dart';
 
 import 'study_records_test.dart'
     show openStudy, openStudyDay, selectStudyRecordAction, tapStudy;
 import 'support/study_fixture.dart';
+
+/// 계획의 과목을 어제 날짜에 배정된 것으로 바꾼다 (어제 기록에 연결할 수 있게).
+void assignYesterday(StudyFixture fixture) {
+  final day = isoDay(fixture.today.subtract(const Duration(days: 1)));
+  for (final task in fixture.planTasks) {
+    task['scheduledDate'] = day;
+  }
+}
 
 void main() {
   testWidgets('기록 삭제는 확인창에서 취소할 수 있고 확정하면 통계도 갱신한다', (t) async {
@@ -62,6 +71,8 @@ void main() {
   testWidgets('기존 미연결 기록도 중복 없는 과목을 선택해 연결한다', (t) async {
     final fixture = StudyFixture();
     addTearDown(fixture.dispose);
+    // [12-03] 그 날짜에 배정된 과목만 연결할 수 있다 → 어제 기록에는 어제 배정된 과목을 연결한다.
+    assignYesterday(fixture);
     await openStudy(t, fixture);
     await openStudyDay(t, fixture.today.subtract(const Duration(days: 1)));
     await selectStudyRecordAction(t, 2, 'edit');
@@ -179,7 +190,7 @@ void main() {
     await tapStudy(t, find.byKey(const ValueKey('history-add')));
     await t.enterText(find.byKey(const ValueKey('study-minutes')), '17');
     await tapStudy(t, find.byKey(const ValueKey('study-task-picker')));
-    expect(find.text('연결할 학습계획 없음'), findsOneWidget);
+    expect(find.text('이 날짜에 배정된 과목 없음'), findsOneWidget);
     await tapStudy(t, find.byType(BackButton));
     await tapStudy(t, find.text('공부시간 저장'));
     final body = jsonDecode(
@@ -203,6 +214,7 @@ void main() {
         });
         final fixture = StudyFixture();
         addTearDown(fixture.dispose);
+        assignYesterday(fixture);
         await openStudy(t, fixture);
         await openStudyDay(t, fixture.today.subtract(const Duration(days: 1)));
         await selectStudyRecordAction(t, 2, 'delete');

@@ -91,7 +91,7 @@ void main() {
     addTearDown(fixture.dispose);
     await boot(t, fixture);
     await nav(t, '학습계획');
-    await tapStudy(t, find.byTooltip('계획 수정'));
+    await tapStudy(t, find.byTooltip('학습계획 메뉴'));
     await tapStudy(t, find.text('전체 계획 수정'));
     Finder field(String label) => find.byWidgetPredicate(
       (widget) => widget is TextField && widget.decoration?.labelText == label,

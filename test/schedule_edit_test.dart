@@ -87,12 +87,13 @@ void main() {
     expect(find.text(isoDay(plusDays(today, 1))), findsOneWidget);
     await tapStudy(t, find.text('취소'));
     await nav(t, '학습계획');
-    await tapStudy(t, find.byTooltip('계획 수정'));
+    await tapStudy(t, find.byTooltip('학습계획 메뉴'));
     await tapStudy(t, find.text('계획 기간 수정'));
     expect(find.byKey(const ValueKey('schedule-start-date')), findsOneWidget);
     expect(find.byKey(const ValueKey('schedule-end-date')), findsOneWidget);
     await tapStudy(t, find.text('취소'));
-    await tapStudy(t, find.byTooltip('저장한 계획 목록'));
+    await tapStudy(t, find.byTooltip('학습계획 메뉴'));
+    await tapStudy(t, find.byKey(const ValueKey('plan-menu-saved')));
     await tapStudy(t, find.byType(ListTile).first);
     expect(find.text('계획 일정'), findsOneWidget);
     expect(find.text('계획 기간 수정'), findsOneWidget);
@@ -149,7 +150,9 @@ void main() {
       findsNothing,
     );
     await nav(t, '학습계획');
-    expect(find.byTooltip('계획 수정'), findsNothing);
+    await tapStudy(t, find.byTooltip('학습계획 메뉴'));
+    expect(find.text('계획 기간 수정'), findsNothing);
+    expect(find.text('전체 계획 수정'), findsNothing);
   });
 
   test('날짜 이동은 선택 날짜와 현재 계획 버전만 전송한다', () async {

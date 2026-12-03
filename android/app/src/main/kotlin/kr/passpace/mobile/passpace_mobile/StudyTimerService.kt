@@ -16,11 +16,33 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.app.KeyguardManager
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
 
 class StudyTimerService : Service() {
     companion object {
         const val CHANNEL = "study-timer-running-v1"
         const val ID = 17041
+        // [12-03] 배정 시간 도달 알림 (소리·진동이 나는 별도 채널)
+        const val GOAL_CHANNEL = "study-timer-goal-v1"
+        const val GOAL_ID = 17043
+        private val goalNotified = mutableSetOf<String>()
+        private var appVisible = true
+        /** [12-03] 앱 화면이 보이는지 (MainActivity 가 알린다). 측정 중에 화면을 벗어나면 집중 잠금 화면을 띄운다. */
+        fun setAppVisible(visible: Boolean) {
+            appVisible = visible
+            current?.updateLock()
+        }
         private const val PAUSE = "kr.passpace.mobile.study-timer.PAUSE"
         private const val RESUME = "kr.passpace.mobile.study-timer.RESUME"
         var actionHandler: ((String, Boolean) -> Unit)? = null
@@ -43,12 +65,18 @@ class StudyTimerService : Service() {
     private var startedWall = 0L
     private var endWall = 0L
     private var running = false
+    private var lock = false
+    private var subject = ""
+    private var goalMs = -1L
+    private var goalMinutes = 0
+    private var lockView: View? = null
     private var actionVersion = 0
     private val handler = Handler(Looper.getMainLooper())
     private val deadline = Runnable { stopNow() }
+    private val goalReached = Runnable { notifyGoal() }
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (System.currentTimeMillis() >= endWall) stopNow()
+            if (System.currentTimeMillis() >= endWall) stopNow() else updateLock()
         }
     }
     override fun onCreate() {
@@ -60,8 +88,15 @@ class StudyTimerService : Service() {
             channel.setSound(null, null)
             channel.enableVibration(false)
             manager.createNotificationChannel(channel)
+            val goal = NotificationChannel(GOAL_CHANNEL, "배정 시간 도달", NotificationManager.IMPORTANCE_HIGH)
+            goal.description = "과목에 배정한 공부시간을 채우면 알려 줍니다."
+            manager.createNotificationChannel(goal)
         }
-        val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_TIME_CHANGED) }
+        val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply {
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(screen, filter)
     }
@@ -92,6 +127,10 @@ class StudyTimerService : Service() {
         owner = nextOwner; initial = elapsed; startedElapsed = SystemClock.elapsedRealtime()
         startedWall = wall; endWall = end; current = this
         running = intent?.getBooleanExtra("running", true) ?: true
+        lock = intent?.getBooleanExtra("lock", false) ?: false
+        subject = intent?.getStringExtra("subject")?.take(120) ?: "과목 연결 없음"
+        goalMs = intent?.getLongExtra("goalMs", -1L) ?: -1L
+        goalMinutes = intent?.getIntExtra("goalMinutes", 0) ?: 0
         val open = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra("open_study_timer", true)
@@ -126,12 +165,120 @@ class StudyTimerService : Service() {
         else startForeground(ID, builder.build())
         handler.removeCallbacks(deadline)
         handler.postDelayed(deadline, end - wall)
+        // [12-03] 배정 시간을 채우는 순간에 한 번 알린다 (측정 중일 때만, 이미 넘겼으면 알리지 않음).
+        handler.removeCallbacks(goalReached)
+        if (running && goalMs > elapsed && owner !in goalNotified) {
+            handler.postDelayed(goalReached, goalMs - elapsed)
+        }
+        updateLock()
         return START_NOT_STICKY
     }
+    private fun notifyGoal() {
+        if (current !== this || !running || owner in goalNotified) return
+        goalNotified.add(owner)
+        val open = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra("open_study_timer", true)
+        val pending = PendingIntent.getActivity(this, GOAL_ID, open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, GOAL_CHANNEL) else Notification.Builder(this)
+        builder.setSmallIcon(R.drawable.ic_study_timer)
+            .setContentTitle("배정 시간 도달")
+            .setContentText(if (goalMinutes > 0) "$subject · 배정 ${goalMinutes}분을 채웠어요. 기록을 저장해 주세요."
+                else "$subject · 배정한 시간을 채웠어요. 기록을 저장해 주세요.")
+            .setContentIntent(pending).setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_REMINDER)
+        if (Build.VERSION.SDK_INT < 26) {
+            @Suppress("DEPRECATION")
+            builder.setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
+        }
+        try {
+            getSystemService(NotificationManager::class.java).notify(GOAL_ID, builder.build())
+        } catch (_: Exception) {
+            // 알림 권한이 없으면 표시하지 않는다 (측정은 계속된다).
+        }
+    }
+
+    /**
+     * [12-03] 집중 잠금: 측정 중에 앱 화면을 벗어나면(홈 버튼, 다른 알림을 눌러 다른 앱으로 이동 등)
+     * 화면 전체를 덮는 안내를 띄우고, 버튼으로 측정 화면에 돌아오게 한다.
+     * 알림창은 이 안내 위에 열리므로 내려서 볼 수는 있다. 일시정지하면 잠금이 풀린다.
+     * "다른 앱 위에 표시" 권한이 없으면 아무것도 띄우지 않는다.
+     */
+    private fun updateLock() {
+        val power = getSystemService(PowerManager::class.java)
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        val show = current === this && running && lock && !appVisible &&
+            Build.VERSION.SDK_INT >= 26 && Settings.canDrawOverlays(this) &&
+            power.isInteractive && !keyguard.isKeyguardLocked
+        if (show == (lockView != null)) return
+        val windows = getSystemService(WindowManager::class.java)
+        if (!show) {
+            lockView?.let { try { windows.removeView(it) } catch (_: Exception) {} }
+            lockView = null
+            return
+        }
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#151923"))
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+            isClickable = true
+        }
+        fun text(value: String, size: Float, color: String, bold: Boolean, top: Int) = TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(Color.parseColor(color))
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
+        }
+        layout.addView(text("PASS PACE · 집중 타이머", 13f, "#A295FF", true, 0))
+        layout.addView(text("측정 중에는 다른 앱을 사용할 수 없어요", 20f, "#F2F3FA", true, 10))
+        layout.addView(text(subject, 15f, "#F2F3FA", false, 14))
+        layout.addView(text("공부를 멈추려면 측정 화면에서 일시정지해 주세요.\n알림창은 내려서 확인할 수 있어요.", 13f, "#A6AFC2", false, 10))
+        val back = text("측정 화면으로 돌아가기", 15f, "#FFFFFF", true, 28).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#5145EE"))
+                cornerRadius = dp(12).toFloat()
+            }
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            isClickable = true
+            setOnClickListener {
+                try {
+                    startActivity(Intent(this@StudyTimerService, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                        .putExtra("open_study_timer", true))
+                } catch (_: Exception) {
+                    // 화면을 열지 못하면 안내를 그대로 둔다.
+                }
+            }
+        }
+        layout.addView(back)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.OPAQUE)
+        try {
+            windows.addView(layout, params)
+            lockView = layout
+        } catch (_: Exception) {
+            lockView = null
+        }
+    }
+
     private fun finishNotification() {
         if (current === this) {
             lastOwner = owner; lastElapsed = elapsedMillis(); current = null
         }
+        running = false
+        updateLock()
+        handler.removeCallbacks(goalReached)
         handler.removeCallbacks(deadline)
         stopForeground(STOP_FOREGROUND_REMOVE)
     }

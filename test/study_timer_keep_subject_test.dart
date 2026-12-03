@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:passpace_mobile/data/api.dart';
 import 'package:passpace_mobile/data/models.dart';
+import 'package:passpace_mobile/data/study_models.dart';
 import 'package:passpace_mobile/data/study_timer.dart';
 import 'package:passpace_mobile/ui/study_records.dart';
 
@@ -36,8 +37,9 @@ Future<void> openSubject(WidgetTester t, StudyFixture f) async {
   await seedTimer(f, seconds: 900);
   await openStudy(t, f);
   await tapStudy(t, find.byKey(const ValueKey('study-timer-open')));
-  await tapStudy(t, find.text('과목 선택'));
-  await tapStudy(t, find.text('SAMPLE 데이터베이스'));
+  // [12-03] 측정한 시간이 있으면 화면에서는 과목을 바꿀 수 없다 → 과목이 연결된 측정 상태를 직접 만든다.
+  await clockOf(t).choose(StudyTaskChoice.from(f.planTasks[1]));
+  await t.pumpAndSettle();
 }
 
 StudyTimer clockOf(WidgetTester t) =>

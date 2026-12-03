@@ -74,7 +74,15 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
       lastDate: dayInSeoul(),
       helpText: '공부한 날짜',
     );
-    if (mounted && next != null && !blocked) setState(() => date = next);
+    if (!mounted || next == null || blocked || next == date) return;
+    setState(() {
+      date = next;
+      // [12-03] 과목은 그 날짜에 배정된 것만 연결한다 → 날짜를 바꾸면 이번에 고른 과목은 다시 고르게 한다.
+      if (selectedTask != null) {
+        selectedTask = null;
+        taskChanged = widget.record?.taskId != null;
+      }
+    });
   }
 
   void forbidden() {
@@ -92,6 +100,8 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
           widget.session,
           date: date,
           selectedId: taskChanged ? selectedTask?.id : widget.record?.taskId,
+          // [12-03] 공부한 날짜에 배정된 과목만 연결할 수 있다.
+          assignedOnly: true,
           onForbidden: forbidden,
           colorForSubject: widget.colorForSubject,
         ),

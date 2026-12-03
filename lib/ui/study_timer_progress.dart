@@ -27,6 +27,9 @@ class StudyTimerProgress extends StatefulWidget {
 
   /// [12-02] 이 과목의 그날 분량을 다 했는지(배정 시간 도달 또는 조기 완료) 알린다.
   final ValueChanged<bool>? onDone;
+
+  /// [12-03] 배정 시간까지 남은 분(이미 저장한 기록을 뺀 값, 없으면 null)과 배정 분. 배정 시간 도달 알림에 쓴다.
+  final void Function(int? remainingMinutes, int allocatedMinutes)? onGoal;
   const StudyTimerProgress({
     super.key,
     required this.api,
@@ -38,6 +41,7 @@ class StudyTimerProgress extends StatefulWidget {
     required this.canRead,
     required this.onForbidden,
     this.onDone,
+    this.onGoal,
     this.active = true,
     this.phase = StudyTimerPhase.paused,
     this.maxDiameter = 320,
@@ -147,6 +151,8 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
     widget.onDone?.call(
       early || (minutes ?? 0) > 0 && (saved ?? 0) >= (minutes ?? 0),
     );
+    final left = (minutes ?? 0) - (saved ?? 0);
+    widget.onGoal?.call(!early && left > 0 ? left : null, minutes ?? 0);
   }
 
   Future<void> load() async {
@@ -286,7 +292,7 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
     final subjectColor = widget.subjectColor;
     final ringColor = subjectColor ?? blue;
     final trackColor = subjectColor == null
-        ? line
+        ? rail
         : subjectColorTrack(subjectColor);
     final faceColor = subjectColor == null
         ? pale
@@ -295,12 +301,12 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
     final measurementLabel = Text(
       '이번 측정',
       textAlign: TextAlign.center,
-      style: TextStyle(color: muted, fontSize: 13, fontWeight: FontWeight.w600),
+      style: TextStyle(color: muted, fontSize: 12, fontWeight: FontWeight.w600),
     );
     final allocationLabel = Text(
       '배정 ${durationLabel(minutes)}',
       textAlign: TextAlign.center,
-      style: TextStyle(color: muted, fontSize: 14),
+      style: TextStyle(color: muted, fontSize: 12),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -340,7 +346,7 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
                             child: CircularProgressIndicator(
                               key: const ValueKey('study-timer-progress'),
                               value: progress,
-                              strokeWidth: 11,
+                              strokeWidth: 10,
                               strokeCap: StrokeCap.round,
                               color: ringColor,
                               backgroundColor: trackColor,
@@ -372,7 +378,8 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
                                     widget.label,
                                     key: const ValueKey('study-timer-clock'),
                                     style: const TextStyle(
-                                      fontSize: 48,
+                                      fontSize: 44,
+                                      letterSpacing: -2,
                                       fontWeight: FontWeight.w800,
                                       fontFeatures: [
                                         FontFeature.tabularFigures(),
@@ -397,7 +404,7 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
           },
         ),
         if (!labelsInside && minutes > 0) allocationLabel,
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
         Text(
           pendingSave
               ? widget.phase == StudyTimerPhase.uncertain
@@ -426,7 +433,7 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
           Text(
             '저장 ${durationLabel(savedMinutes!)} + 이번 측정 ${timeLabel(elapsed)}',
             textAlign: TextAlign.center,
-            style: TextStyle(color: muted, fontSize: 13),
+            style: TextStyle(color: muted, fontSize: 11),
           ),
         ],
         if (failed)

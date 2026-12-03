@@ -189,6 +189,7 @@ class _DashboardState extends State<Dashboard>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     fade.dispose();
+    _watchedTimer?.removeListener(_timerPhaseChanged);
     studyTimer.dispose();
     dayBoundary?.cancel();
     super.dispose();
@@ -224,8 +225,35 @@ class _DashboardState extends State<Dashboard>
     });
   }
 
+  /// [12-03] 집중 잠금: 측정 중에는 기록 탭(타이머)에서 벗어나지 못한다.
+  bool get measuring => studyTimer.value?.phase == StudyTimerPhase.running;
+  StudyTimer? _watchedTimer;
+  bool _wasMeasuring = false;
+
+  void _timerPhaseChanged() {
+    if (!mounted || measuring == _wasMeasuring) return;
+    setState(() => _wasMeasuring = measuring);
+    // 측정을 시작하면 타이머 화면을 보여 준다.
+    if (measuring && tab != 2) {
+      recordsKey.currentState?.showTimer();
+      selectTab(2);
+    }
+  }
+
+  void _watchTimer(StudyTimer? timer) {
+    _watchedTimer?.removeListener(_timerPhaseChanged);
+    _watchedTimer = timer;
+    timer?.addListener(_timerPhaseChanged);
+    studyTimer.value = timer;
+    _timerPhaseChanged();
+  }
+
   void selectTab(int i) {
     if (i == tab) return;
+    if (measuring && i != 2) {
+      toast(context, StudyRecordsScreenState.lockedMessage);
+      return;
+    }
     // leaving or re-entering the home tab shows today again
     setState(() {
       tab = i;
@@ -311,36 +339,55 @@ class _DashboardState extends State<Dashboard>
             '${shortDay(day)} 배정된 학습 없음',
           )
         else ...[
-          TodayProgressSummary(
-            heading: '${shortDay(day)} 전체 진행률',
-            plannedMinutes: planned,
-            studied: Duration(minutes: done > planned ? planned : done),
-            credit: Duration(minutes: credited > done ? credited - done : 0),
-          ),
-          SizedBox(height: 32),
-          Semantics(
-            header: true,
-            child: Text(
-              past ? '${shortDay(day)}에 했어야 한 학습' : '${shortDay(day)}에 할 학습',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          Pane(
+            padding: 17,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TodayProgressSummary(
+                  heading: '${shortDay(day)} 공부한 시간',
+                  plannedMinutes: planned,
+                  studied: Duration(minutes: done > planned ? planned : done),
+                  credit: Duration(
+                    minutes: credited > done ? credited - done : 0,
+                  ),
+                ),
+                _cardLine(),
+                Semantics(
+                  header: true,
+                  child: Text(
+                    past
+                        ? '${shortDay(day)}에 했어야 한 학습'
+                        : '${shortDay(day)}에 할 학습',
+                    style: _cardEyebrow(),
+                  ),
+                ),
+                for (final (index, task) in tasks.indexed) ...[
+                  if (index > 0) _cardLine(),
+                  TaskTile(
+                    task,
+                    onDetails: () => showTaskDetails(context, task, onAsk: ask),
+                    subjectColor: SubjectColorChoice.fromName(
+                      _subjectColors[SubjectColorPreferences.subjectKey(task)],
+                    ),
+                    automaticColor:
+                        automaticColors[SubjectColorPreferences.subjectKey(
+                          task,
+                        )],
+                    progress: task.id == null
+                        ? null
+                        : (
+                            taskId: task.id!,
+                            time: Duration(minutes: task.done),
+                          ),
+                    creditCompleted: true,
+                    showProgress: true,
+                    showExam: multipleExams,
+                  ),
+                ],
+              ],
             ),
           ),
-          for (final task in tasks)
-            TaskTile(
-              task,
-              onDetails: () => showTaskDetails(context, task, onAsk: ask),
-              subjectColor: SubjectColorChoice.fromName(
-                _subjectColors[SubjectColorPreferences.subjectKey(task)],
-              ),
-              automaticColor:
-                  automaticColors[SubjectColorPreferences.subjectKey(task)],
-              progress: task.id == null
-                  ? null
-                  : (taskId: task.id!, time: Duration(minutes: task.done)),
-              creditCompleted: true,
-              showProgress: true,
-              showExam: multipleExams,
-            ),
         ],
         Align(
           alignment: Alignment.centerLeft,
@@ -353,6 +400,71 @@ class _DashboardState extends State<Dashboard>
       ],
     );
   }
+
+  /// [12-03] 지금까지 공부한 것이 그 과목 전체·자격증 전체 배정 시간의 몇 %인지 (누적 진도).
+  /// 예: "지금까지 · 과목의 28% · ADsP 전체의 6%"
+  ///  - 지난 날짜에 한 것도 모두 더한다 (계획의 모든 날짜를 본다).
+  ///  - 조기 종료(완료 표시)한 분량은 1분만 했어도 배정 시간을 다 한 것으로 친다.
+  ///  - 배정 시간보다 더 공부한 분량은 배정 시간까지만 친다.
+  ///  - 오늘 분량은 방금 저장한 기록과 측정 중인 시간까지 반영한다.
+  String? _taskShare(
+    SavedPlan plan,
+    StudyTask task,
+    Map<StudyTask, TaskProgress>? studied,
+  ) {
+    var subjectDone = 0, subjectTotal = 0, examDone = 0, examTotal = 0;
+    for (final day in plan.byDay.values) {
+      for (final t in day) {
+        if (t.exam.trim() != task.exam.trim() || t.minutes <= 0) continue;
+        final live = studied?[t]?.time.inMinutes ?? 0;
+        final done = t.completed || live >= t.minutes
+            ? t.minutes
+            : live > t.credited
+            ? live
+            : t.credited;
+        examTotal += t.minutes;
+        examDone += done;
+        if (t.subject.trim() == task.subject.trim()) {
+          subjectTotal += t.minutes;
+          subjectDone += done;
+        }
+      }
+    }
+    if (subjectTotal <= 0 || examTotal <= 0) return null;
+    String percent(int done, int total) {
+      if (done <= 0) return '0%';
+      final value = done * 100 / total;
+      return value < 1 ? '1% 미만' : '${value.floor()}%';
+    }
+
+    return '지금까지 · 과목의 ${percent(subjectDone, subjectTotal)}'
+        ' · ${task.exam} 전체의 ${percent(examDone, examTotal)}';
+  }
+
+  /// [12-03] 오늘의 달성률 (위쪽 카드와 같은 규칙). 주간 칸의 오늘도 이 값을 써서 두 숫자가 어긋나지 않게 한다.
+  /// 과목마다 배정 시간까지만 인정하고, 조기 완료는 배정 시간만큼 친다. 기록을 아직 읽지 못했으면 null.
+  int? _todayPercent(SavedPlan plan, Map<StudyTask, TaskProgress>? studied) {
+    if (studied == null) return null;
+    var planned = 0, counted = 0;
+    for (final task in plan.on(today)) {
+      if (task.pulledAhead || task.minutes <= 0) continue;
+      final time = studied[task]?.time ?? Duration(minutes: task.done);
+      final cap = Duration(minutes: task.minutes);
+      planned += cap.inMilliseconds;
+      counted += task.completed || time > cap
+          ? cap.inMilliseconds
+          : time.inMilliseconds;
+    }
+    return planned <= 0 ? null : counted * 100 ~/ planned;
+  }
+
+  /// [12-03] 진행률 카드 안의 구분선과 작은 머리말.
+  Widget _cardLine() => Padding(
+    padding: EdgeInsets.only(top: 15, bottom: 9),
+    child: Divider(height: 1, color: line),
+  );
+  TextStyle _cardEyebrow() =>
+      TextStyle(color: muted, fontSize: 12, fontWeight: FontWeight.w700);
 
   /// 오늘 이후에 배정된 할 일 중 가장 빠른 것 (없으면 null).
   StudyTask? _nextUpcoming(SavedPlan plan) {
@@ -488,7 +600,7 @@ class _DashboardState extends State<Dashboard>
     final bringLabel = Text('먼저 하기 · ${oldest.subject}');
     final againLabel = Text('남은 날에 다시 나누기');
     return Padding(
-      padding: EdgeInsets.only(top: 12),
+      padding: EdgeInsets.only(bottom: 12),
       child: Semantics(
         container: true,
         label: '밀린 학습 안내',
@@ -707,66 +819,97 @@ class _DashboardState extends State<Dashboard>
   ];
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => PopScope(
+    // 측정 중에는 뒤로가기로 앱을 벗어나지 못한다.
+    canPop: !measuring,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && measuring) {
+        toast(context, StudyRecordsScreenState.lockedMessage);
+      }
+    },
+    child: _scaffold(context),
+  );
+
+  Widget _scaffold(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: tab == 0 ? Brand(useLauncherIcon: true) : Text(names[tab]),
       actions: [
-        if (tab == 1) ...[
-          IconButton(
-            tooltip: '저장한 계획 목록',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => PlanListScreen(api, onChanged: refresh),
-              ),
+        // [12-03] 시안: 홈 오른쪽 위의 "오늘" — 다른 날짜를 보고 있으면 오늘로 돌아온다.
+        if (tab == 0)
+          TextButton.icon(
+            key: ValueKey('home-today'),
+            onPressed: () => setState(() => homeDay = null),
+            style: TextButton.styleFrom(
+              foregroundColor: muted,
+              textStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
             ),
-            icon: Icon(Icons.list_alt_rounded, size: 22),
+            icon: Icon(Icons.calendar_today_outlined, size: 17),
+            label: Text('오늘'),
           ),
-          if (MediaQuery.sizeOf(context).width >= 360 &&
-              MediaQuery.textScalerOf(context).scale(14) <= 20)
-            Tooltip(
-              message: '새 계획 만들기',
-              child: TextButton.icon(
-                onPressed: create,
-                icon: Icon(Icons.add_rounded, size: 18),
-                label: Text('새 계획'),
-              ),
-            )
-          else
-            IconButton(
-              tooltip: '새 계획 만들기',
-              onPressed: create,
-              icon: Icon(Icons.add_rounded),
-            ),
+        // [12-03] 시안: 학습계획의 동작을 네모 4칸 메뉴 하나로 모았다.
+        if (tab == 1)
           FutureBuilder<SavedPlan?>(
             future: saved,
             builder: (context, snapshot) {
               final plan = snapshot.data;
-              if (snapshot.hasError || plan == null || !plan.canEditSchedule) {
-                return SizedBox.shrink();
-              }
-              return PopupMenuButton<_PlanEditAction>(
-                tooltip: '계획 수정',
-                enabled: snapshot.connectionState == ConnectionState.done,
-                icon: Icon(Icons.edit_outlined, color: blue),
-                onSelected: (action) => switch (action) {
-                  _PlanEditAction.whole => editWholePlan(plan),
-                  _PlanEditAction.period => editSchedule(plan),
+              final editable =
+                  snapshot.connectionState == ConnectionState.done &&
+                  !snapshot.hasError &&
+                  plan != null &&
+                  plan.canEditSchedule;
+              PopupMenuItem<_PlanMenu> item(
+                _PlanMenu value,
+                IconData icon,
+                String label,
+              ) => PopupMenuItem(
+                key: ValueKey('plan-menu-${value.name}'),
+                value: value,
+                child: Row(
+                  children: [
+                    Icon(icon, size: 19, color: blue),
+                    SizedBox(width: 11),
+                    Flexible(child: Text(label)),
+                  ],
+                ),
+              );
+              return PopupMenuButton<_PlanMenu>(
+                key: ValueKey('plan-menu'),
+                tooltip: '학습계획 메뉴',
+                position: PopupMenuPosition.under,
+                icon: Icon(Icons.grid_view_rounded, size: 21),
+                onSelected: (action) {
+                  switch (action) {
+                    case _PlanMenu.saved:
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              PlanListScreen(api, onChanged: refresh),
+                        ),
+                      );
+                    case _PlanMenu.create:
+                      create();
+                    case _PlanMenu.whole:
+                      if (plan != null) editWholePlan(plan);
+                    case _PlanMenu.period:
+                      if (plan != null) editSchedule(plan);
+                  }
                 },
                 itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: _PlanEditAction.whole,
-                    child: Text('전체 계획 수정'),
-                  ),
-                  PopupMenuItem(
-                    value: _PlanEditAction.period,
-                    child: Text('계획 기간 수정'),
-                  ),
+                  item(_PlanMenu.saved, Icons.folder_outlined, '저장된 계획'),
+                  item(_PlanMenu.create, Icons.note_add_outlined, '새 계획'),
+                  if (editable) ...[
+                    item(_PlanMenu.whole, Icons.edit_outlined, '전체 계획 수정'),
+                    item(
+                      _PlanMenu.period,
+                      Icons.date_range_outlined,
+                      '계획 기간 수정',
+                    ),
+                  ],
                 ],
               );
             },
           ),
-        ],
         if (tab == 3)
           IconButton(
             tooltip: '지난 대화',
@@ -800,6 +943,10 @@ class _DashboardState extends State<Dashboard>
         selectedIndex: navigation.indexWhere((entry) => entry.tab == tab),
         onDestinationSelected: (index) {
           final i = navigation[index].tab;
+          if (measuring && i != 2) {
+            toast(context, StudyRecordsScreenState.lockedMessage);
+            return;
+          }
           if (i == 1 && i == tab) planKey.currentState?.showOverview();
           if (i == 2) recordsKey.currentState?.showTimer();
           selectTab(i);
@@ -825,6 +972,7 @@ class _DashboardState extends State<Dashboard>
     colorForSubject: colorForSubject,
     todayProgress: todayProgress,
     progressStatus: progressStatus,
+    onReplan: completingTask ? null : replanOverdue,
   );
 
   Widget _error(Object error) => ScrollBody(
@@ -866,7 +1014,7 @@ class _DashboardState extends State<Dashboard>
       key: recordsKey,
       active: tab == 2,
       onOpenTimer: () => selectTab(2),
-      onTimerBound: (timer) => studyTimer.value = timer,
+      onTimerBound: _watchTimer,
       // [12-02] 기록을 저장하면서 계획이 바뀔 수 있다(미리 한 분량을 원래 날짜로 되돌림) → 계획도 다시 읽는다.
       onRecordsChanged: () {
         setState(() => studyRecordsRevision++);
@@ -1044,51 +1192,65 @@ class _DashboardState extends State<Dashboard>
             progress: studied?[task],
             showProgress: plan.id != null,
             showExam: multipleExams,
+            share: _taskShare(plan, task, studied),
           );
         }
 
+        final main = [
+          if (next != null && !next.pulledAhead) next,
+          for (final task in tasks)
+            if (task != next && !task.pulledAhead) task,
+        ];
+        // [12-03] 시안: 오늘 진행률과 오늘 할 학습을 한 카드에 담는다.
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            summary ?? TodayProgressSummary(plannedMinutes: plannedMinutes),
-            if (progressStatus != null)
-              Padding(padding: EdgeInsets.only(top: 8), child: progressStatus),
             ?overdueCard,
-            SizedBox(height: 32),
-            Semantics(
-              header: true,
-              child: Text(
-                '오늘 할 학습',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            Pane(
+              padding: 17,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  summary ??
+                      TodayProgressSummary(plannedMinutes: plannedMinutes),
+                  if (progressStatus != null)
+                    Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: progressStatus,
+                    ),
+                  _cardLine(),
+                  Semantics(
+                    header: true,
+                    child: Text('오늘 할 학습', style: _cardEyebrow()),
+                  ),
+                  if (tasks.any((t) => t.broughtForward))
+                    HelpText('밀린 분량 맨 앞 배치 · 오늘 진행률에 포함'),
+                  for (final (index, task) in main.indexed) ...[
+                    if (index > 0) _cardLine(),
+                    tile(task),
+                  ],
+                  // [12-02] 미리 당겨 온 분량: 오늘 전체 진행률에는 넣지 않고 따로 진행률을 보여 준다.
+                  if (tasks.any((t) => t.pulledAhead)) ...[
+                    _cardLine(),
+                    Text('미리 하는 분량', style: _cardEyebrow()),
+                    HelpText('오늘 진행률에서 제외'),
+                    for (final task in tasks)
+                      if (task.pulledAhead) ...[
+                        tile(task),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            onPressed: completingTask
+                                ? null
+                                : () => returnPulledTask(plan, task),
+                            child: Text('${shortDay(task.carriedFrom!)}로 되돌리기'),
+                          ),
+                        ),
+                      ],
+                  ],
+                ],
               ),
             ),
-            if (tasks.any((t) => t.broughtForward))
-              HelpText('밀린 분량 맨 앞 배치 · 오늘 진행률에 포함'),
-            if (next != null && !next.pulledAhead) tile(next),
-            for (final task in tasks)
-              if (task != next && !task.pulledAhead) tile(task),
-            // [12-02] 미리 당겨 온 분량: 오늘 전체 진행률에는 넣지 않고 따로 진행률을 보여 준다.
-            if (tasks.any((t) => t.pulledAhead)) ...[
-              SizedBox(height: 18),
-              Text(
-                '미리 하는 분량',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-              ),
-              HelpText('오늘 진행률에서 제외'),
-              for (final task in tasks)
-                if (task.pulledAhead) ...[
-                  tile(task),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: completingTask
-                          ? null
-                          : () => returnPulledTask(plan, task),
-                      child: Text('${shortDay(task.carriedFrom!)}로 되돌리기'),
-                    ),
-                  ),
-                ],
-            ],
             // [12-02] 오늘 분량(미리 하는 분량 포함)을 다 했거나 오늘 할 일이 없으면 다음 분량을 당겨 올 수 있다.
             if (plan.id != null &&
                 studied != null &&
@@ -1125,9 +1287,32 @@ class _DashboardState extends State<Dashboard>
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 12,
             children: [
-              Text(
-                '${shortDay(today)} ${weekdays[today.weekday - 1]}요일',
-                style: TextStyle(color: muted, fontWeight: FontWeight.w600),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${shortDay(today)} ${weekdays[today.weekday - 1]}요일',
+                    style: TextStyle(
+                      color: muted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(height: 2),
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      '오늘의 학습',
+                      style: TextStyle(
+                        fontSize: 25,
+                        height: 1.3,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -1.4,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               if (goalSnap.data?.examDate case final DateTime examDate)
                 _HomeGoal(
@@ -1138,7 +1323,7 @@ class _DashboardState extends State<Dashboard>
                 ),
             ],
           ),
-          SizedBox(height: 8),
+          SizedBox(height: 14),
           if (plan == null)
             EmptyPanel(
               Icons.auto_stories_outlined,
@@ -1154,6 +1339,7 @@ class _DashboardState extends State<Dashboard>
               plan: plan,
               today: today,
               selected: homeDay ?? today,
+              todayPercent: _todayPercent(plan, studied),
               onSelect: (day) =>
                   setState(() => homeDay = day == today ? null : day),
               onOpenSchedule: (day) => openLearningPlan(day: day),
@@ -1174,12 +1360,39 @@ class _DashboardState extends State<Dashboard>
           else if (goalSnap.hasData &&
               goalSnap.data?.examDate == null &&
               plan != null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: create,
-                icon: Icon(Icons.flag_outlined, size: 18),
-                label: Text('새 계획에서 목표 정하기'),
+            InkWell(
+              onTap: create,
+              borderRadius: BorderRadius.circular(12),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: pale,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Icon(Icons.flag_outlined, size: 18, color: blue),
+                      ),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '새 계획에서 목표 정하기',
+                          style: TextStyle(
+                            color: blue,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, size: 18, color: blue),
+                    ],
+                  ),
+                ),
               ),
             ),
           if (plan != null && !adviceHidden)
@@ -1237,7 +1450,7 @@ class _HomeGoal extends StatelessWidget {
               Text(name, style: TextStyle(fontWeight: FontWeight.w700)),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: line,
+                  color: pale,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Padding(
@@ -1245,7 +1458,7 @@ class _HomeGoal extends StatelessWidget {
                   child: Text(
                     label,
                     style: TextStyle(
-                      color: Color(0xff675747),
+                      color: blue,
                       fontWeight: FontWeight.w700,
                       fontSize: 11,
                     ),
@@ -1404,6 +1617,9 @@ class _HomeWeekSchedule extends StatefulWidget {
   final DateTime selected;
   final ValueChanged<DateTime> onSelect;
 
+  /// [12-03] 오늘의 달성률 (위쪽 진행률 카드와 같은 값). null 이면 서버가 센 값을 쓴다.
+  final int? todayPercent;
+
   _HomeWeekSchedule({
     required this.plan,
     required this.today,
@@ -1411,6 +1627,7 @@ class _HomeWeekSchedule extends StatefulWidget {
     required this.onSelect,
     required this.subjectColor,
     required this.onOpenSchedule,
+    this.todayPercent,
   });
 
   @override
@@ -1440,177 +1657,238 @@ class _HomeWeekScheduleState extends State<_HomeWeekSchedule> {
     final mon = _monday(selected);
     final thisWeek = mon == _monday(today);
     final scheduleKey = ValueKey('home-open-schedule');
-    return Container(
+    final selectedMinutes = plan
+        .assignedOn(selected)
+        .fold<int>(0, (sum, task) => sum + task.minutes);
+    int? percentOn(DateTime d) => d == today && widget.todayPercent != null
+        ? widget.todayPercent
+        : plan.assignedPercentOn(d);
+    final selectedPercent = percentOn(selected);
+    // [12-03] 시안: 머리말(이번 주 학습 · 전체 일정) 아래에 주간 카드 — 기간·이전/다음, 7칸, 고른 날 요약.
+    return Column(
       key: PageStorageKey('home-week-schedule'),
-      padding: EdgeInsets.only(top: 16, bottom: 12),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: line)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    thisWeek ? '이번 주 학습' : '주간 학습',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  thisWeek ? '이번 주 학습' : '주간 학습',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -.7,
                   ),
                 ),
               ),
-              TextButton(
-                key: scheduleKey,
-                onPressed: () => widget.onOpenSchedule(
-                  PlanMonthCalendar.dateInPlan(plan, selected),
-                ),
-                style: TextButton.styleFrom(foregroundColor: ink),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+            ),
+            TextButton(
+              key: scheduleKey,
+              onPressed: () => widget.onOpenSchedule(
+                PlanMonthCalendar.dateInPlan(plan, selected),
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: muted,
+                textStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('전체 일정'),
+                  Icon(Icons.chevron_right_rounded, size: 17),
+                ],
+              ),
+            ),
+          ],
+        ),
+        Pane(
+          padding: 9,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      '${shortDay(mon)} – ${shortDay(plusDays(mon, 6))}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (!thisWeek)
+                    TextButton(
+                      onPressed: () => widget.onSelect(today),
+                      child: Text('오늘', style: TextStyle(fontSize: 12)),
+                    ),
+                  IconButton(
+                    tooltip: '이전 주',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => widget.onSelect(plusDays(selected, -7)),
+                    icon: Icon(Icons.chevron_left_rounded, size: 20),
+                  ),
+                  IconButton(
+                    tooltip: '다음 주',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => widget.onSelect(plusDays(selected, 7)),
+                    icon: Icon(Icons.chevron_right_rounded, size: 20),
+                  ),
+                ],
+              ),
+              Row(
+                children: List.generate(7, (i) {
+                  final d = plusDays(mon, i);
+                  final minutes = plan
+                      .assignedOn(d)
+                      .fold<int>(0, (sum, task) => sum + task.minutes);
+                  final isToday = d == today, isSelected = d == selected;
+                  final tint = isSelected ? blue : muted;
+                  return Expanded(
+                    child: Semantics(
+                      key: ValueKey('home-week-day-${isoDay(d)}'),
+                      button: true,
+                      selected: isSelected,
+                      label:
+                          '${shortDay(d)} ${weekdays[i]}요일${isToday ? ', 오늘' : ''}'
+                          '${minutes > 0 ? ', ${durationLabel(minutes)}' : ', 계획 없음'}',
+                      child: ExcludeSemantics(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 1),
+                          child: Material(
+                            color: isSelected ? pale : Colors.transparent,
+                            borderRadius: BorderRadius.circular(11),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(11),
+                              onTap: () => widget.onSelect(d),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(vertical: 6),
+                                child: Column(
+                                  children: [
+                                    Text(
+                                      weekdays[i],
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: isSelected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: tint,
+                                      ),
+                                    ),
+                                    SizedBox(height: 4),
+                                    Text(
+                                      '${d.day}',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        height: 1.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: isSelected || isToday
+                                            ? blue
+                                            : ink,
+                                      ),
+                                    ),
+                                    SizedBox(height: 4),
+                                    Container(
+                                      width: 5,
+                                      height: 5,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: minutes == 0
+                                            ? Colors.transparent
+                                            : isSelected
+                                            ? blue
+                                            : pal.outline,
+                                      ),
+                                    ),
+                                    SizedBox(height: 4),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        minutes > 0
+                                            ? durationLabel(minutes)
+                                            : '·',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          letterSpacing: -.4,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w700
+                                              : FontWeight.w400,
+                                          color: tint,
+                                        ),
+                                      ),
+                                    ),
+                                    // [12-02] 그날의 진도율. 지난 날·오늘은 항상, 앞날은 미리 한 기록이 있을 때만 보인다.
+                                    SizedBox(
+                                      height: 16,
+                                      child: () {
+                                        final percent = percentOn(d);
+                                        if (percent == null ||
+                                            d.isAfter(today) && percent == 0) {
+                                          return null;
+                                        }
+                                        return Text(
+                                          '$percent%',
+                                          key: ValueKey(
+                                            'home-week-percent-${isoDay(d)}',
+                                          ),
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: percent >= 100
+                                                ? green
+                                                : percent == 0
+                                                ? amber
+                                                : blue,
+                                          ),
+                                        );
+                                      }(),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+              Divider(height: 9, color: line),
+              Padding(
+                padding: EdgeInsets.fromLTRB(5, 6, 5, 6),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
                   children: [
-                    Text('전체 일정'),
-                    Icon(Icons.chevron_right_rounded, size: 20),
+                    Text(
+                      selected == today
+                          ? selectedPercent == null
+                                ? '오늘'
+                                : '오늘 · $selectedPercent% 완료'
+                          : '${shortDay(selected)} · ${weekdays[selected.weekday - 1]}',
+                      style: TextStyle(color: muted, fontSize: 11),
+                    ),
+                    Text(
+                      selectedMinutes > 0
+                          ? '배정 ${durationLabel(selectedMinutes)}'
+                          : '배정된 학습 없음',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ],
                 ),
               ),
             ],
           ),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${shortDay(mon)} – ${shortDay(plusDays(mon, 6))}',
-                  style: TextStyle(color: muted, fontSize: 14),
-                ),
-              ),
-              IconButton(
-                tooltip: '이전 주',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => widget.onSelect(plusDays(selected, -7)),
-                icon: Icon(Icons.chevron_left_rounded, size: 20),
-              ),
-              if (!thisWeek)
-                TextButton(
-                  onPressed: () => widget.onSelect(today),
-                  child: Text('오늘', style: TextStyle(fontSize: 13)),
-                ),
-              IconButton(
-                tooltip: '다음 주',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => widget.onSelect(plusDays(selected, 7)),
-                icon: Icon(Icons.chevron_right_rounded, size: 20),
-              ),
-            ],
-          ),
-          SizedBox(height: 8),
-          Row(
-            children: List.generate(7, (i) {
-              final d = plusDays(mon, i);
-              final minutes = plan
-                  .assignedOn(d)
-                  .fold<int>(0, (sum, task) => sum + task.minutes);
-              final isToday = d == today, isSelected = d == selected;
-              return Expanded(
-                child: Semantics(
-                  key: ValueKey('home-week-day-${isoDay(d)}'),
-                  button: true,
-                  selected: isSelected,
-                  label:
-                      '${shortDay(d)} ${weekdays[i]}요일${isToday ? ', 오늘' : ''}'
-                      '${minutes > 0 ? ', ${durationLabel(minutes)}' : ', 계획 없음'}',
-                  child: ExcludeSemantics(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => widget.onSelect(d),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 6),
-                        child: Column(
-                          children: [
-                            Text(
-                              weekdays[i],
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: ink,
-                              ),
-                            ),
-                            SizedBox(height: 8),
-                            Container(
-                              width: 34,
-                              height: 34,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: isSelected && !isToday
-                                    ? pale
-                                    : Colors.transparent,
-                                border: isToday
-                                    ? Border.all(color: blue, width: 2)
-                                    : null,
-                              ),
-                              child: Text(
-                                '${d.day}',
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: minutes > 0 || isToday
-                                      ? FontWeight.w800
-                                      : FontWeight.w500,
-                                  color: ink,
-                                ),
-                              ),
-                            ),
-                            SizedBox(height: 6),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                minutes > 0 ? durationLabel(minutes) : '–',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: minutes > 0
-                                      ? FontWeight.w700
-                                      : FontWeight.w400,
-                                  color: minutes > 0 ? ink : muted,
-                                ),
-                              ),
-                            ),
-                            // [12-02] 그날의 진도율. 지난 날·오늘은 항상, 앞날은 미리 한 기록이 있을 때만 보인다.
-                            SizedBox(
-                              height: 18,
-                              child: () {
-                                final percent = plan.assignedPercentOn(d);
-                                if (percent == null ||
-                                    d.isAfter(today) && percent == 0) {
-                                  return null;
-                                }
-                                return Text(
-                                  '$percent%',
-                                  key: ValueKey(
-                                    'home-week-percent-${isoDay(d)}',
-                                  ),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: percent >= 100
-                                        ? green
-                                        : percent == 0
-                                        ? amber
-                                        : blue,
-                                  ),
-                                );
-                              }(),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1636,6 +1914,9 @@ class TaskTile extends StatelessWidget {
 
   /// [12-02] 오늘이 아닌 날짜를 볼 때: 진행 시간을 서버가 센 기록(task.done)으로 보여 준다.
   final bool creditCompleted;
+
+  /// [12-03] 이 분량이 과목·자격증 전체에서 차지하는 비중 (진행 막대 위에 작게 표시).
+  final String? share;
   TaskTile(
     this.task, {
     super.key,
@@ -1650,6 +1931,7 @@ class TaskTile extends StatelessWidget {
     this.showProgress = false,
     this.showExam = false,
     this.creditCompleted = false,
+    this.share,
   });
 
   Widget? actions() {
@@ -1657,6 +1939,7 @@ class TaskTile extends StatelessWidget {
       return PopupMenuButton<_TaskAction>(
         key: ValueKey('planned-task-actions-${task.id}'),
         tooltip: '${task.subject} 메뉴',
+        icon: Icon(Icons.more_horiz_rounded, size: 20, color: muted),
         onSelected: (action) => switch (action) {
           _TaskAction.complete => onComplete?.call(),
           _TaskAction.move => onMove?.call(),
@@ -1691,95 +1974,121 @@ class TaskTile extends StatelessWidget {
     final menu = actions();
     final showBar = showProgress && task.minutes > 0;
     final color = subjectColor.color ?? automaticColor;
-    final subject = Text(
-      task.subject,
-      style: TextStyle(
-        fontSize: 17,
-        height: 1.35,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -.3,
-      ),
-    );
+    final recorded = progress?.time.inMinutes ?? 0;
+    // [12-03] 시안의 과목 줄: 자격증 이름(작게) · 메뉴 / 과목 이름 / 배정 시간 / 진행 막대 + 달성률
     return Material(
       color: Colors.transparent,
       child: Semantics(
         hint: onTap == null ? null : '타이머 열기',
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           highlightColor: (color ?? blue).withValues(alpha: .09),
           splashColor: (color ?? blue).withValues(alpha: .14),
           child: Container(
             constraints: BoxConstraints(minHeight: 48),
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Row(
+            padding: EdgeInsets.symmetric(vertical: 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (color != null) ...[
-                  SubjectColorDot(
-                    color,
-                    size: 12,
-                    label: '과목 색상 ${subjectColor.labelFor(color)}',
-                    markerKey: ValueKey('today-task-color-${task.id}'),
-                  ),
-                  SizedBox(width: 10),
-                ],
-                Expanded(
-                  child: showBar
-                      ? StudyProgressBar(
-                          barKey: progress != null || task.id != null
-                              ? ValueKey(
-                                  'today-task-progress-${progress?.taskId ?? task.id}',
-                                )
-                              : ObjectKey(task),
-                          compact: true,
-                          label: '${task.subject} 진행률',
-                          studied: progress?.time,
-                          plannedMinutes: task.minutes,
-                          // 조기 완료한 할 일은 남은 시간을 진행률에 쳐서 100%로 보인다 (공부 시간은 실제 값).
-                          credit: task.completed && progress != null
-                              ? Duration(
-                                  minutes:
-                                      progress!.time.inMinutes >= task.minutes
-                                      ? 0
-                                      : task.minutes - progress!.time.inMinutes,
-                                )
-                              : Duration.zero,
-                          detail: '',
-                          trackColor: color == null
-                              ? line
-                              : subjectColorTrack(color),
-                          fillColor: color,
-                          header: (percent) => Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    subject,
-                                    if (showExam) HelpText(task.exam),
-                                  ],
-                                ),
-                              ),
-                              SizedBox(width: 8),
-                              Text(
-                                percent,
-                                style: TextStyle(fontWeight: FontWeight.w600),
-                              ),
-                            ],
-                          ),
-                        )
-                      : Column(
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(top: 6),
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            subject,
-                            HelpText(
-                              '${task.exam} · 배정 ${durationLabel(task.minutes)}',
+                            Row(
+                              children: [
+                                if (color != null) ...[
+                                  SubjectColorDot(
+                                    color,
+                                    size: 8,
+                                    label:
+                                        '과목 색상 ${subjectColor.labelFor(color)}',
+                                    markerKey: ValueKey(
+                                      'today-task-color-${task.id}',
+                                    ),
+                                  ),
+                                  SizedBox(width: 6),
+                                ],
+                                Expanded(
+                                  child: Text(
+                                    task.exam,
+                                    style: TextStyle(
+                                      color: blue,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            SizedBox(height: 3),
+                            Text(
+                              task.subject,
+                              style: TextStyle(
+                                fontSize: 17,
+                                height: 1.4,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -.7,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              recorded > 0
+                                  ? '배정 ${durationLabel(task.minutes)} · 공부 ${durationLabel(recorded)}'
+                                  : '배정 ${durationLabel(task.minutes)}',
+                              style: TextStyle(color: muted, fontSize: 12),
                             ),
                           ],
                         ),
+                      ),
+                    ),
+                    ?menu,
+                  ],
                 ),
-                ?menu,
+                if (share != null) ...[
+                  SizedBox(height: 7),
+                  Text(
+                    share!,
+                    key: ValueKey('today-task-share-${task.id}'),
+                    style: TextStyle(
+                      color: muted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                if (showBar) ...[
+                  SizedBox(height: share == null ? 9 : 5),
+                  StudyProgressBar(
+                    barKey: progress != null || task.id != null
+                        ? ValueKey(
+                            'today-task-progress-${progress?.taskId ?? task.id}',
+                          )
+                        : ObjectKey(task),
+                    compact: true,
+                    trailingPercent: true,
+                    label: '${task.subject} 진행률',
+                    studied: progress?.time,
+                    plannedMinutes: task.minutes,
+                    // 조기 완료한 할 일은 남은 시간을 진행률에 쳐서 100%로 보인다 (공부 시간은 실제 값).
+                    credit: task.completed && progress != null
+                        ? Duration(
+                            minutes: progress!.time.inMinutes >= task.minutes
+                                ? 0
+                                : task.minutes - progress!.time.inMinutes,
+                          )
+                        : Duration.zero,
+                    detail: '',
+                    trackColor: color == null ? rail : subjectColorTrack(color),
+                    fillColor: color ?? purple,
+                  ),
+                ],
+                SizedBox(height: 4),
               ],
             ),
           ),
@@ -1851,7 +2160,7 @@ Future<void> showTaskDetails(
   ),
 );
 
-enum _PlanEditAction { whole, period }
+enum _PlanMenu { saved, create, whole, period }
 
 class _PlanPage extends StatefulWidget {
   final SavedPlan? plan;
@@ -1864,6 +2173,9 @@ class _PlanPage extends StatefulWidget {
   final Color? Function(StudyTask) colorForSubject;
   final Map<StudyTask, TaskProgress>? todayProgress;
   final Widget? progressStatus;
+
+  /// [12-03] 맨 아래 "일정 재편성" (남은 날에 다시 나누기).
+  final VoidCallback? onReplan;
   _PlanPage({
     super.key,
     required this.plan,
@@ -1876,6 +2188,7 @@ class _PlanPage extends StatefulWidget {
     required this.colorForSubject,
     required this.todayProgress,
     required this.progressStatus,
+    this.onReplan,
   });
   @override
   State<_PlanPage> createState() => _PlanPageState();
@@ -1964,6 +2277,15 @@ class _PlanPageState extends State<_PlanPage> {
     final dayLabel = p.start.year == today.year && p.end.year == today.year
         ? shortDay
         : isoDay;
+    final statusColor = status == '학습 기간 중' ? green : muted;
+    // 계획에 들어 있는 과목 (자격증·과목 이름이 같으면 한 번만)
+    final seen = <(String, String)>{};
+    final subjects = [
+      for (final key in keys)
+        for (final t in p.byDay[key]!)
+          if (seen.add((t.exam.trim(), t.subject.trim()))) t,
+    ];
+    final replan = widget.onReplan != null && p.id != null && p.canEditSchedule;
     return WidthLimit(
       child: RefreshIndicator(
         onRefresh: widget.refresh,
@@ -1972,34 +2294,172 @@ class _PlanPageState extends State<_PlanPage> {
           controller: scroll,
           physics: AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.fromLTRB(20, 12, 20, 28),
-          itemCount: visible.length + 1,
+          itemCount: visible.length + 1 + (replan ? 1 : 0),
           itemBuilder: (context, i) {
+            if (i > visible.length) {
+              return Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: InkWell(
+                  key: ValueKey('plan-replan'),
+                  onTap: widget.loading ? null : widget.onReplan,
+                  borderRadius: BorderRadius.circular(12),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: 48),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 3),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.calendar_today_outlined,
+                            size: 18,
+                            color: blue,
+                          ),
+                          SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              '일정 재편성',
+                              style: TextStyle(
+                                color: blue,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: blue,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
             if (i == 0) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  PageTitle(
-                    p.name.trim().isNotEmpty ? p.name : '나의 학습계획',
-                    eyebrow: '저장된 학습계획',
-                    eyebrowIcon: p.ai ? Icons.auto_awesome : null,
-                    description:
-                        '${dayLabel(p.start)} – ${dayLabel(p.end)} · $status',
+                  Pane(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            if (p.ai) ...[
+                              Icon(Icons.auto_awesome, size: 14, color: blue),
+                              SizedBox(width: 5),
+                            ],
+                            Expanded(
+                              child: Text(
+                                '저장된 학습계획',
+                                style: TextStyle(
+                                  color: muted,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: statusColor,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              status,
+                              style: TextStyle(
+                                color: statusColor,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: 5),
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            p.name.trim().isNotEmpty ? p.name : '나의 학습계획',
+                            style: TextStyle(
+                              fontSize: 23,
+                              height: 1.3,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -1,
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          '${dayLabel(p.start)} – ${dayLabel(p.end)}',
+                          style: TextStyle(color: muted, fontSize: 12),
+                        ),
+                        if (subjects.isNotEmpty) ...[
+                          SizedBox(height: 13),
+                          Divider(height: 1, color: line),
+                          SizedBox(height: 11),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 6,
+                            children: [
+                              for (final t in subjects.take(6))
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: BoxDecoration(
+                                        color:
+                                            widget.colorForSubject(t) ?? purple,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        t.subject,
+                                        style: TextStyle(
+                                          color: muted,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              if (subjects.length > 6)
+                                Text(
+                                  '외 ${subjects.length - 6}과목',
+                                  style: TextStyle(color: muted, fontSize: 11),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                   if (!p.canEditSchedule && p.byDay.isNotEmpty)
                     Padding(
                       padding: EdgeInsets.only(top: 8),
                       child: HelpText(scheduleServerMessage),
                     ),
-                  SizedBox(height: 16),
-                  if (!calendarList) Divider(),
+                  SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          calendarList ? '날짜별 학습' : '월간 일정',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            calendarList ? '날짜별 학습' : '월간 일정',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -.7,
+                            ),
                           ),
                         ),
                       ),
@@ -2008,11 +2468,18 @@ class _PlanPageState extends State<_PlanPage> {
                         child: TextButton.icon(
                           onPressed: () =>
                               setState(() => calendarList = !calendarList),
+                          style: TextButton.styleFrom(
+                            foregroundColor: muted,
+                            textStyle: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           icon: Icon(
                             calendarList
                                 ? Icons.calendar_month_outlined
                                 : Icons.view_list_outlined,
-                            size: 20,
+                            size: 18,
                           ),
                           label: Text(calendarList ? '달력으로' : '목록으로'),
                         ),
@@ -2020,22 +2487,28 @@ class _PlanPageState extends State<_PlanPage> {
                     ],
                   ),
                   if (!calendarList) ...[
-                    SizedBox(height: 8),
-                    KeyedSubtree(
-                      key: PageStorageKey('plan-calendar-position'),
-                      child: PlanMonthCalendar(
-                        key: ValueKey('plan-month-calendar'),
-                        plan: p,
-                        selected: calendarDay,
-                        today: today,
-                        onSelect: (date) => setState(() => selected = date),
-                        subjectColor: widget.colorForSubject,
-                        showMonthSummary: false,
+                    Pane(
+                      // 달력 한 칸은 48 이상이어야 한다 → 좁은 휴대폰에서도 7칸이 들어가게 옆 여백을 줄였다.
+                      padding: 0,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 3,
+                          vertical: 8,
+                        ),
+                        child: KeyedSubtree(
+                          key: PageStorageKey('plan-calendar-position'),
+                          child: PlanMonthCalendar(
+                            key: ValueKey('plan-month-calendar'),
+                            plan: p,
+                            selected: calendarDay,
+                            today: today,
+                            onSelect: (date) => setState(() => selected = date),
+                            subjectColor: widget.colorForSubject,
+                            showMonthSummary: false,
+                          ),
+                        ),
                       ),
                     ),
-                    SizedBox(height: 10),
-                    Divider(),
-                    SizedBox(height: 10),
                     Heading('날짜별 학습'),
                   ],
                   if (visible.contains(isoDay(today)) &&
@@ -2187,19 +2660,22 @@ class _PlanPageState extends State<_PlanPage> {
                 );
               }).toList(),
             );
-            if (!calendarList) {
-              return DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: line)),
+            final dayCard = Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Pane(
+                padding: 0,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 13),
+                  child: dayTile,
                 ),
-                child: dayTile,
-              );
-            }
+              ),
+            );
+            if (!calendarList) return dayCard;
             final firstOfMonth =
                 i == 1 ||
                 visible[i - 2].substring(0, 7) !=
                     visible[i - 1].substring(0, 7);
-            if (!firstOfMonth) return dayTile;
+            if (!firstOfMonth) return dayCard;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -2217,7 +2693,7 @@ class _PlanPageState extends State<_PlanPage> {
                     ),
                   ),
                 ),
-                dayTile,
+                dayCard,
               ],
             );
           },
