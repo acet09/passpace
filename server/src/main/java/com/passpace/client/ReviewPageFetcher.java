@@ -107,6 +107,13 @@ public class ReviewPageFetcher {
     @Value("${passpace.collect.robots-check:false}")
     private boolean robotsCheck;
 
+    /**
+     * [12-05] 네이버 블로그 본문(재판정) 요청 간격. velog 용 3초를 같이 쓰면 1만 건에 8시간 넘게 걸려 따로 둔다.
+     * 403·429 를 받으면 지금처럼 즉시 멈춘다.
+     */
+    @Value("${passpace.collect.naver-blog-delay-ms:1000}")
+    private long naverBlogDelayMs;
+
     /** 개별 글 페이지 → 본문·작성일·작성자 해시. 본문은 메모리에서만 쓴다 */
     public FetchedPage fetchPost(String url, ReviewSite site, AuthorHasher hasher) {
         String ascii = UrlText.toAscii(url);
@@ -195,6 +202,8 @@ public class ReviewPageFetcher {
     private Page sendOnce(URI uri) {
         String siteKey = siteKey(uri);
         Timing timing = timings.getOrDefault(siteKey, timings.get(OTHER));
+        String host = uri.getHost();
+        if (host != null && host.endsWith("blog.naver.com")) timing = new Timing(naverBlogDelayMs, timing.timeout());
         HttpRequest req = HttpRequest.newBuilder(uri)
                 .timeout(timing.timeout())
                 .header("User-Agent", userAgent)

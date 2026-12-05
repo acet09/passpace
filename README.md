@@ -57,6 +57,7 @@ passpace/ (main)
 | 12-03 | 동건 | 밀린 시간 계산을 앱 진행률 규칙과 통일, 조기 완료 표시 보완 (#40). 앱: UI 시안 반영, 집중 잠금·배정 시간 알림 (#41) | - |
 | 12-03 | 동건 | 쓰지 않는 테이블 3개·칸 16개 정리, 테이블 23 → 20, `db/update/1203_drop_unused.sql` (#43). 이 코드로 서버를 올려야 회원탈퇴가 된다 | server 3-2장 |
 | 12-03 | 용성 | server·app 최신본을 main 에 반영 (#42, #44), 제출용 API 문서(87개) 작성. 학습기록 연결 계획 삭제 PR(#38, #39)은 병합 없이 닫음 | - |
+| 12-05 | 용성 | 자격증 11종 추가(응시료·합격률·일정 수집, 못 구하는 값은 `collect-data/manual/certs.json` 수기 파일), 서버 시작 시 빈 DB 자동 생성, `db/` 를 `01_schema.sql`·`02_data.sql` 2개로 정리 (`02_data.sql` 은 회원 정보가 있어 저장소 제외, `db/update/` 삭제). 앱: 관리자 "수기 자료 다시 읽기" (#45, #46) | server `db/` |
 
 ## git 밖 로컬 데이터
 - `server/collect-data/`, `server/src/main/resources/application-local.yml`

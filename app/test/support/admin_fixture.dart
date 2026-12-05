@@ -99,7 +99,72 @@ class AdminFixture {
         return adminResponse({'goal': {}, 'subjects': [], 'examRounds': []});
       }
       if (path == '$plannerPath/saved') return adminResponse({'plan': null});
-      if (path == '/admin/collect/db-status') {
+      // [12-04] 관리자 홈이 한 번에 받는 묶음
+      if (path == '/admin/collect/overview/home') {
+        return adminResponse({
+          'db': {
+            'connected': true,
+            'database': 'SAMPLE',
+            'version': 'SAMPLE',
+            'elapsedMs': 2,
+            'tableCount': 1,
+            'tables': [
+              {'table': 'PASS_REVIEWS', 'rows': 21},
+            ],
+            'emptyTables': [],
+          },
+          'summary': {
+            'total': 21,
+            'bySource': [
+              {'key': 'VELOG', 'status': 'VALID', 'count': 21},
+            ],
+            'byCert': [
+              {'key': '정보처리기사', 'status': 'VALID', 'count': 21},
+            ],
+            'lastCollectedAt': '2026-11-15T10:00:00',
+          },
+          'jobs': {
+            'reviews': sampleJob,
+            'naver': {
+              'job': sampleJob,
+              'keyReady': false,
+              'usedToday': 0,
+              'dailyLimit': 20000,
+              'recentNews': [],
+            },
+            'rejudge': sampleJob,
+            'subjectBackfill': {
+              'tableReady': true,
+              'running': false,
+              'autoRunning': false,
+              'remaining': 5,
+            },
+          },
+          'rejudgeTargets': {'NAVER_BLOG': 12, 'NAVER_CAFE': 0, 'NO_TIME': 3},
+          'validByCert': [
+            {
+              'certName': '정보처리기사',
+              'written': 21,
+              'practical': 0,
+              'pending': 4,
+              'hasPractical': true,
+            },
+          ],
+          'recentRuns': [
+            {
+              'sourceName': 'SAMPLE 출처',
+              'syncTarget': 'EXAM_SCHEDULE',
+              'startedAt': '2026-11-15 10:00:00.0',
+              'endedAt': '2026-11-15 10:00:05.0',
+              'status': 'SUCCESS',
+              'success': 3,
+              'failed': 0,
+              'skipped': 1,
+            },
+          ],
+        });
+      }
+      if (path == '/admin/collect/overview/db') {
         return adminResponse({
           'connected': true,
           'database': 'SAMPLE',
@@ -112,7 +177,7 @@ class AdminFixture {
           'emptyTables': [],
         });
       }
-      if (path == '/admin/collect/data/summary') {
+      if (path == '/admin/collect/overview/summary') {
         return adminResponse({
           'total': 21,
           'bySource': [
@@ -135,11 +200,11 @@ class AdminFixture {
           ],
         });
       }
-      if (path == '/admin/collect/reviews/status' ||
-          path == '/admin/collect/reviews/cancel') {
+      if (path == '/admin/collect/jobs/reviews' ||
+          path == '/admin/collect/jobs/reviews/cancel') {
         return adminResponse(sampleJob);
       }
-      if (path == '/admin/collect/reviews/start') {
+      if (path == '/admin/collect/jobs/reviews/start') {
         return adminResponse({
           ...sampleJob,
           'state': 'RUNNING',
@@ -148,21 +213,21 @@ class AdminFixture {
         });
       }
       // [11-29] 네이버 본문 재판정
-      if (path == '/admin/collect/rejudge/targets') {
+      if (path == '/admin/collect/overview/rejudge-targets') {
         return adminResponse({'NAVER_BLOG': 12, 'NAVER_CAFE': 0, 'NO_TIME': 3});
       }
-      if (path == '/admin/collect/rejudge/status' ||
-          path == '/admin/collect/rejudge/cancel') {
+      if (path == '/admin/collect/jobs/rejudge' ||
+          path == '/admin/collect/jobs/rejudge/cancel') {
         return adminResponse(sampleJob);
       }
-      if (path == '/admin/collect/rejudge/start') {
+      if (path == '/admin/collect/jobs/rejudge/start') {
         return adminResponse({
           ...sampleJob,
           'state': 'RUNNING',
           'mode': 'NAVER_BLOG',
         });
       }
-      if (path.startsWith('/admin/collect/naver/')) {
+      if (path.startsWith('/admin/collect/jobs/naver')) {
         return adminResponse({
           'job': sampleJob,
           'keyReady': false,
@@ -171,7 +236,7 @@ class AdminFixture {
           'recentNews': [],
         });
       }
-      if (path == '/admin/collect/status/by-cert') {
+      if (path == '/admin/collect/overview/by-cert') {
         return adminResponse({
           'crawl': {'byCert': {}},
           'naver': {'byCert': {}},
@@ -186,14 +251,15 @@ class AdminFixture {
           'seedCount': 0,
         });
       }
-      if (path == '/admin/collect/reviews/recovery-report') {
+      if (path == '/admin/collect/overview/recovery') {
         return adminResponse({
           'report': {'snapshotAt': null, 'message': 'SAMPLE 복구 기준 없음'},
           'ledgerUrls': 0,
           'ledgerEverSaved': 0,
         });
       }
-      if (path == '/admin/collect/reviews/reset') {
+      if (path == '/admin/collect/jobs/reset' ||
+          path == '/admin/collect/jobs/reset/start') {
         return adminResponse({
           'executed': r.method == 'POST',
           'velog': 2,
@@ -213,19 +279,19 @@ class AdminFixture {
           'message': 'SAMPLE 추가 완료',
         });
       }
-      if (path == '/admin/collect/reviews/preview') {
+      if (path == '/admin/collect/jobs/reviews/preview') {
         return adminResponse({
           'verdict': 'SAVE_VALID',
           'message': 'SAMPLE 저장 없는 미리보기',
           'review': {'totalHours': 45},
         });
       }
-      if (path == '/admin/collect/reference-stats') {
+      if (path == '/admin/collect/jobs/reference/start') {
         return adminResponse([
           {'certificate': 'SAMPLE', 'count': 10},
         ]);
       }
-      if (path == '/admin/collect/reviews/discover') {
+      if (path == '/admin/collect/jobs/reviews/discover') {
         return adminResponse({
           'messages': ['SAMPLE 후보 없음'],
           'candidates': [],

@@ -45,8 +45,8 @@ class CrawlRebuildTest {
         assertThat(CertificateDetector.textFor("ADSP", "ADsP 합격", "ADsP 2주. 정처기는 한 달")).contains("한 달");
         assertThat(CertificateDetector.detect("ADsP 합격 후기", "")).contains("ADSP");
         assertThat(CertificateDetector.detect("데이터분석 준전문가 독학 합격", "")).contains("ADSP");
-        assertThat(CertificateDetector.detect("ADP 필기 합격", "데이터분석 전문가")).isEmpty();     // ADP 는 대상 아님
-        assertThat(CertificateDetector.detect("SQLP 합격", "")).isEmpty();
+        assertThat(CertificateDetector.detect("ADP 필기 합격", "데이터분석 전문가")).contains("ADP");   // [12-05] IT 11종 추가로 대상
+        assertThat(CertificateDetector.detect("SQLP 합격", "")).contains("SQLP");                   // [12-05] IT 11종 추가로 대상
         assertThat(CertificateDetector.detect("정처기 ADsP 동시 합격", "")).isEmpty();               // 둘 이상 → 보류
         assertThat(CertificateDetector.detect("ADsP 합격", "정처기도 준비 중")).contains("ADSP");   // 제목 우선
         // 기존 2종 동작 유지
@@ -62,7 +62,8 @@ class CrawlRebuildTest {
                 new ListingLink("https://velog.io/@c/com2", "컴활 2급 합격 후기", null),
                 new ListingLink("https://velog.io/@d/adp", "ADP 필기 후기", null)));
         assertThat(found).extracting(ReviewLinkFilter.Candidate::label)
-                .containsExactly("컴활 1급 실기 합격 후기", "ADsP 독학 합격", "컴활 2급 합격 후기");   // [11-26] 2급도 대상
+                .containsExactly("컴활 1급 실기 합격 후기", "ADsP 독학 합격", "컴활 2급 합격 후기",   // [11-26] 2급도 대상
+                        "ADP 필기 후기");                                                     // [12-05] IT 11종 추가로 ADP 도 대상
     }
 
     @Test

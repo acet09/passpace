@@ -36,7 +36,7 @@ Future<AdminFixture> openAdmin(
 void main() {
   testWidgets('상세 화면 뒤의 수집 화면은 앱 복귀 때도 조회하지 않으며 돌아오면 진행 조회를 잇는다', (t) async {
     final f = AdminFixture(
-      override: (r) async => r.url.path == '/admin/collect/reviews/status'
+      override: (r) async => r.url.path == '/admin/collect/jobs/reviews'
           ? adminResponse({
               ...sampleJob,
               'state': 'RUNNING',
@@ -121,7 +121,7 @@ void main() {
     await tapVisible(t, find.text('후기 수집'));
     await t.enterText(find.byType(TextFormField), '37');
     // [12-01] 수집 사이트는 체크박스: 티스토리만 남기고 나머지 해제
-    for (final k in ['VELOG', 'SINAGONG', 'MACHUDA']) {
+    for (final k in ['VELOG']) {
       await tapVisible(t, find.byKey(ValueKey('crawl-site-$k')));
     }
     await choose(t, '수집 방식', '복구 수집');
@@ -135,7 +135,7 @@ void main() {
     await t.pumpAndSettle();
     final writes = f.requests.where((r) => r.method == 'POST').toList();
     expect(writes, hasLength(1));
-    expect(writes.single.url.path, '/admin/collect/reviews/start');
+    expect(writes.single.url.path, '/admin/collect/jobs/reviews/start');
     expect(writes.single.bodyFields, {
       'limit': '37',
       'site': 'TISTORY',
@@ -171,7 +171,7 @@ void main() {
     await t.pumpAndSettle();
     final writes = f.requests.where((r) => r.method == 'POST').toList();
     expect(writes, hasLength(1));
-    expect(writes.single.url.path, '/admin/collect/reviews/reset');
+    expect(writes.single.url.path, '/admin/collect/jobs/reset/start');
     expect(writes.single.bodyFields, {'confirm': '초기화'});
     expect(find.text('초기화 결과'), findsOneWidget);
     expect(t.takeException(), isNull);
@@ -182,8 +182,8 @@ void main() {
     await t.enterText(find.byType(TextField).at(0), '정처기 + 실기&합격');
     await tapVisible(t, find.text('검색어 추가'));
     final write = f.requests.singleWhere((r) => r.method == 'POST');
-    expect(write.url.path, '/admin/collect/sources/velog-keyword');
-    expect(write.bodyFields, {'keyword': '정처기 + 실기&합격'});
+    expect(write.url.path, '/admin/collect/sources/keyword');
+    expect(write.bodyFields, {'site': 'velog', 'keyword': '정처기 + 실기&합격'});
     await t.pageBack();
     await t.pumpAndSettle();
     await tapVisible(t, find.text('삭제'));
@@ -221,11 +221,11 @@ void main() {
     bool cancelled = false;
     final f = AdminFixture(
       override: (r) async {
-        if (r.url.path == '/admin/collect/reviews/cancel') {
+        if (r.url.path == '/admin/collect/jobs/reviews/cancel') {
           cancelled = true;
           return adminResponse({...sampleJob, 'state': 'CANCELLED'});
         }
-        if (r.url.path == '/admin/collect/reviews/status') {
+        if (r.url.path == '/admin/collect/jobs/reviews') {
           return adminResponse({
             ...sampleJob,
             'state': cancelled ? 'CANCELLED' : 'RUNNING',
@@ -246,7 +246,7 @@ void main() {
     await t.tap(find.text('중단하기'));
     await t.pumpAndSettle();
     final write = f.requests.singleWhere((r) => r.method == 'POST');
-    expect(write.url.path, '/admin/collect/reviews/cancel');
+    expect(write.url.path, '/admin/collect/jobs/reviews/cancel');
     expect(write.body, '');
     expect(find.text('관리자가 중단함'), findsOneWidget);
     final count = f.requests.length;
@@ -257,7 +257,7 @@ void main() {
     String state = 'IDLE';
     final f = AdminFixture(
       override: (r) async {
-        if (!r.url.path.startsWith('/admin/collect/naver/')) return null;
+        if (!r.url.path.startsWith('/admin/collect/jobs/naver')) return null;
         if (r.url.path.endsWith('/start')) state = 'RUNNING';
         if (r.url.path.endsWith('/cancel')) state = 'CANCELLED';
         return adminResponse({
@@ -279,8 +279,8 @@ void main() {
     await t.pumpAndSettle();
     final writes = f.requests.where((r) => r.method == 'POST').toList();
     expect(writes.map((r) => r.url.path).toList(), [
-      '/admin/collect/naver/start',
-      '/admin/collect/naver/cancel',
+      '/admin/collect/jobs/naver/start',
+      '/admin/collect/jobs/naver/cancel',
     ]);
     expect(writes.every((r) => r.body.isEmpty), true);
     expect(find.text('관리자가 중단함'), findsOneWidget);
@@ -290,8 +290,11 @@ void main() {
     var state = 'IDLE';
     final f = AdminFixture(
       override: (r) async {
-        if (!r.url.path.startsWith('/admin/collect/rejudge/')) return null;
-        if (r.url.path.endsWith('/targets')) {
+        if (r.url.path != '/admin/collect/overview/rejudge-targets' &&
+            !r.url.path.startsWith('/admin/collect/jobs/rejudge')) {
+          return null;
+        }
+        if (r.url.path.endsWith('/rejudge-targets')) {
           return adminResponse({
             'NAVER_BLOG': 4900,
             'NAVER_CAFE': 0,
@@ -318,8 +321,8 @@ void main() {
     await t.pumpAndSettle();
     final writes = f.requests.where((r) => r.method == 'POST').toList();
     expect(writes.map((r) => r.url.path).toList(), [
-      '/admin/collect/rejudge/start',
-      '/admin/collect/rejudge/cancel',
+      '/admin/collect/jobs/rejudge/start',
+      '/admin/collect/jobs/rejudge/cancel',
     ]);
     expect(writes.first.body, contains('mode=NAVER_BLOG'));
     expect(writes.first.body, contains('limit=500'));

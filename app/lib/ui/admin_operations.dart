@@ -8,19 +8,28 @@ import 'admin_api.dart';
 import 'admin_widgets.dart';
 import 'design.dart';
 
+/// [12-04] 한 화면에 섞여 있던 작업을 둘로 나눴다.
+/// fetch = 자료 가져오기(시험일정 · 자격증 정보), post = 후처리(참고 학습시간 재집계 · 과목 언급 채우기)
+enum AdminOperationGroup { fetch, post }
+
 class AdminOperationsScreen extends StatefulWidget {
   final AdminApi api;
-  const AdminOperationsScreen(this.api, {super.key});
+  final AdminOperationGroup group;
+  const AdminOperationsScreen(
+    this.api, {
+    this.group = AdminOperationGroup.fetch,
+    super.key,
+  });
   @override
   State<AdminOperationsScreen> createState() => _AdminOperationsScreenState();
 }
 
 class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
-  static const _subjectPath = '/reviews/subject-backfill';
-  static const _subjectStatusPath = '/reviews/subject-backfill/status';
-  static const _subjectAutoPath = '/reviews/subject-backfill/auto';
-  static const _subjectStopPath = '/reviews/subject-backfill/stop';
-  static const _referencePath = '/reference-stats';
+  static const _subjectPath = '/jobs/subject-backfill/start';
+  static const _subjectStatusPath = '/jobs/subject-backfill';
+  static const _subjectAutoPath = '/jobs/subject-backfill/auto';
+  static const _subjectStopPath = '/jobs/subject-backfill/stop';
+  static const _referencePath = '/jobs/reference/start';
   final subjectLimit = TextEditingController(text: '30');
   final subjectForm = GlobalKey<FormState>();
   String? busy;
@@ -36,10 +45,13 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
       busy == _subjectPath;
   bool get autoRunning => subject?['autoRunning'] == true;
 
+  bool get _fetch => widget.group == AdminOperationGroup.fetch;
+
   @override
   void initState() {
     super.initState();
-    loadSubject();
+    // 과목 언급 상태는 후처리 화면에서만 읽는다
+    if (!_fetch) loadSubject();
   }
 
   @override
@@ -268,18 +280,26 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
     }
   }
 
-  Future<void> run(String title, String path, String explanation) async {
+  /// [12-03] target 이 있으면 통합 수집 API(/sync)에 그 대상만 실행하도록 보낸다.
+  Future<void> run(
+    String title,
+    String path,
+    String explanation, {
+    String? target,
+  }) async {
     if (busy != null) return;
     if (!await adminConfirm(context, title, explanation, action: '실행하기') ||
         !mounted) {
       return;
     }
     setState(() {
-      busy = path;
+      busy = target == null ? path : '$path#$target';
       error = null;
     });
     try {
-      final result = await widget.api.post(path);
+      final result = target == null
+          ? await widget.api.post(path)
+          : await widget.api.post(path, {'target': target});
       if (mounted) {
         await showAdminDocument(context, '처리 결과', result, api: widget.api);
       }
@@ -289,6 +309,23 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
       if (mounted) setState(() => busy = null);
     }
   }
+
+  static const _syncPath = '/jobs/sync/start';
+  static const _syncTargets = [
+    (
+      '수기 자료 다시 읽기',
+      'MANUAL',
+      '서버의 수기 자료 파일(manual/certs.json)을 다시 읽어요. 수집으로 들어온 값과 일정은 그대로 두고, 수기로 넣은 값만 파일대로 맞춰요.',
+    ),
+    ('정보처리기사 일정', 'EXAM', '공공데이터 API로 정보처리기사 시험일정만 다시 가져와요.'),
+    ('SQLD·ADsP 일정', 'SQLD', '데이터 자격검정 API로 SQLD·ADsP 시험일정만 다시 가져와요.'),
+    ('dataq 일정', 'DATAQ', '보조 출처인 dataq 페이지에서 SQLD·ADsP 시험일정을 가져와요.'),
+    (
+      '자격증 정보',
+      'CERT_INFO',
+      '시험 방식·문항 수·시간·합격 기준과 최근 회차별 합격률을 다시 가져와요. 수집 경로가 없는 값은 미리 넣어 둔 값을 그대로 써요.',
+    ),
+  ];
 
   Widget action(String title, String path, String description) => Padding(
     padding: const EdgeInsets.only(bottom: 18),
@@ -309,38 +346,43 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
   );
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('시험일정')),
+    appBar: AppBar(title: Text(_fetch ? '자료 가져오기' : '후처리')),
     body: SafeArea(
       child: ScrollBody(
         children: [
           if (error != null) AdminFailure(error!),
           if (busy != null) const AdminLoading(),
-          AdminSection('시험일정 가져오기', info: 'schedule', [
+          // [12-03] 일정 3개 + 자격증 정보 1개를 통합 API(/sync) 하나로 합쳤다.
+          if (_fetch)
+            AdminSection('시험일정 · 자격증 정보 가져오기', info: 'schedule', [
             action(
-              '정보처리기사 일정 가져오기',
-              '/exam',
-              '기존 공공데이터 API 수집을 실행합니다. 서버 설정에 따라 SAMPLE 자료가 사용될 수 있으며 결과에 구분해 표시됩니다.',
+              '한 번에 가져오기',
+              _syncPath,
+              '수기 자료 파일 → 정보처리기사 일정 → SQLD·ADsP 일정 → 자격증 정보·합격률 순서로 실행해요. SQLD·ADsP 일정이 실패하면 보조 출처(dataq)를 이어서 실행해요. 한 단계가 실패해도 나머지는 계속하고, 결과에 단계별로 보여 줘요.',
             ),
-            action(
-              'SQLD·ADsP 일정 가져오기',
-              '/sqld-schedule',
-              '기존 SQLD·ADsP 일정 수집을 실행해 서버의 시험일정을 갱신합니다.',
+            Text(
+              '하나만 다시 실행',
+              style: TextStyle(fontSize: 12, color: muted, height: 1.5),
             ),
-            action(
-              'dataq 일정 가져오기',
-              '/manual/dataq-schedule',
-              '보조 출처인 dataq 페이지의 SQLD·ADsP 시험일정을 수동으로 수집합니다.',
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (label, target, text) in _syncTargets)
+                  OutlinedButton(
+                    onPressed: busy != null
+                        ? null
+                        : () => run(label, _syncPath, text, target: target),
+                    child: Text(
+                      busy == '$_syncPath#$target' ? '처리 중…' : label,
+                    ),
+                  ),
+              ],
             ),
           ]),
-          // [11-26] 자격증 정보 메뉴(앱 홈 "지원 자격증") 값 수집
-          AdminSection('자격증 정보', [
-            action(
-              '자격증 정보 수집',
-              '/cert-info',
-              '공공 API에서 정보처리기사·산업안전기사의 시험 방식·문항 수·시간·합격 기준과 최근 회차별 합격률, 산업안전기사·빅데이터분석기사 시험일정을 가져와요. 응시료와 SQLD·ADsP·컴활·전산회계 정보는 수집 경로가 없어 미리 넣어 둔 값(db/02_seed.sql)을 그대로 써요.',
-            ),
-          ]),
-          AdminSection('후기 기반 참고시간', info: 'reference', [
+          if (!_fetch)
+            AdminSection('후기 기반 참고시간', info: 'reference', [
             Text(
               '합격 후기로 자격증별 총 공부시간(중앙값)을 계산해요. 학습계획의 기준값이에요. 결과는 표로 보여 줘요.',
               style: TextStyle(color: muted, height: 1.6),
@@ -354,7 +396,8 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
               ),
             ),
           ]),
-          AdminSection('과목 언급 채우기', info: 'subject', [
+          if (!_fetch)
+            AdminSection('과목 언급 채우기', info: 'subject', [
             Text(
               '저장된 후기를 다시 읽어 과목별 시간·비율·난이도 언급을 모아요. 과목별 학습량의 재료이며, 아직 계산에는 쓰지 않아요. 새로 수집하는 후기는 자동으로 채워져요.',
               style: TextStyle(color: muted, height: 1.6),
@@ -536,7 +579,7 @@ class _AdminResetScreenState extends State<AdminResetScreen> {
       error = null;
     });
     try {
-      final value = await widget.api.get('/reviews/recovery-report');
+      final value = await widget.api.get('/overview/recovery');
       if (mounted) setState(() => report = value);
     } catch (e) {
       if (mounted) setState(() => error = e);
@@ -552,7 +595,7 @@ class _AdminResetScreenState extends State<AdminResetScreen> {
       error = null;
     });
     try {
-      final preview = adminObject(await widget.api.get('/reviews/reset'));
+      final preview = adminObject(await widget.api.get('/jobs/reset'));
       if (!mounted) return;
       final velog = adminNumber(preview['velog']),
           tistory = adminNumber(preview['tistory']);
@@ -569,7 +612,7 @@ class _AdminResetScreenState extends State<AdminResetScreen> {
         ),
       );
       if (confirmed != true || !mounted) return;
-      final result = await widget.api.post('/reviews/reset', {
+      final result = await widget.api.post('/jobs/reset/start', {
         'confirm': '초기화',
       });
       if (!mounted) return;

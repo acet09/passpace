@@ -12,17 +12,17 @@ void main() {
     final db = Completer<http.Response>(), summary = Completer<http.Response>();
     final f = AdminFixture(
       override: (r) async {
-        if (r.url.path == '/admin/collect/db-status') return db.future;
-        if (r.url.path == '/admin/collect/data/summary') return summary.future;
+        if (r.url.path == '/admin/collect/overview/db') return db.future;
+        if (r.url.path == '/admin/collect/overview/summary') return summary.future;
         return null;
       },
     );
     addTearDown(f.dispose);
     await f.restore();
     final api = AdminApi(f.session);
-    final denied = expectLater(api.get('/db-status'), throwsA(isA<ApiError>()));
+    final denied = expectLater(api.get('/overview/db'), throwsA(isA<ApiError>()));
     final late = expectLater(
-      api.get('/data/summary'),
+      api.get('/overview/summary'),
       throwsA(isA<ApiError>()),
     );
     db.complete(adminResponse({}, 403));
@@ -33,7 +33,7 @@ void main() {
   test('관리자 폼은 UTF-8으로 기존 서버에 보내며 배열·숫자 응답도 읽는다', () async {
     final f = AdminFixture(
       override: (r) async =>
-          r.url.path == '/admin/collect/sources/velog-keyword'
+          r.url.path == '/admin/collect/sources/keyword'
           ? adminResponse(1)
           : null,
     );
@@ -41,33 +41,36 @@ void main() {
     await f.restore();
     final api = AdminApi(f.session);
     expect(
-      await api.post('/sources/velog-keyword', {'keyword': '정처기 + 실기&합격'}),
+      await api.post('/sources/keyword', {
+        'site': 'velog',
+        'keyword': '정처기 + 실기&합격',
+      }),
       1,
     );
     final r = f.requests.last;
     expect(r.method, 'POST');
     expect(
       r.url.toString(),
-      '$emulatorOrigin/admin/collect/sources/velog-keyword',
+      '$emulatorOrigin/admin/collect/sources/keyword',
     );
-    expect(r.bodyFields, {'keyword': '정처기 + 실기&합격'});
+    expect(r.bodyFields, {'site': 'velog', 'keyword': '정처기 + 실기&합격'});
     expect(
       r.headers['content-type'],
       contains('application/x-www-form-urlencoded'),
     );
     expect(r.followRedirects, false);
-    expect(await api.post('/reference-stats'), isA<List>());
-    expect(await api.post('/reviews/subject-backfill'), isA<Map>());
-    expect(f.requests.last.url.path, '/admin/collect/reviews/subject-backfill');
-    expect(await api.post('/reviews/subject-backfill/auto'), isA<Map>());
+    expect(await api.post('/jobs/reference/start'), isA<List>());
+    expect(await api.post('/jobs/subject-backfill/start'), isA<Map>());
+    expect(f.requests.last.url.path, '/admin/collect/jobs/subject-backfill/start');
+    expect(await api.post('/jobs/subject-backfill/auto'), isA<Map>());
     expect(
       f.requests.last.url.path,
-      '/admin/collect/reviews/subject-backfill/auto',
+      '/admin/collect/jobs/subject-backfill/auto',
     );
-    expect(await api.post('/reviews/subject-backfill/stop'), isA<Map>());
+    expect(await api.post('/jobs/subject-backfill/stop'), isA<Map>());
     expect(
       f.requests.last.url.path,
-      '/admin/collect/reviews/subject-backfill/stop',
+      '/admin/collect/jobs/subject-backfill/stop',
     );
   });
   test('리다이렉트는 따르지 않고 토큰을 외부 주소로 전달하지 않는다', () async {
@@ -83,7 +86,7 @@ void main() {
     addTearDown(f.dispose);
     await f.restore();
     await expectLater(
-      AdminApi(f.session).get('/db-status'),
+      AdminApi(f.session).get('/overview/db'),
       throwsA(isA<ApiError>()),
     );
     expect(
@@ -101,10 +104,10 @@ void main() {
     await f.restore();
     final api = AdminApi(f.session);
     await expectLater(
-      api.get('/db-status'),
+      api.get('/overview/db'),
       throwsA(isA<ApiError>().having((e) => e.status, 'status', 403)),
     );
-    await expectLater(api.post('/exam'), throwsA(isA<ApiError>()));
+    await expectLater(api.post('/jobs/sync/start'), throwsA(isA<ApiError>()));
     expect(
       f.requests.where((r) => r.url.path.startsWith('/admin/')),
       hasLength(1),
@@ -120,12 +123,12 @@ void main() {
     await f.restore();
     final api = AdminApi(f.session);
     await expectLater(
-      api.get('/db-status'),
+      api.get('/overview/db'),
       throwsA(isA<ApiError>().having((e) => e.status, 'status', 401)),
     );
     expect(f.session.user, isNull);
     expect(f.session.account, isNull);
-    await expectLater(api.get('/reviews/status'), throwsA(isA<ApiError>()));
+    await expectLater(api.get('/jobs/reviews'), throwsA(isA<ApiError>()));
     expect(
       f.requests.where((r) => r.url.path.startsWith('/admin/')),
       hasLength(1),
@@ -134,13 +137,13 @@ void main() {
   test('응답 대기 중 로그아웃하면 이전 관리자 데이터는 반환하지 않는다', () async {
     final pending = Completer<http.Response>();
     final f = AdminFixture(
-      override: (r) async => r.url.path == '/admin/collect/db-status'
+      override: (r) async => r.url.path == '/admin/collect/overview/db'
           ? await pending.future
           : null,
     );
     addTearDown(f.dispose);
     await f.restore();
-    final result = AdminApi(f.session).get('/db-status');
+    final result = AdminApi(f.session).get('/overview/db');
     final assertion = expectLater(result, throwsA(isA<ApiError>()));
     await f.session.logout();
     pending.complete(adminResponse({'connected': true}));
@@ -151,7 +154,7 @@ void main() {
     addTearDown(f.dispose);
     await f.restore();
     final api = AdminApi(f.session);
-    await expectLater(api.get('/db-status'), throwsA(isA<ApiError>()));
+    await expectLater(api.get('/overview/db'), throwsA(isA<ApiError>()));
     await expectLater(
       api.get('https://example.invalid/admin/collect/db-status'),
       throwsA(isA<ApiError>()),
@@ -173,7 +176,7 @@ void main() {
       addTearDown(f.dispose);
       await f.restore();
       await expectLater(
-        AdminApi(f.session).get('/db-status'),
+        AdminApi(f.session).get('/overview/db'),
         throwsA(isA<ApiError>()),
       );
     }

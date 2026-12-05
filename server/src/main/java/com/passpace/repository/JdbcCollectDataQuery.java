@@ -52,6 +52,58 @@ public class JdbcCollectDataQuery {
         this.jdbc = jdbc;
     }
 
+    /**
+     * [12-04] 관리자 홈 "자격증별 유효 합격 후기": 활성 자격증마다 필기·실기 유효 합격 후기 수와 검토 대기(PENDING) 수.
+     * hasPractical 은 실기 시험 정보(CERTIFICATION_EXAM_INFO)가 있는 자격증만 true → 필기만 있는 종목의 실기 0건을 부족으로 보지 않는다.
+     */
+    public List<Map<String, Object>> validByCert() {
+        return jdbc.query("""
+                        SELECT c.cert_name AS cert,
+                               COALESCE(SUM(p.review_status = 'VALID' AND p.pass_yn = 'Y' AND p.exam_type = 'WRITTEN'), 0) AS written,
+                               COALESCE(SUM(p.review_status = 'VALID' AND p.pass_yn = 'Y' AND p.exam_type = 'PRACTICAL'), 0) AS practical,
+                               COALESCE(SUM(p.review_status = 'PENDING'), 0) AS pending,
+                               EXISTS (SELECT 1 FROM CERTIFICATION_EXAM_INFO e
+                                        WHERE e.certification_id = c.certification_id AND e.exam_type = 'PRACTICAL') AS has_practical
+                          FROM CERTIFICATIONS c
+                          LEFT JOIN PASS_REVIEWS p ON p.certification_id = c.certification_id
+                         WHERE c.active_yn = 'Y'
+                         GROUP BY c.certification_id, c.cert_name
+                         ORDER BY c.certification_id""",
+                (rs, i) -> {
+                    Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("certName", rs.getString("cert"));
+                    m.put("written", rs.getLong("written"));
+                    m.put("practical", rs.getLong("practical"));
+                    m.put("pending", rs.getLong("pending"));
+                    m.put("hasPractical", rs.getBoolean("has_practical"));
+                    return m;
+                });
+    }
+
+    /** [12-04] 관리자 홈 "최근 실행": DATA_SYNC_JOBS 에서 출처·대상별 마지막 실행 1건씩, 최근 순 8건 */
+    public List<Map<String, Object>> recentRuns() {
+        return jdbc.query("""
+                        SELECT s.source_name, j.sync_target, j.started_at, j.ended_at, j.status,
+                               j.success_count, j.failed_count, j.skipped_count
+                          FROM DATA_SYNC_JOBS j
+                          JOIN DATA_SOURCES s ON s.source_id = j.source_id
+                         WHERE j.sync_log_id IN (SELECT MAX(sync_log_id) FROM DATA_SYNC_JOBS GROUP BY source_id, sync_target)
+                         ORDER BY j.sync_log_id DESC
+                         LIMIT 8""",
+                (rs, i) -> {
+                    Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("sourceName", rs.getString("source_name"));
+                    m.put("syncTarget", rs.getString("sync_target"));
+                    m.put("startedAt", String.valueOf(rs.getObject("started_at")));
+                    m.put("endedAt", rs.getObject("ended_at") == null ? null : String.valueOf(rs.getObject("ended_at")));
+                    m.put("status", rs.getString("status"));
+                    m.put("success", rs.getInt("success_count"));
+                    m.put("failed", rs.getInt("failed_count"));
+                    m.put("skipped", rs.getInt("skipped_count"));
+                    return m;
+                });
+    }
+
     public Summary summary() {
         List<CountRow> bySource = jdbc.query("SELECT " + SOURCE_CASE + " AS src, p.review_status AS st, COUNT(*) AS n "
                         + "FROM PASS_REVIEWS p GROUP BY src, st ORDER BY src, st",
