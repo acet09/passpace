@@ -25,14 +25,14 @@ src/main/resources/
 ├─ templates/collect/admin.html      [용성] 수집 실행 화면
 ├─ prompts/                          [동건] LLM 지시문
 └─ collect/                          [용성] 후기 탐색 목록·직접 지정 URL, 샘플 시험일정
-db/  01_schema(= passpace_erd.sql) → 02_schema_ext → 03_seed (04 는 더미 삭제) → 08_add_user_role (JWT 권한 칸)
-     → 09_review_sources (컴활·ADsP) → 10_review_subject_mentions (과목 언급) → 11_provisional_subject_ratio (과목 비율)
+db/  01_schema.sql (표 20개) + 02_data.sql (자료, 저장소 제외 · 제출 zip 에 포함) — 서버 시작 때 빈 DB 면 자동으로 넣음
+collect-data/manual/certs.json       [용성] 수집으로 구할 수 없는 값(응시료·예상 일정 등) — 서버가 읽어 DB 에 넣음
 ```
 
 | 담당 | 화면·주소 | 쓰는 테이블 | 읽는 테이블 |
 |---|---|---|---|
 | 한결 | `/`, `/login`, `/signup`, `/mypage` + API `/auth/**`, `/users/me/**` | USERS, USER_GOALS, GOAL_SUBJECTS | EXAM_ROUNDS, CERTIFICATION_SUBJECTS |
-| 용성 | `/admin/collect` (POST `/admin/collect/exam`, `/admin/collect/reviews`, `/reviews/discover`, `/reviews/preview?url=`, `/reference-stats`) | DATA_SYNC_JOBS, EXAM_ROUNDS, EXAM_SCHEDULE_CHANGE_LOGS, PASS_REVIEWS | CERTIFICATIONS |
+| 용성 | 관리자 API 6개: `GET /admin/collect/overview/{part}`, `GET /data/reviews`, `GET /sources`, `POST /sources/{action}`, `GET /jobs/{job}`, `POST /jobs/{job}/{action}` + 자격증 정보 `GET /api/certifications`, `/{id}` | DATA_SYNC_JOBS, EXAM_ROUNDS, EXAM_SCHEDULE_CHANGE_LOGS, PASS_REVIEWS | CERTIFICATIONS |
 | 동건 | 챗봇 위젯, POST `/api/chat` | CHAT_CONVERSATIONS, CHAT_MESSAGES | PASS_REVIEWS(계약 경유), EXAM_ROUNDS, CERTIFICATION_SUBJECTS |
 
 ## 2. 세 영역이 만나는 곳 (합칠 때 확인할 곳은 여기뿐)
@@ -80,21 +80,22 @@ db/  01_schema(= passpace_erd.sql) → 02_schema_ext → 03_seed (04 는 더미 
 - JDK 21, IntelliJ, MariaDB 10.11 이상, DBeaver
 - (챗봇) Claude API 키 — 없어도 앱은 실행되고 챗봇은 "기본 안내"로 답한다. 7장 참고 (예전 로컬 LLM Ollama 는 쓰지 않는다)
 
-### 3-2. DB (DBeaver, root 계정)
+### 3-2. DB
 ```sql
 CREATE USER IF NOT EXISTS 'passpace'@'localhost' IDENTIFIED BY 'passpace';
 GRANT ALL ON passpace_merged.* TO 'passpace'@'localhost';
 ```
-그다음 DBeaver 에서 아래 파일을 차례로 열고 **스크립트 실행(Alt+X)**.
-1. `db/01_schema.sql` — 전체 테이블 20개 (다시 실행하면 모든 테이블을 지우고 새로 만든다)
-2. `db/02_seed.sql` — 기준 데이터: 출처 9 · 자격증 9종 · 과목 34 · 참고 학습시간 잠정값 18 · 자격증 정보 · 합격률 고정값
-3. (선택) `db/03_projected_2027_schedule.sql` — 관리자 화면에서 2026 일정을 수집한 뒤, 2027 예상 일정 만들기
-- 성공 확인: 01 결과 `table_count 20`, 02 결과 `9 / 34 / 18 / 9 / 14 / 24`
-- 관리자 지정: 회원가입 후 `02_seed.sql` 맨 아래 `UPDATE ... role = 'ADMIN'` 줄에 내 아이디를 넣어 따로 실행하고 **다시 로그인**
-- **11-30 이전에 만든 DB**(팀원 로컬·도커 서버)는 다시 만들 필요 없이 `db/update/` 의 파일만 한 번 실행 (예: `1130_remove_related_major.sql` 유사전공 삭제)
-- **12-03 이전에 만든 DB**는 `db/update/1203_drop_unused.sql` 도 한 번 실행 (쓰지 않는 테이블 3개 `PLAN_GOALS`·`SUBJECT_LINKS`·`CERT_RELATIONS` 와 칸 16개 삭제, 테이블 23 → 20). 12-03 이후 서버 코드를 먼저 올린 뒤 실행한다 — 이전 코드는 회원탈퇴 때 `PLAN_GOALS` 를 지우려 해서 실패한다. 팀 공용 DB에는 12-03 에 적용함
-- 배포(도커) DB 를 데이터 덤프(`90_passpace_data.sql`)로 채울 때는 `01_schema.sql` + 덤프만 넣는다 (02 는 덤프에 이미 들어 있음). 01 의 칸 순서는 덤프와 맞춰 두었으니 바꾸지 말 것
-- 11-30 에 옛 `02~18` 파일을 위 세 파일로 합쳤다 (옛 파일은 git 기록에 있음, 테스트용 더미 후기 48건은 뺌)
+**자동 (기본)** — MariaDB 를 켜 두고 3-3 설정만 하면, 서버를 처음 실행할 때 DB 가 비어 있으면 `passpace_merged` DB 를 만들고 `db/01_schema.sql` → `db/02_data.sql` 을 넣는다 (1~2분).
+- 성공 확인: 실행 창에 `[PASS PACE DB 자동 준비] DB 준비 완료: 표 20개`
+- 표가 이미 있으면 아무것도 하지 않는다 (데이터를 덮어쓰지 않음). 끄려면 `passpace.db.auto-load: false`
+- 넣다가 실패하면 만든 표를 지우고 실행 창에 `DB 준비 실패: ...` 를 남긴다
+
+**직접 (자동이 안 될 때)** — DBeaver(root) 에서 `CREATE DATABASE IF NOT EXISTS passpace_merged CHARACTER SET utf8mb4;` 실행 후, `db/01_schema.sql` → `db/02_data.sql` 순서로 열어 **스크립트 실행(Alt+X)**.
+
+- `01_schema.sql`: 표 20개 (팀 공용 DB 구조 그대로). `02_data.sql`: 자격증 20종(지원 17종) · 과목 · 시험 정보 · 일정 · 합격률 · 수집 후기 · 확인용 계정
+- `02_data.sql` 은 회원 정보가 들어 있어 저장소에 올리지 않는다 (.gitignore). 제출 zip 에 들어 있다
+- 수집으로 구할 수 없는 값은 `collect-data/manual/certs.json` 에 적는다. 서버 시작 때, 또는 관리자 화면 "수기 자료 다시 읽기"(`POST /admin/collect/jobs/sync/start?target=MANUAL`) 로 DB 에 넣으며, 수집한 값이 있는 칸은 덮어쓰지 않는다
+- 관리자 지정: `UPDATE USERS SET role = 'ADMIN' WHERE login_id = '내 아이디';` 실행 후 **다시 로그인**
 
 ### 3-3. 설정
 `src/main/resources/application-local.yml.example` 을 같은 폴더에 `application-local.yml` 로 복사하고 DB 비밀번호·API 키·모델명을 적는다. (공유 금지)
@@ -102,7 +103,7 @@ GRANT ALL ON passpace_merged.* TO 'passpace'@'localhost';
 
 ### 3-4. 실행
 IntelliJ 에서 `PasspaceApplication` 실행 → http://localhost:8080
-1. `/admin/collect` → **시험일정 수집 실행** (메인 화면에 일정 카드가 생김)
+1. (선택) 관리자 화면 **한번에 가져오기** = `POST /admin/collect/jobs/sync/start` — 시험일정·자격증 정보를 새로 받는다. `02_data.sql` 에 이미 들어 있어 처음엔 하지 않아도 된다
 2. `/signup` 회원가입 → `/mypage` 에서 목표 회차·하루 시간·과목별 이해도 저장
 3. 오른쪽 아래 💬 → "비전공자가 정보처리기사 필기 준비중이다. 시험날은 3월 20일, 하루 2.5시간. 학습계획 세워줄 수 있는지?"
 
