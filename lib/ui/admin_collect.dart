@@ -29,13 +29,10 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
   static const crawlSites = {
     'VELOG': 'velog',
     'TISTORY': '티스토리',
-    'SINAGONG': '시나공',
-    'MACHUDA': '맞추다',
   };
   final Set<String> sites = {...crawlSites.keys};
-  String get site => sites.length == crawlSites.length
-      ? 'ALL'
-      : crawlSites.keys.where(sites.contains).join(',');
+  // [12-04] 시나공·맞추다는 수집에서 제외: 'ALL' 을 보내면 서버가 전체를 수집하므로 항상 이름을 적어 보낸다
+  String get site => crawlSites.keys.where(sites.contains).join(',');
   bool rss = true, tsearch = true, loading = false, busy = false;
   Object? error;
   Json? crawl, naver, counts;
@@ -97,13 +94,13 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
     });
     try {
       final values = await Future.wait([
-        widget.api.get('/reviews/status'),
-        widget.api.get('/naver/status'),
-        widget.api.get('/status/by-cert'),
-        widget.api.get('/rejudge/status'),
+        widget.api.get('/jobs/reviews'),
+        widget.api.get('/jobs/naver'),
+        widget.api.get('/overview/by-cert'),
+        widget.api.get('/jobs/rejudge'),
         // 대상 수는 DB 전체를 세므로 3초 자동 조회 중에는 다시 세지 않는다
         if (!anyRunning || rejudgeTargets == null)
-          widget.api.get('/rejudge/targets'),
+          widget.api.get('/overview/rejudge-targets'),
       ]);
       if (!mounted) return;
       setState(() {
@@ -159,7 +156,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
     timer?.cancel();
     try {
       final path =
-          '${isNaver ? '/naver' : '/reviews'}/${cancel ? 'cancel' : 'start'}';
+          '/jobs/${isNaver ? 'naver' : 'reviews'}/${cancel ? 'cancel' : 'start'}';
       final value = adminObject(await widget.api.post(path, fields));
       if (!mounted) return;
       setState(() {
@@ -177,7 +174,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
     }
   }
 
-  /// [11-29] 네이버 본문 재판정 시작·중단 (POST /admin/collect/rejudge/start · cancel)
+  /// [11-29] 네이버 본문 재판정 시작·중단 (POST /admin/collect/jobs/rejudge/start · cancel)
   Future<void> runRejudge({bool cancel = false}) async {
     if (busy || loading) return;
     final n = int.tryParse(rejudgeLimit.text.trim());
@@ -204,7 +201,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
     try {
       final value = adminObject(
         await widget.api.post(
-          cancel ? '/rejudge/cancel' : '/rejudge/start',
+          cancel ? '/jobs/rejudge/cancel' : '/jobs/rejudge/start',
           cancel ? const {} : {'mode': rejudgeMode, 'limit': '$n'},
         ),
       );
@@ -335,7 +332,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
                         style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
-                    // 체크박스 4개를 한 줄에 같은 너비로 채운다
+                    // 체크박스를 한 줄에 같은 너비로 채운다
                     Row(
                       children: [
                         for (final e in crawlSites.entries)
