@@ -23,7 +23,7 @@ import java.util.List;
  *   부족하면 기존 VERIFIED 행을 지운다 → 조회 쪽은 자동으로 잠정값(PROVISIONAL)을 사용
  * - 잠정값 행은 건드리지 않는다 (과목 비율의 근거로 계속 쓰임)
  *
- * 실행: 후기 수집이 끝날 때 자동, 또는 POST /admin/collect/reference-stats
+ * 실행: 후기 수집이 끝날 때 자동, 또는 POST /admin/collect/jobs/reference/start
  */
 @Service
 public class StudyReferenceAggregator {
@@ -36,6 +36,9 @@ public class StudyReferenceAggregator {
                                 int sampleCount, Double meanHours, String result,
                                 int naverUsed, int naverCount, Double naverMedian) {
     }
+
+    /** [12-03] 오래된 자료 제외: 2024년 이후 글만 집계한다 (작성일이 없는 글은 응시 연도가 2024년 이후일 때만). */
+    public static final String SINCE = "2024-01-01";
 
     private final JdbcTemplate jdbc;
     private final int minSample;
@@ -114,7 +117,7 @@ public class StudyReferenceAggregator {
                     WHERE p.certification_id = ? AND p.exam_type = ?
                       AND p.review_status = 'PENDING' AND p.pass_yn = 'Y'
                       AND p.source_url LIKE '%naver.com%'
-                      AND (p.posted_at IS NULL OR p.posted_at >= DATE_SUB(CURDATE(), INTERVAL 3 YEAR))
+                      AND (p.posted_at >= '2024-01-01' OR (p.posted_at IS NULL AND p.exam_year >= 2024))
                 ) t
                 WHERE author_rank = 1 AND (? IS NULL OR major_type = ?)
                 """, (rs, n) -> {
@@ -154,7 +157,7 @@ public class StudyReferenceAggregator {
                     WHERE p.certification_id = ? AND p.exam_type = ?
                       AND p.review_status = 'VALID' AND p.pass_yn = 'Y'
                       AND (d.source_type IS NULL OR d.source_type NOT IN ('DUMMY', 'SAMPLE'))
-                      AND (p.posted_at IS NULL OR p.posted_at >= DATE_SUB(CURDATE(), INTERVAL 3 YEAR))
+                      AND (p.posted_at >= '2024-01-01' OR (p.posted_at IS NULL AND p.exam_year >= 2024))
                 ) t
                 WHERE author_rank = 1 AND (? IS NULL OR major_type = ?)
                 """, (rs, n) -> {
@@ -188,7 +191,7 @@ public class StudyReferenceAggregator {
         double mean = ReferenceMath.median(hours);
         double min = hours.stream().mapToDouble(Double::doubleValue).min().orElse(0);
         double max = hours.stream().mapToDouble(Double::doubleValue).max().orElse(0);
-        String note = "합격 후기 " + hours.size() + "건(작성자당 1건, 최근 3년) 실측 중앙값 (범위 " + min + "~" + max + "시간"
+        String note = "합격 후기 " + hours.size() + "건(작성자당 1건, 2024년 이후) 실측 중앙값 (범위 " + min + "~" + max + "시간"
                 + (major == null ? ", 전공 전체" : ", " + MajorType.fromCode(major).getLabel())
                 + (converted[0] > 0 ? ", 이 중 " + converted[0] + "건은 준비기간×하루시간 환산" : "")
                 + (naverUsed > 0 ? ", " + naverUsed + "건은 네이버 요약 후기 보충" : "")
@@ -222,7 +225,7 @@ public class StudyReferenceAggregator {
                   AND p.review_status = 'VALID' AND p.pass_yn = 'Y'
                   AND p.daily_minutes IS NOT NULL AND p.daily_minutes > 0
                   AND (d.source_type IS NULL OR d.source_type NOT IN ('DUMMY', 'SAMPLE'))
-                  AND (p.posted_at IS NULL OR p.posted_at >= DATE_SUB(CURDATE(), INTERVAL 3 YEAR))
+                  AND (p.posted_at >= '2024-01-01' OR (p.posted_at IS NULL AND p.exam_year >= 2024))
                 """, (rs, n) -> rs.getDouble("daily_minutes"), certId, exam);
         return daily == null || daily.isEmpty() ? null : ReferenceMath.median(daily);
     }

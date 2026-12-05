@@ -134,6 +134,37 @@ public class SourceRegistry {
             "https://www.sinagong.co.kr/community/001001001/exam-reviews");
     static final String DEFAULTS_DONE_FILE_12A = ".defaults-2026-12a.done";
 
+    /**
+     * [12-03] IT 자격증 11종 기본 검색어 (정보보안기사·정보처리산업기사·사무자동화산업기사·웹디자인개발기능사·컴퓨터그래픽기능사·
+     * 네트워크관리사 2급·리눅스마스터 2급·SQLP·ADP·DAsP·AWS SAA). 네이버는 11-25 측정과 같은 꼬리말.
+     * 기존 PC 에도 서버 시작 시 없는 것만 한 번 추가 (표시 파일 .defaults-2026-12b.done)
+     */
+    static final List<String> NEW_VELOG_KEYWORDS_2026_12B = List.of(
+            "정보보안기사 합격", "정보보안기사 후기", "정보처리산업기사 합격", "정보처리산업기사 후기", "사무자동화산업기사 합격", "사무자동화산업기사 후기", "웹디자인개발기능사 합격",
+            "웹디자인개발기능사 후기", "컴퓨터그래픽기능사 합격", "컴퓨터그래픽기능사 후기", "네트워크관리사 2급 합격", "네트워크관리사 2급 후기", "리눅스마스터 2급 합격", "리눅스마스터 2급 후기",
+            "SQLP 합격", "SQLP 후기", "ADP 합격", "ADP 후기", "DAsP 합격", "DAsP 후기", "AWS SAA 합격", "AWS SAA 후기");
+    static final List<String> NEW_TISTORY_KEYWORDS_2026_12B = List.of(
+            "정보보안기사 합격 후기", "정보보안기사 독학 합격", "정보처리산업기사 합격 후기", "정보처리산업기사 독학 합격", "사무자동화산업기사 합격 후기", "사무자동화산업기사 독학 합격",
+            "웹디자인개발기능사 합격 후기", "웹디자인개발기능사 독학 합격", "컴퓨터그래픽기능사 합격 후기", "컴퓨터그래픽기능사 독학 합격", "네트워크관리사 2급 합격 후기", "네트워크관리사 2급 독학 합격",
+            "리눅스마스터 2급 합격 후기", "리눅스마스터 2급 독학 합격", "SQLP 합격 후기", "SQLP 독학 합격", "ADP 합격 후기", "ADP 독학 합격", "DAsP 합격 후기",
+            "DAsP 독학 합격", "AWS SAA 합격 후기", "AWS SAA 독학 합격");
+    static final List<String> NEW_NAVER_KEYWORDS_2026_12B = List.of(
+            "정보보안기사 합격 후기", "정보보안기사 공부시간", "정보보안기사 비전공 합격", "정보보안기사 독학 합격", "정보보안기사 합격 수기", "정보보안기사 필기 합격 후기", "정보보안기사 실기 합격 후기",
+            "정보보안기사 필기 후기", "정보보안기사 실기 후기", "정보처리산업기사 합격 후기", "정보처리산업기사 공부시간", "정보처리산업기사 비전공 합격", "정보처리산업기사 독학 합격",
+            "정보처리산업기사 합격 수기", "정보처리산업기사 필기 합격 후기", "정보처리산업기사 실기 합격 후기", "정보처리산업기사 필기 후기", "정보처리산업기사 실기 후기", "사무자동화산업기사 합격 후기",
+            "사무자동화산업기사 공부시간", "사무자동화산업기사 비전공 합격", "사무자동화산업기사 독학 합격", "사무자동화산업기사 합격 수기", "사무자동화산업기사 필기 합격 후기",
+            "사무자동화산업기사 실기 합격 후기", "사무자동화산업기사 필기 후기", "사무자동화산업기사 실기 후기", "웹디자인개발기능사 합격 후기", "웹디자인개발기능사 공부시간", "웹디자인개발기능사 비전공 합격",
+            "웹디자인개발기능사 독학 합격", "웹디자인개발기능사 합격 수기", "웹디자인개발기능사 필기 합격 후기", "웹디자인개발기능사 실기 합격 후기", "웹디자인개발기능사 필기 후기",
+            "웹디자인개발기능사 실기 후기", "컴퓨터그래픽기능사 합격 후기", "컴퓨터그래픽기능사 공부시간", "컴퓨터그래픽기능사 비전공 합격", "컴퓨터그래픽기능사 독학 합격", "컴퓨터그래픽기능사 합격 수기",
+            "컴퓨터그래픽기능사 필기 합격 후기", "컴퓨터그래픽기능사 실기 합격 후기", "컴퓨터그래픽기능사 필기 후기", "컴퓨터그래픽기능사 실기 후기", "네트워크관리사 2급 합격 후기",
+            "네트워크관리사 2급 공부시간", "네트워크관리사 2급 비전공 합격", "네트워크관리사 2급 독학 합격", "네트워크관리사 2급 합격 수기", "네트워크관리사 2급 필기 합격 후기",
+            "네트워크관리사 2급 실기 합격 후기", "네트워크관리사 2급 필기 후기", "네트워크관리사 2급 실기 후기", "리눅스마스터 2급 합격 후기", "리눅스마스터 2급 공부시간",
+            "리눅스마스터 2급 비전공 합격", "리눅스마스터 2급 독학 합격", "리눅스마스터 2급 합격 수기", "리눅스마스터 2급 1차 합격 후기", "리눅스마스터 2급 2차 합격 후기", "SQLP 합격 후기",
+            "SQLP 공부시간", "SQLP 비전공 합격", "SQLP 독학 합격", "SQLP 합격 수기", "ADP 합격 후기", "ADP 공부시간", "ADP 비전공 합격", "ADP 독학 합격",
+            "ADP 합격 수기", "ADP 필기 합격 후기", "ADP 실기 합격 후기", "ADP 필기 후기", "ADP 실기 후기", "DAsP 합격 후기", "DAsP 공부시간", "DAsP 비전공 합격",
+            "DAsP 독학 합격", "DAsP 합격 수기", "AWS SAA 합격 후기", "AWS SAA 공부시간", "AWS SAA 비전공 합격", "AWS SAA 독학 합격", "AWS SAA 합격 수기");
+    static final String DEFAULTS_DONE_FILE_12B = ".defaults-2026-12b.done";
+
     // ---------------- [11-14] 네이버 검색 API 검색어 ----------------
     static final String NAVER_KEYWORD_FILE = "naver_keywords.txt";
     /** 화면·API 에서 네이버 검색어를 주소 모양으로 다루기 위한 앞부분 (파일에는 검색어만 저장, 삭제 API 공용) */
@@ -228,6 +259,22 @@ public class SourceRegistry {
         applyNewDefaultsOnceB(dir);
         applyNewDefaultsOnceC(dir);
         applyNewDefaultsOnceD(dir);
+        applyNewDefaultsOnce12B(dir);
+    }
+
+    /** [12-03] IT 자격증 11종 검색어를 velog·티스토리·네이버 파일에 없는 것만 한 번 추가 (처음 설치 PC 에도 적용) */
+    private void applyNewDefaultsOnce12B(Path dir) throws IOException {
+        Path done = dir.resolve(DEFAULTS_DONE_FILE_12B);
+        if (Files.exists(done)) return;
+        boolean v = false, t = false, n = false;
+        for (String k : NEW_VELOG_KEYWORDS_2026_12B) v |= listings.add(VELOG_SEARCH + k);
+        for (String k : NEW_TISTORY_KEYWORDS_2026_12B) t |= tistoryKeywords.add(k);
+        for (String k : NEW_NAVER_KEYWORDS_2026_12B) n |= naverKeywords.add(k);
+        if (v) save(listingFile, listingHeader, listings);
+        if (t) save(tistoryKeywordFile, tistoryKeywordHeader, tistoryKeywords);
+        if (n) save(naverKeywordFile, naverKeywordHeader, naverKeywords);
+        Files.writeString(done, "# 2026-12-03 기본 검색어(IT 자격증 11종)를 한 번 추가함. 지우면 서버 시작 시 다시 추가\n",
+                StandardCharsets.UTF_8);
     }
 
     /** [11-30] 새 5종 네이버 검색어 보강을 네이버 파일에 없는 것만 한 번 추가 (처음 설치 PC 에도 적용) */
