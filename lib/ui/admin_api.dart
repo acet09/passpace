@@ -36,44 +36,41 @@ class AdminApi extends ChangeNotifier {
   bool _forbidden = false;
   bool _disposed = false;
   AdminApi(this.session);
+  // [12-03] 서버 주소 정리: 40개 -> 6개. 현황 /overview/{part}, 작업 /jobs/{job}[/{action}], 범위 /sources[/{action}]
   static const _reads = {
-    '/db-status',
-    '/data/summary',
+    '/overview/home', // [12-04] 관리자 홈이 한 번에 받는 묶음
+    '/overview/db',
+    '/overview/summary',
+    '/overview/by-cert',
+    '/overview/recovery',
+    '/overview/rejudge-targets', // [11-29] 네이버 본문 재판정 대상 수
     '/data/reviews',
     '/sources',
-    '/reviews/status',
-    '/naver/status',
-    '/status/by-cert',
-    '/reviews/recovery-report',
-    '/reviews/reset',
-    '/reviews/subject-backfill/status',
-    '/rejudge/targets', // [11-29] 네이버 본문 재판정
-    '/rejudge/status',
+    '/jobs/reviews',
+    '/jobs/naver',
+    '/jobs/rejudge',
+    '/jobs/subject-backfill',
+    '/jobs/reset',
   };
   static const _writes = {
-    '/exam',
-    '/sqld-schedule',
-    '/manual/dataq-schedule',
-    '/cert-info', // [11-26] 자격증 정보 메뉴 값 수집
-    '/reference-stats',
-    '/reviews/start',
-    '/reviews/cancel',
-    '/naver/start',
-    '/naver/cancel',
-    '/sources/velog-keyword',
-    '/sources/tistory-keyword',
-    '/sources/naver-keyword',
+    '/sources/keyword',
     '/sources/urls',
     '/sources/remove',
     '/sources/inspect',
-    '/reviews/preview',
-    '/reviews/discover',
-    '/reviews/reset',
-    '/reviews/subject-backfill',
-    '/reviews/subject-backfill/auto',
-    '/reviews/subject-backfill/stop',
-    '/rejudge/start', // [11-29] 네이버 본문 재판정
-    '/rejudge/cancel',
+    '/jobs/reviews/start',
+    '/jobs/reviews/cancel',
+    '/jobs/reviews/preview',
+    '/jobs/reviews/discover',
+    '/jobs/naver/start',
+    '/jobs/naver/cancel',
+    '/jobs/rejudge/start', // [11-29] 네이버 본문 재판정
+    '/jobs/rejudge/cancel',
+    '/jobs/subject-backfill/start',
+    '/jobs/subject-backfill/auto',
+    '/jobs/subject-backfill/stop',
+    '/jobs/reset/start',
+    '/jobs/reference/start',
+    '/jobs/sync/start', // [12-03] 일정·자격증 정보 수집 통합
   };
   bool get accessible => !_disposed && !_forbidden && showsAdminPage(session);
   @override
