@@ -38,7 +38,7 @@ public class JdbcReviewStatsQuery implements ReviewStatsQuery {
                                ORDER BY p.posted_at DESC, p.review_id DESC) AS author_rank
                     FROM PASS_REVIEWS p
                     WHERE p.certification_id = ? AND p.exam_type = ? AND p.review_status = 'VALID'
-                      AND (p.posted_at IS NULL OR p.posted_at >= DATE_SUB(CURDATE(), INTERVAL 3 YEAR))
+                      AND (p.posted_at >= '2024-01-01' OR (p.posted_at IS NULL AND p.exam_year >= 2024))
                 ) t
                 WHERE author_rank = 1
                   AND prep_days BETWEEN ? AND ?

@@ -58,7 +58,7 @@ const adminInfoTopics = <String, AdminInfoTopic>{
     note: '조건을 통과한 네이버 후기는 크롤링 표본이 부족할 때만 참고 학습시간에 보충돼요. 재집계 결과 표에 네이버 단독 중앙값도 비교용으로 보여요.',
   ),
   'schedule': AdminInfoTopic(
-    title: '시험일정 가져오기',
+    title: '시험일정 · 자격증 정보 가져오기',
     source: '공공데이터 API · dataq 페이지',
     summary: '자격증별 시험 회차와 날짜를 가져와요. 날짜가 바뀌면 변경 이력을 남겨요.',
     items: [
@@ -67,7 +67,8 @@ const adminInfoTopics = <String, AdminInfoTopic>{
         'SQLD · ADsP',
         '공공데이터포털 (한국데이터산업진흥원 데이터 자격검정 시험 정보): 회차, 시험일, 접수 시작 · 마감일, 합격 발표일 (최근 2년, 일반검정)',
       ),
-      ('dataq 수동 수집', '공공 API가 안 될 때 dataq 페이지에서 같은 일정을 보조로 가져와요'),
+      ('dataq (보조 출처)', 'SQLD · ADsP 일정이 실패하면 dataq 페이지에서 같은 일정을 이어서 가져와요'),
+      ('자격증 정보', '큐넷 자격정보: 시험 방식, 문항 수, 시간, 합격 기준, 최근 회차별 합격률'),
       ('컴활 1급', '상시시험이라 정해진 시험일이 없어 가져오지 않아요'),
     ],
     storedIn: 'EXAM_ROUNDS, EXAM_SCHEDULE_CHANGE_LOGS',

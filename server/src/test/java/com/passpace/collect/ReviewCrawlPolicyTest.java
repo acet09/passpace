@@ -63,10 +63,11 @@ class ReviewCrawlPolicyTest {
     void 목록에서_자격증_후기_글만_후보로_고른다() throws IOException {
         List<Candidate> velog = ReviewLinkFilter.filter(
                 ListingParser.parse(fx("velog_tag.html"), "https://velog.io/tags/%EC%A0%95%EC%B2%98%EA%B8%B0"));
-        // 정처기 후기 1 + 주소에 sqld-합격이 있는 글 1. React 글·태그·작성자 목록·외부 링크·산업기사 글은 제외
+        // 정처기 후기 1 + 주소에 sqld-합격이 있는 글 1 + [12-05] 정보처리산업기사 글 1 (IT 11종 추가로 대상). React 글·태그·작성자 목록·외부 링크는 제외
         assertThat(velog).extracting(Candidate::url).containsExactly(
                 UrlText.canonical("https://velog.io/@devkim/정처기-필기-합격-후기"),
-                "https://velog.io/@park/sqld-%ED%95%A9%EA%B2%A9");
+                "https://velog.io/@park/sqld-%ED%95%A9%EA%B2%A9",
+                UrlText.canonical("https://velog.io/@choi/정보처리산업기사-합격-후기"));
 
         List<Candidate> rss = ReviewLinkFilter.filter(
                 ListingParser.parse(fx("tistory_rss.xml"), "https://studyblog.tistory.com/rss"));
@@ -138,7 +139,7 @@ class ReviewCrawlPolicyTest {
     void 자격증을_구분한다() {
         assertThat(CertificateDetector.detect("정처기 필기 합격", "")).contains("1320");
         assertThat(CertificateDetector.detect("sqld합격 후기", "")).contains("SQLD");
-        assertThat(CertificateDetector.detect("정보처리산업기사 합격", "정보처리산업기사")).isEmpty();
+        assertThat(CertificateDetector.detect("정보처리산업기사 합격", "정보처리산업기사")).contains("INFOIND");   // [12-05] IT 11종 추가로 대상
         assertThat(CertificateDetector.detect("정처기 SQLD 동시 합격", "")).isEmpty();      // 둘 다 → 보류
         assertThat(CertificateDetector.detect("SQLD 합격", "정처기도 준비 중")).contains("SQLD");  // 제목 우선
     }

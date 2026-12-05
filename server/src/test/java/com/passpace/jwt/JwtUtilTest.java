@@ -77,7 +77,7 @@ class JwtUtilTest {
     void 공개_주소와_API_주소가_겹치지_않는다() {
         assertThat(SecurityPaths.isPublic("/auth/login")).isTrue();
         assertThat(SecurityPaths.isPublic("/admin/collect")).isTrue();          // 화면 껍데기
-        assertThat(SecurityPaths.isPublic("/admin/collect/exam")).isFalse();    // 데이터 API → ADMIN 토큰 필요
+        assertThat(SecurityPaths.isPublic("/admin/collect/overview/db")).isFalse();    // 데이터 API → ADMIN 토큰 필요
         assertThat(SecurityPaths.isPublic("/api/chat")).isFalse();
         assertThat(SecurityPaths.isPublic("/users/me")).isFalse();
         assertThat(SecurityPaths.isPublic("/auth/user-info")).isFalse();

@@ -3,7 +3,7 @@ package com.passpace.dto.collect;
 import java.util.Map;
 
 /**
- * [용성·11-14] 이번 실행 기준 자격증별 수집 건수 (GET /admin/collect/status/by-cert).
+ * [용성·11-14] 이번 실행 기준 자격증별 수집 건수 (GET /admin/collect/overview/by-cert).
  * 기존 CollectJobStatus 모양은 바꾸지 않고 따로 준다.
  *
  * @param area  CRAWL(크롤링 영역) / NAVER(네이버 검색 API 영역)

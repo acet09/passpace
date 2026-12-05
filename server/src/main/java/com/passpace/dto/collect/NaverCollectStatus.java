@@ -5,7 +5,7 @@ import com.passpace.dto.collect.CollectDtos.CollectJobStatus;
 import java.util.List;
 
 /**
- * [용성·11-14] 네이버 검색 API 영역 상태 (GET /admin/collect/naver/status)
+ * [용성·11-14] 네이버 검색 API 영역 상태 (GET /admin/collect/jobs/naver)
  * 기존 CollectJobStatus 모양은 그대로 두고, 네이버 영역에만 있는 값(오늘 사용량·최근 뉴스)을 더해 감싼다.
  *
  * @param job        크롤링 영역과 같은 모양의 진행 상황 (bySite: NAVER_BLOG / NAVER_CAFE)

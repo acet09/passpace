@@ -88,8 +88,9 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
       toast(context, isUrl ? '주소를 입력해 주세요.' : '검색어를 입력해 주세요.');
       return;
     }
-    final path = isUrl ? '/sources/urls' : '/sources/$site-keyword';
-    final fields = {isUrl ? 'text' : 'keyword': text};
+    // [12-03] 검색어 추가는 주소 하나(/sources/keyword)로 합치고 사이트는 값으로 보낸다
+    final path = isUrl ? '/sources/urls' : '/sources/keyword';
+    final fields = isUrl ? {'text': text} : {'site': site, 'keyword': text};
     await perform(
       path,
       fields,
@@ -279,7 +280,7 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
                                     : () => perform(
                                         listing
                                             ? '/sources/inspect'
-                                            : '/reviews/preview',
+                                            : '/jobs/reviews/preview',
                                         {'url': url},
                                         title: listing ? '목록 검사 결과' : '후기 미리보기',
                                       ),
@@ -307,7 +308,7 @@ class _AdminSourcesScreenState extends State<AdminSourcesScreen> {
               OutlinedButton(
                 onPressed: blocked
                     ? null
-                    : () => perform('/reviews/discover', {}, title: '후기 후보'),
+                    : () => perform('/jobs/reviews/discover', {}, title: '후기 후보'),
                 child: const Text('후기 후보 탐색'),
               ),
             ]),

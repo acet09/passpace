@@ -231,6 +231,15 @@ const _fieldLabels = <String, String>{
   'certName': '자격증',
   'certificateCode': '자격증 코드',
   'examType': '시험 종류',
+  // [12-03] 통합 수집(/sync) 결과
+  'failedSteps': '실패한 단계 수',
+  'steps': '단계별 결과',
+  'step': '단계 코드',
+  'name': '단계',
+  'result': '결과',
+  'ok': '성공 여부',
+  'failedLines': '실패한 줄 수',
+  'lines': '수집 기록',
   'reviewStatus': '검증 상태',
   'excludeReason': '제외 이유',
   'passYn': '합격 여부',
@@ -387,15 +396,102 @@ class AdminValueTree extends StatelessWidget {
   }
 }
 
+/// [12-04] 처리 결과 맨 위에 보여 줄 요약. 건수나 단계가 있는 결과만 요약하고, 모르는 모양이면 빈 목록.
+List<String> adminSummaryLines(Object? value) {
+  if (value is! Map) return const [];
+  final v = Json.from(value);
+  final steps = v['steps'];
+  if (steps is List) {
+    final rows = steps.whereType<Map>().map((e) => Json.from(e)).toList();
+    final ok = rows.where((s) => s['ok'] == true).length;
+    return [
+      '${rows.length}단계 중 $ok단계 성공',
+      for (final s in rows)
+        '${adminText(s['name'])} · ${s['ok'] == true ? '성공' : '실패'}${_stepDetail(s)}',
+    ];
+  }
+  final line = _countLine(v);
+  return [?line];
+}
+
+const _countLabels = [
+  ('success', '성공'),
+  ('saved', '저장'),
+  ('updated', '변경'),
+  ('unchanged', '변경 없음'),
+  ('failed', '실패'),
+  ('skipped', '건너뜀'),
+  ('addedListings', '목록 추가'),
+  ('addedSeeds', '글 추가'),
+  ('duplicates', '중복'),
+];
+
+String? _countLine(Json v) {
+  final parts = [
+    for (final (key, label) in _countLabels)
+      if (v[key] is num) '$label ${v[key]}건',
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
+}
+
+String _stepDetail(Json step) {
+  final error = step['error'];
+  if (step['ok'] != true && error is String && error.isNotEmpty) {
+    return ' ($error)';
+  }
+  final result = step['result'];
+  if (result is! Map) return '';
+  final r = Json.from(result);
+  final line = _countLine(r);
+  if (line != null) return ' ($line)';
+  final lines = r['lines'];
+  return lines is List ? ' (기록 ${lines.length}줄)' : '';
+}
+
 class AdminDocumentScreen extends StatelessWidget {
   final String title;
   final Object? value;
   const AdminDocumentScreen(this.title, this.value, {super.key});
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(title)),
-    body: SafeArea(child: ScrollBody(children: [AdminValueTree(value)])),
-  );
+  Widget build(BuildContext context) {
+    final summary = adminSummaryLines(value);
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: SafeArea(
+        child: ScrollBody(
+          children: [
+            if (summary.isNotEmpty) ...[
+              Pane(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      summary.first,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        height: 1.5,
+                      ),
+                    ),
+                    for (final line in summary.skip(1))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          line,
+                          style: TextStyle(color: muted, height: 1.5),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            AdminValueTree(value),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 Future<void> showAdminDocument(
