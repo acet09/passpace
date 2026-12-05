@@ -28,6 +28,7 @@ public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
     /** 03_projected_2027_schedule.sql 의 예상 일정 출처 (JdbcHomeRepository 와 같은 기준) */
     private static final long PROJECTED_SOURCE_ID = 2L;
 
+    // [12-03] 지원 목록에서 뺀 자격증(산업안전기사 · 전산회계 1·2급)은 목록·상세에서 제외한다
     private static final String CERT_SQL = """
             SELECT c.certification_id, c.cert_name, c.cert_type, c.issuing_org, c.pass_criteria,
                    i.grade, i.category, i.summary, i.eligibility, i.eligibility_check_url, i.always_open_yn,
@@ -36,6 +37,7 @@ public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
             FROM CERTIFICATIONS c
             LEFT JOIN CERTIFICATION_INFO i ON i.certification_id = c.certification_id
             WHERE c.active_yn = 'Y'
+              AND COALESCE(c.source_exam_code, '') NOT IN ('SAFETY', 'ACC1', 'ACC2')
             """;
 
     private static final String ROUND_SQL = """

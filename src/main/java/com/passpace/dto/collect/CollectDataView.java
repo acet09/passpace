@@ -7,7 +7,7 @@ import java.util.List;
 
 /**
  * [용성·11-14] 관리자 "수집 데이터" 화면용 조회 결과 (읽기 전용, 저장 없음)
- *  GET /admin/collect/data/summary · GET /admin/collect/data/reviews
+ *  GET /admin/collect/overview/summary · GET /admin/collect/data/reviews
  */
 public final class CollectDataView {
 

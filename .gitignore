@@ -13,3 +13,6 @@ logs/
 !.env.example
 *.log
 /collect-data/
+
+# 회원 정보가 들어 있는 데이터 파일 - 공개 저장소에 올리지 않음
+/db/02_data.sql
