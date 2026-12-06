@@ -946,18 +946,18 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
 
         Optional<String> code = CertificateDetector.detect(page.title(), page.text());
         if (code.isEmpty()) {
-            return Analysis.skip(url, null, postedAt, "대상 자격증(정보처리기사·SQLD·컴활 1·2급·ADsP·산업안전기사·빅분기·전산회계 1·2급) 판단 불가 또는 둘 이상 언급");
+            return Analysis.skip(url, null, postedAt, "대상 자격증(IT 자격증 17종) 판단 불가 또는 둘 이상 언급");
         }
         Optional<Long> certId = examRoundRepository.findCertificationId(code.get());
         if (certId.isEmpty()) {
             return Analysis.skip(url, code.get(), postedAt, "CERTIFICATIONS 에 " + code.get() + " 없음 (db/02_seed.sql)");
         }
 
-        // [11-26] 빅분기·전산회계: 다른 자격증과 섞인 글이면 그 자격증 구간만 판정 (기존 4종은 본문 그대로)
+        // [11-26] 빅분기 등: 다른 자격증과 섞인 글이면 그 자격증 구간만 판정 (기존 4종은 본문 그대로)
         String judgeText = CertificateDetector.textFor(code.get(), page.title(), page.text());
         ExtractedReview review = extractor.extract(page.title(), judgeText);
         if (CertificateDetector.writtenOnly(code.get()) && review.examType() != ExamType.WRITTEN) {
-            review = RuleBasedReviewExtractor.withExamType(review, ExamType.WRITTEN);   // SQLD·ADsP·전산회계는 시험이 1종류
+            review = RuleBasedReviewExtractor.withExamType(review, ExamType.WRITTEN);   // SQLD·ADsP 등은 시험이 1종류
         }
 
         LocalDate officialDate = null;

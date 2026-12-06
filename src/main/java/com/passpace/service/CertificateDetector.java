@@ -42,11 +42,16 @@ public final class CertificateDetector {
     static final String ADP = "ADP";
     static final String DASP = "DASP";
     static final String AWSSAA = "AWSSAA";
+    /**
+     * [12-07] IT 자격증이 아니라 대상에서 뺀 자격증 (산업안전기사·전산회계 1·2급).
+     * 찾기는 계속한다: 다른 자격증과 함께 쓴 글은 지금처럼 보류하고, 구간을 자를 때 경계로 쓴다. 판정 결과로는 내지 않는다.
+     */
+    static final java.util.Set<String> OUT_OF_SCOPE = java.util.Set.of(SAFETY, ACCOUNTING1, ACCOUNTING2);
     /** [11-26] 다른 자격증과 섞인 후기에서 그 자격증 구간만 잘라 판정하는 자격증 (기존 4종 판정은 바꾸지 않음) */
-    public static final java.util.Set<String> SEGMENTED = java.util.Set.of(BIGDATA, ACCOUNTING1, ACCOUNTING2,
+    public static final java.util.Set<String> SEGMENTED = java.util.Set.of(BIGDATA,
             SQLP, ADP, DASP);   // [12-03] SQLD·ADsP 와 함께 쓴 후기가 많은 상위·인접 자격증
     /** [11-26] 필기(이론+실무 1회 시험)만 있는 자격증: 시험 구분을 WRITTEN 으로 고정 */
-    private static final java.util.Set<String> WRITTEN_ONLY = java.util.Set.of(SQLD, ADSP, ACCOUNTING1, ACCOUNTING2,
+    private static final java.util.Set<String> WRITTEN_ONLY = java.util.Set.of(SQLD, ADSP,
             SQLP, DASP, AWSSAA, LINUX2);   // [12-03] 리눅스마스터 2급은 1차·2차가 모두 필기라 WRITTEN 으로 고정
 
     private static final Pattern OTHER_GRADE = Pattern.compile("정보처리\\s*(?:산업기사|기능사)|정처산기|정처기능사");
@@ -89,6 +94,10 @@ public final class CertificateDetector {
     }
 
     public static Optional<String> detect(String title, String text) {
+        return detectAny(title, text).filter(code -> !OUT_OF_SCOPE.contains(code));
+    }
+
+    private static Optional<String> detectAny(String title, String text) {
         Optional<String> byTitle = decide(title == null ? "" : title);
         if (byTitle.isPresent()) return byTitle;
         String t = title == null ? "" : title;
@@ -131,7 +140,7 @@ public final class CertificateDetector {
         return f;
     }
 
-    /** [11-26] 필기만 있는 자격증인가 (SQLD·ADsP·전산회계 1·2급, [12-03] SQLP·DAsP·AWS SAA·리눅스마스터 2급) */
+    /** [11-26] 필기만 있는 자격증인가 (SQLD·ADsP, [12-03] SQLP·DAsP·AWS SAA·리눅스마스터 2급) */
     public static boolean writtenOnly(String code) {
         return code != null && WRITTEN_ONLY.contains(code);
     }

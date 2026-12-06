@@ -85,28 +85,15 @@ class StudyHoursEvidenceTest {
 
     @Test
     void newCertificatesUseTeamDbMedianSplitByOfficialWeights() {
-        // [12-02] 산업안전기사·컴활 2급·빅데이터분석기사·전산회계: 팀 공용 DB(후기 69,670건)의 확정 중앙값을
+        // [12-02] 컴활 2급·빅데이터분석기사: 팀 공용 DB(후기 69,670건)의 확정 중앙값을
         //         공식 문항 수·배점 비율로 나눈 기본값 (서버가 보는 DB 에 확정 행이 있으면 그 값이 우선)
-        var safety = StudyHoursEvidence.industrialSafetyWritten();
-        assertEquals(6, safety.subjects().size());
-        assertEquals(45.5, safety.referenceTotalHours());
-        assertEquals(113, safety.baselineAuthors());
-        assertEquals(1, safety.subjects().stream().map(StudyHoursEvidence.SubjectEstimate::hours).distinct().count());
+        //         [12-07] 산업안전기사·전산회계는 IT 자격증이 아니라 대상에서 뺐다
         assertEquals(List.of("컴퓨터 일반", "스프레드시트 일반"), StudyHoursEvidence.computerLiteracy2Written()
                 .subjects().stream().map(StudyHoursEvidence.SubjectEstimate::name).toList());
         assertEquals(List.of(10.5, 10.5, 10.5, 10.5), StudyHoursEvidence.bigDataWritten()
                 .subjects().stream().map(StudyHoursEvidence.SubjectEstimate::hours).toList());
-        // 전산회계: 이론 30점 : 실무 70점
-        assertEquals(List.of(31.5, 73.5), StudyHoursEvidence.accounting1()
-                .subjects().stream().map(StudyHoursEvidence.SubjectEstimate::hours).toList());
-        assertEquals(List.of(18.9, 44.1), StudyHoursEvidence.accounting2()
-                .subjects().stream().map(StudyHoursEvidence.SubjectEstimate::hours).toList());
-        assertEquals(List.of("이론 (회계원리)", "실무 (KcLep 프로그램)"), StudyHoursEvidence.accounting2()
-                .subjects().stream().map(StudyHoursEvidence.SubjectEstimate::name).toList());
-        for (var e : List.of(safety, StudyHoursEvidence.industrialSafetyPractical(),
-                StudyHoursEvidence.computerLiteracy2Written(), StudyHoursEvidence.computerLiteracy2Practical(),
-                StudyHoursEvidence.bigDataWritten(), StudyHoursEvidence.bigDataPractical(),
-                StudyHoursEvidence.accounting1(), StudyHoursEvidence.accounting2())) {
+        for (var e : List.of(StudyHoursEvidence.computerLiteracy2Written(), StudyHoursEvidence.computerLiteracy2Practical(),
+                StudyHoursEvidence.bigDataWritten(), StudyHoursEvidence.bigDataPractical())) {
             assertTrue(StudyHoursEvidence.usesOfficialWeights(e));
             assertEquals(e.referenceTotalHours(), e.subjects().stream().mapToDouble(
                     StudyHoursEvidence.SubjectEstimate::hours).sum(), 0.05);
@@ -139,6 +126,6 @@ class StudyHoursEvidenceTest {
         org.junit.jupiter.api.Assertions.assertEquals(81.0, StudyHoursEvidence.adpWritten().subjects().get(3).hours(), 0.001);
         // 예전 자격증의 근거 문구는 그대로 2026-12-02 기준
         org.junit.jupiter.api.Assertions.assertTrue(
-                StudyHoursEvidence.accounting1().observations().get(0).title().contains("2026-12-02"));
+                StudyHoursEvidence.bigDataWritten().observations().get(0).title().contains("2026-12-02"));
     }
 }

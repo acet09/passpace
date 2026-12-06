@@ -37,11 +37,12 @@ import java.util.regex.Pattern;
 /**
  * [11-26] 자격증 정보 메뉴 값 수집 (관리자 실행). 수집이 되는 값만 덮어쓰고, 안 되는 값은 db/02_seed.sql 의 고정값을 그대로 둔다.
  *
- *  1) 큐넷 국가자격 종목별 자격정보 API(15003003) "취득방법" → 검정방법(문항 수·시간)·합격기준  [정보처리기사, 산업안전기사]
- *  2) 큐넷 연도별 회별 합격률 API(15089380, 기사 grdCd=30) → EXAM_ROUNDS 접수자·합격자·합격률 (최근 3년 + 올해) [정보처리기사, 산업안전기사]
- *  3) 국가자격 시험일정 API(15074408) → 산업안전기사(jmCd 1431) 회차 일정 (정보처리기사는 기존 시험일정 수집이 담당)
+ *  1) 큐넷 국가자격 종목별 자격정보 API(15003003) "취득방법" → 검정방법(문항 수·시간)·합격기준  [큐넷 종목 (QNET_JMCD)]
+ *  2) 큐넷 연도별 회별 합격률 API(15089380) → EXAM_ROUNDS 접수자·합격자·합격률 (최근 3년 + 올해) [큐넷 종목]
+ *  3) 국가자격 시험일정 API(15074408) → 큐넷 종목 회차 일정 (지금 쓰는 자격증 없음: 정보처리기사는 기존 시험일정 수집이 담당,
+ *     산업안전기사는 [12-07] IT 자격증이 아니라 대상에서 뺐다)
  *  4) 데이터 자격검정 시험 정보 API(15062838, SQLD 일정과 같은 파일) → 빅데이터분석기사 필기·실기 일정
- *  수집 안 됨 → 고정값 유지: 응시료(큐넷 수수료 화면이 검색 후 클릭해야 나옴), SQLD·ADsP·컴활·전산회계(공공 API 없음)
+ *  수집 안 됨 → 고정값 유지: 응시료(큐넷 수수료 화면이 검색 후 클릭해야 나옴), SQLD·ADsP·컴활(공공 API 없음)
  *  [11-29] 수집값 우선: 시험 정보는 수집한 칸만 덮어쓰고, 합격률은 수집 행이 있으면
  *          화면이 고정값(DATA_SOURCES 9) 행을 숨긴다. 수집이 고정값 행을 갱신하면 출처를 비운다
  *
@@ -58,7 +59,6 @@ public class CertInfoCollectService {
 
     static {
         QNET_JMCD.put("1320", "1320");     // 정보처리기사
-        QNET_JMCD.put("SAFETY", "1431");   // 산업안전기사
         // [12-05] IT 자격증 추가분 (2026-12-03 합격률 API 응답으로 종목코드 확인)
         QNET_JMCD.put("INFOIND", "2290");    // 정보처리산업기사
         QNET_JMCD.put("OFFICEIND", "2193");  // 사무자동화산업기사
@@ -151,8 +151,6 @@ public class CertInfoCollectService {
         // [12-03] 컴활 1·2급 · 빅데이터분석기사(통계연보), SQLD · ADsP(민간자격정보서비스) 연도별 합격률
         out.add(step(this::collectYearbookRates));
         out.addAll(collectPqiRates());
-        Long safety = certId("SAFETY");
-        if (safety != null) out.add(step(() -> collectSchedule(safety, "SAFETY", QNET_JMCD.get("SAFETY"))));
         Long bigdata = certId("BIGDATA");
         if (bigdata != null) out.add(step(() -> collectBigDataSchedule(bigdata)));
         out.add("고정값 유지: 큐넷 종목이 아닌 자격증의 응시료, SQLD·ADsP·컴활 1·2급·빅분기의 검정방법·합격기준 (공식 수집 경로 없음). 합격률은 위 수집 결과 참고");
@@ -421,7 +419,7 @@ public class CertInfoCollectService {
     }
 
     // ---------------------------------------------------------------------
-    // 3) 산업안전기사 시험일정
+    // 3) 큐넷 종목 시험일정 (산업안전기사가 쓰던 경로. [12-07] 산업안전기사를 대상에서 빼 지금은 부르는 곳이 없다)
 
     String collectSchedule(long certId, String code, String jmCd) {
         int year = LocalDate.now().getYear();

@@ -75,8 +75,7 @@ public class MultiGoalPlannerController {
     /** 플래너가 아는 자격증. demoCode 는 DB 에 자격증 행이 없을 때 쓰는 키("demo-{demoCode}-{시험구분}")의 일부. */
     private enum Cert {
         IPE("IPE"), SQLD("SQLD"), ADSP("ADSP"), CA1("CA1"),
-        SAFETY("SAFETY"), CA2("CA2"), BIGDATA("BIGDATA"),   // [12-02]
-        ACC1("ACC1"), ACC2("ACC2"),                          // [12-02] 전산회계 1급·2급
+        CA2("CA2"), BIGDATA("BIGDATA"),   // [12-02] ([12-07] 산업안전기사·전산회계 1·2급은 IT 자격증이 아니라 뺐다)
         // [12-05] IT 자격증 11종 (demoCode = CERTIFICATIONS.source_exam_code, 두 번째 값 = cert_name)
         SECENG("SECENG", "정보보안기사"), INFOIND("INFOIND", "정보처리산업기사"),
         OFFICEIND("OFFICEIND", "사무자동화산업기사"), WEBDESIGN("WEBDESIGN", "웹디자인개발기능사"),
@@ -111,11 +110,8 @@ public class MultiGoalPlannerController {
             if ("SQLD".equals(sourceCode) || upper.contains("SQLD") || n.contains("SQL 개발자")) return SQLD;
             if ("ADSP".equals(sourceCode) || upper.contains("ADSP") || n.contains("데이터분석 준전문가")) return ADSP;
             if ("CA1".equals(sourceCode) || n.replace(" ", "").contains("컴퓨터활용능력1급")) return CA1;
-            if ("SAFETY".equals(sourceCode) || n.contains("산업안전기사")) return SAFETY;
             if ("CA2".equals(sourceCode) || n.replace(" ", "").contains("컴퓨터활용능력2급")) return CA2;
             if ("BIGDATA".equals(sourceCode) || n.replace(" ", "").contains("빅데이터분석기사")) return BIGDATA;
-            if ("ACC1".equals(sourceCode) || n.replace(" ", "").contains("전산회계1급")) return ACC1;
-            if ("ACC2".equals(sourceCode) || n.replace(" ", "").contains("전산회계2급")) return ACC2;
             return null;
         }
     }
@@ -135,14 +131,10 @@ public class MultiGoalPlannerController {
             new GoalSpec(Cert.ADSP, "ADsP", "WRITTEN", Qualification.ADSP, false),
             new GoalSpec(Cert.CA1, "컴퓨터활용능력 1급 필기", "WRITTEN", Qualification.CA1_WRITTEN, false),
             new GoalSpec(Cert.CA1, "컴퓨터활용능력 1급 실기", "PRACTICAL", Qualification.CA1_PRACTICAL, false),
-            new GoalSpec(Cert.SAFETY, "산업안전기사 필기", "WRITTEN", Qualification.SAFETY_WRITTEN, false),
-            new GoalSpec(Cert.SAFETY, "산업안전기사 실기", "PRACTICAL", Qualification.SAFETY_PRACTICAL, false),
             new GoalSpec(Cert.CA2, "컴퓨터활용능력 2급 필기", "WRITTEN", Qualification.CA2_WRITTEN, false),
             new GoalSpec(Cert.CA2, "컴퓨터활용능력 2급 실기", "PRACTICAL", Qualification.CA2_PRACTICAL, false),
             new GoalSpec(Cert.BIGDATA, "빅데이터분석기사 필기", "WRITTEN", Qualification.BIGDATA_WRITTEN, false),
             new GoalSpec(Cert.BIGDATA, "빅데이터분석기사 실기", "PRACTICAL", Qualification.BIGDATA_PRACTICAL, false),
-            new GoalSpec(Cert.ACC1, "전산회계 1급", "WRITTEN", Qualification.ACC1, false),
-            new GoalSpec(Cert.ACC2, "전산회계 2급", "WRITTEN", Qualification.ACC2, false),
             // [12-05] IT 자격증 11종 (시험 18개). 시험이 하나뿐인 자격증은 이름에 필기·실기를 붙이지 않는다.
             new GoalSpec(Cert.SECENG, "정보보안기사 필기", "WRITTEN", Qualification.SECENG_WRITTEN, false),
             new GoalSpec(Cert.SECENG, "정보보안기사 실기", "PRACTICAL", Qualification.SECENG_PRACTICAL, false),
@@ -243,8 +235,8 @@ public class MultiGoalPlannerController {
         return ResponseUtil.SUCCESS(new CatalogResponse(List.copyOf(goals), List.of(
                 "정보처리기사 2027년 필기 4과목·실기 1과목, SQLD 2과목, ADsP 3과목, " +
                         "컴퓨터활용능력 1급 필기 3과목·실기 2과목을 지원합니다.",
-                "산업안전기사 필기 6과목·실기 1과목, 컴퓨터활용능력 2급 필기 2과목·실기 1과목, " +
-                        "빅데이터분석기사 필기 4과목·실기 1과목, 전산회계 1급·2급(이론·실무)도 지원합니다 (합격 후기 중앙값 기준).",
+                "컴퓨터활용능력 2급 필기 2과목·실기 1과목, " +
+                        "빅데이터분석기사 필기 4과목·실기 1과목도 지원합니다 (합격 후기 중앙값 기준).",
                 "[12-05] 정보보안기사, 정보처리산업기사, 사무자동화산업기사, 웹디자인개발기능사, 컴퓨터그래픽기능사, " +
                         "네트워크관리사 2급, 리눅스마스터 2급, SQLP, ADP, DAsP, AWS SAA 도 지원합니다 (합격 후기 중앙값 기준).",
                 "자격증은 몇 개든 함께 묶어 계획할 수 있습니다. 묶은 자격증은 하루 공부시간을 함께 쓰고, " +

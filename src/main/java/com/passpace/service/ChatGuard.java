@@ -64,6 +64,8 @@ public final class ChatGuard {
     private static final Pattern KNOWN_OTHER = Pattern.compile("(?i)"
             + "토익(?:\\s*스피킹)?|토플|텝스|오픽|(?<![A-Za-z])(?:TOEIC|TOEFL|TEPS|OPIc|IELTS|JLPT|JPT|HSK|ITQ|MOS|GTQ)(?![A-Za-z])"
             + "|한국사\\s*능력\\s*검정(?:\\s*시험)?|한능검|공인\\s*중개사|공인\\s*회계사|세무사|노무사|변리사|감정평가사"
+            // [12-07] IT 자격증이 아니라 대상에서 뺀 자격증 (산업안전기사는 이름 끝 "기사"로 걸린다)
+            + "|산안기|전산\\s*회계(?:\\s*[12]\\s*급)?|전회\\s*[12]\\s*급"
             + "|전산\\s*세무|워드\\s*프로세서|운전\\s*면허|요양\\s*보호사|사회\\s*복지사"
             // 지원하지 않는 급수 (2급만 지원)
             + "|(?:네트워크\\s*관리사|네관사)\\s*1\\s*급|(?:리눅스\\s*마스터|리마)\\s*1\\s*급");
@@ -111,8 +113,6 @@ public final class ChatGuard {
         RELATED.put(Pattern.compile("정보\\s*처리|정보\\s*관리"), "정보처리기사");
         RELATED.put(Pattern.compile("빅데이터|데이터\\s*분석"), "빅데이터분석기사");
         RELATED.put(Pattern.compile("(?i)SQL|데이터\\s*베이스"), "SQLD");
-        RELATED.put(Pattern.compile("회계|세무"), "전산회계 1급");
-        RELATED.put(Pattern.compile("안전"), "산업안전기사");
         RELATED.put(Pattern.compile("(?i)ITQ|MOS|워드|엑셀|컴퓨터"), "컴퓨터활용능력 2급");
         RELATED.put(Pattern.compile("(?i)GTQ|그래픽|디자인"), "컴퓨터그래픽기능사");
         RELATED.put(Pattern.compile("(?i)클라우드|AWS"), "AWS SAA");

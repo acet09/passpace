@@ -135,7 +135,10 @@ class ChatPlanQuestionTest {
         assertThat(read("컴활 2급 계획")).isEqualTo("CA2 필기");
         assertThat(read("컴활 계획")).isEqualTo("CA1 필기");
         assertThat(read("빅분기 필기 계획 짜줘")).isEqualTo("BIGDATA 필기");
-        assertThat(ChatPlanQuestion.certs("산업안전기사 실기 준비")).containsExactly(new CertAsk("SAFETY", false, true));
+        assertThat(ChatPlanQuestion.certs("정보보안기사 실기 준비")).containsExactly(new CertAsk("SECENG", false, true));
+        // [12-07] 산업안전기사·전산회계는 IT 자격증이 아니라 대상에서 뺐다
+        assertThat(read("산업안전기사 실기 준비")).isEmpty();
+        assertThat(read("전산회계 1급 계획")).isEmpty();
         assertThat(read("토익 계획")).isEmpty();
     }
 
@@ -190,7 +193,7 @@ class ChatPlanQuestionTest {
         assertThat(setup("정처기 필기 실기랑 SQLD, ADsP 계획").exams()).hasSize(4);
         // [12-06] 자격증 수는 제한하지 않는다: 말한 자격증을 모두 카드에 넣는다.
         assertThat(setup("정처기, SQLD, ADsP, 컴활 계획").exams()).hasSize(4);
-        assertThat(setup("정처기, SQLD, ADsP, 컴활 1급, 빅분기, 산업안전기사, 전산회계 1급, 리눅스마스터 계획").exams())
+        assertThat(setup("정처기, SQLD, ADsP, 컴활 1급, 빅분기, 정보보안기사, SQLP, 리눅스마스터 계획").exams())
                 .hasSize(8);
     }
 
@@ -207,17 +210,17 @@ class ChatPlanQuestionTest {
         assertThat(ChatPlanQuestion.setup("SQLD 계획", List.of("없는 시험"), null, TODAY).exams())
                 .containsExactly("SQLD");
         assertThat(ChatPlanQuestion.setup("전부",
-                List.of("SQLD", "빅데이터분석기사 필기", "산업안전기사 필기", "컴퓨터활용능력 2급 필기"), null, TODAY).exams())
+                List.of("SQLD", "빅데이터분석기사 필기", "정보보안기사 필기", "컴퓨터활용능력 2급 필기"), null, TODAY).exams())
                 .hasSize(4);
 
         // 이름을 틀리게 써서 글에서는 시간을 한쪽만 읽지만, 상담 도우미가 읽어 준 값으로 둘 다 넣는다.
-        PlanSetup told = ChatPlanQuestion.setup("에스큐엘디 1시간, 산안기 2시간 계획",
-                List.of("SQLD", "산업안전기사 필기"), Map.of("SQLD", 60, "산업안전기사 필기", 120), TODAY);
-        assertThat(told.examMinutes()).isEqualTo(Map.of("SQLD", 60, "산업안전기사 필기", 120));
+        PlanSetup told = ChatPlanQuestion.setup("에스큐엘디 1시간, 빅분기 2시간 계획",
+                List.of("SQLD", "빅데이터분석기사 필기"), Map.of("SQLD", 60, "빅데이터분석기사 필기", 120), TODAY);
+        assertThat(told.examMinutes()).isEqualTo(Map.of("SQLD", 60, "빅데이터분석기사 필기", 120));
         assertThat(told.dailyMinutes()).isEqualTo(180);
         // 일부 시험의 시간만 읽어 줬으면 나누지 않는다.
-        PlanSetup partial = ChatPlanQuestion.setup("에스큐엘디랑 산안기 계획",
-                List.of("SQLD", "산업안전기사 필기"), Map.of("SQLD", 60), TODAY);
+        PlanSetup partial = ChatPlanQuestion.setup("에스큐엘디랑 빅분기 계획",
+                List.of("SQLD", "빅데이터분석기사 필기"), Map.of("SQLD", 60), TODAY);
         assertThat(partial.examMinutes()).isNull();
         assertThat(partial.dailyMinutes()).isNull();
     }

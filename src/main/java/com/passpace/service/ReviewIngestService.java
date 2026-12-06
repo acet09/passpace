@@ -86,7 +86,7 @@ public class ReviewIngestService {
         }
 
         ExtractedReview review = extractor.extract(title, snippet);
-        if (CertificateDetector.writtenOnly(code.get()) && review.examType() != ExamType.WRITTEN) {   // [11-26] 전산회계 포함
+        if (CertificateDetector.writtenOnly(code.get()) && review.examType() != ExamType.WRITTEN) {
             review = RuleBasedReviewExtractor.withExamType(review, ExamType.WRITTEN);
         }
         String text = (title == null ? "" : title) + " " + (snippet == null ? "" : snippet);

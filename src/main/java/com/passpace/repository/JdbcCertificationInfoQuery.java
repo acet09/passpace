@@ -29,6 +29,7 @@ public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
     private static final long PROJECTED_SOURCE_ID = 2L;
 
     // [12-03] 지원 목록에서 뺀 자격증(산업안전기사 · 전산회계 1·2급)은 목록·상세에서 제외한다
+    //         [12-07] 도커 DB 에서는 지웠다. 예전 자료가 남은 로컬 DB 를 위해 조건은 남긴다 (db/04_remove_non_it_certs.sql 로 지울 수 있다)
     private static final String CERT_SQL = """
             SELECT c.certification_id, c.cert_name, c.cert_type, c.issuing_org, c.pass_criteria,
                    i.grade, i.category, i.summary, i.eligibility, i.eligibility_check_url, i.always_open_yn,

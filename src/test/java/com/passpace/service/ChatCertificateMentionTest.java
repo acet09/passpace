@@ -37,8 +37,11 @@ class ChatCertificateMentionTest {
     @Test
     void newCertificatesAreRecognizedByNameOrAbbreviation() {
         assertEquals(List.of("CA2"), ids("컴퓨터활용능력 2급 필기"));
-        assertEquals(List.of("SAFETY"), ids("산업안전기사 필기 계획"));
-        assertEquals(List.of("SAFETY"), ids("산안기 실기 준비"));
+        // [12-07] 산업안전기사·전산회계는 IT 자격증이 아니라 대상에서 뺐다
+        assertEquals(List.of(), ids("산업안전기사 필기 계획"));
+        assertEquals(List.of(), ids("산안기 실기 준비"));
+        assertEquals(List.of(), ids("전산회계 1급 계획"));
+        assertEquals(List.of(), ids("전산회계 2급"));
         assertEquals(List.of(), ids("산업안전산업기사"));
         assertEquals(List.of("BIGDATA"), ids("빅분기 계획 짜줘"));
         assertEquals(List.of("BIGDATA"), ids("빅데이터 분석기사 실기"));
@@ -81,8 +84,7 @@ class ChatCertificateMentionTest {
         assertTrue(ChatServiceImpl.certGuide("ADP 어때").startsWith("ADP는"));
         assertTrue(ChatServiceImpl.certGuide("컴활 2급 어때").startsWith("컴퓨터활용능력 2급은"));
         assertTrue(ChatServiceImpl.certGuide("컴활 2급 말고 컴활 1급").startsWith("컴퓨터활용능력 1급은"));
-        assertTrue(ChatServiceImpl.certGuide("전산회계 2급").startsWith("전산회계 1급·2급은"));
-        assertTrue(ChatServiceImpl.certGuide("전산회계 2급").endsWith("'전산회계 2급 계획 세워줘'라고 입력하면 직접 계산할 수 있어요."));
+        assertNull(ChatServiceImpl.certGuide("전산회계 2급"));   // [12-07] 대상에서 뺌
         assertTrue(ChatServiceImpl.certGuide("정보보안기사").endsWith("'정보보안기사 필기 계획 세워줘'라고 입력하면 직접 계산할 수 있어요."));
         assertNull(ChatServiceImpl.certGuide("정처기 과목 알려줘"));
         assertNull(ChatServiceImpl.certGuide("안녕하세요"));

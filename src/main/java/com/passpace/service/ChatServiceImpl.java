@@ -289,9 +289,9 @@ public class ChatServiceImpl implements ChatService {
     }
 
     /** 기본 안내. 범위 밖 질문에도 LLM 이 쓴 문장 대신 이 문구로 답한다. */
-    /** [12-05] 학습계획을 만들 수 있는 자격증 20종 (안내 문구용) */
-    private static final String CERT_NAMES = "정보처리기사, SQLD, ADsP, 컴퓨터활용능력 1급·2급, 산업안전기사, "
-            + "빅데이터분석기사, 전산회계 1급·2급, 정보보안기사, 정보처리산업기사, 사무자동화산업기사, 웹디자인개발기능사, "
+    /** [12-05] 학습계획을 만들 수 있는 자격증 (안내 문구용). [12-07] 산업안전기사·전산회계 1·2급은 IT 자격증이 아니라 뺐다 → 17종 */
+    private static final String CERT_NAMES = "정보처리기사, SQLD, ADsP, 컴퓨터활용능력 1급·2급, "
+            + "빅데이터분석기사, 정보보안기사, 정보처리산업기사, 사무자동화산업기사, 웹디자인개발기능사, "
             + "컴퓨터그래픽기능사, 네트워크관리사 2급, 리눅스마스터 2급, SQLP, ADP, DAsP, AWS SAA";
 
     private static final String GUIDE_TEXT = CERT_NAMES + " 학습계획을 도와드릴 수 있어요. "
@@ -374,11 +374,8 @@ public class ChatServiceImpl implements ChatService {
             new CertGuide("AWSSAA", "AWS SAA는 보안·복원력·고성능·비용 최적화 아키텍처 설계 4영역이며 원하는 날짜에 예약해 봅니다.", "AWS SAA"),
             new CertGuide("SQLD", "SQLD는 데이터 모델링의 이해, SQL 기본 및 활용 2과목입니다.", "SQLD"),
             new CertGuide("ADSP", "ADsP는 데이터 이해, 데이터분석 기획, 데이터분석 3과목입니다.", "ADsP"),
-            new CertGuide("SAFETY", "산업안전기사는 필기 6과목과 실기 1과목입니다.", "산업안전기사 필기"),
             new CertGuide("BIGDATA", "빅데이터분석기사는 필기 4과목(빅데이터 분석 기획, 빅데이터 탐색, 빅데이터 모델링, "
                     + "빅데이터 결과 해석)과 실기 1과목입니다.", "빅분기 필기"),
-            new CertGuide("ACC1", "전산회계 1급·2급은 이론(30점)과 실무(70점, KcLep 프로그램)를 한 번에 봅니다.", "전산회계 1급"),
-            new CertGuide("ACC2", "전산회계 1급·2급은 이론(30점)과 실무(70점, KcLep 프로그램)를 한 번에 봅니다.", "전산회계 2급"),
             new CertGuide("CA1", "컴퓨터활용능력 1급은 필기 3과목(컴퓨터 일반, 스프레드시트 일반, 데이터베이스 일반)과 "
                     + "실기 2과목(스프레드시트 실무, 데이터베이스 실무)입니다.", "컴활 1급 필기"),
             new CertGuide("CA2", "컴퓨터활용능력 2급은 필기 2과목(컴퓨터 일반, 스프레드시트 일반)과 "

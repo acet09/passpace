@@ -32,14 +32,27 @@ class ChatGuardTest {
     @Test
     void 지원_자격증과_자격증이_아닌_말은_걸리지_않는다() {
         for (String message : List.of("정보처리기사 필기 계획 짜줘", "정처기 과목 알려줘", "정보처리 기사 공부법", "SQLD 응시료",
-                "컴활 1급 실기", "컴활 2급 말고 컴활 1급", "전산회계 2급 과목", "빅데이터 분석기사 실기", "빅분기 필기",
-                "산업안전기사 합격률", "사무자동화산업기사 필기", "정보처리산업기사 실기", "웹디자인개발기능사", "웹디자인기능사",
+                "컴활 1급 실기", "컴활 2급 말고 컴활 1급", "빅데이터 분석기사 실기", "빅분기 필기",
+                "사무자동화산업기사 필기", "정보처리산업기사 실기", "웹디자인개발기능사", "웹디자인기능사",
                 "컴퓨터그래픽기능사", "네트워크관리사 2급", "네관사 준비", "리눅스마스터 2급", "정보보안기사 실기",
                 "ADP랑 DAsP", "AWS 자격증 공부 계획",
                 // 자격증이 아닌 말
                 "신문기사 요약해줘", "택시기사 하고 싶어", "기사 자격증 추천해줘", "IT기사 뭐가 좋아?", "제가 기사 시험은 처음이라",
                 "다음 2급 시험", "안녕하세요", "나 잘 가고 있어?"))
             assertThat(ChatGuard.unsupportedCert(message, null)).as(message).isNull();
+    }
+
+    /** [12-07] 산업안전기사·전산회계 1·2급은 IT 자격증이 아니라 대상에서 뺐다 → 다른 비IT 자격증과 같은 안내 */
+    @Test
+    void IT_가_아니라_뺀_자격증은_지원하지_않는_자격증이다() {
+        assertThat(ChatGuard.unsupportedCert("산업안전기사 합격률", null)).isEqualTo("산업안전기사");
+        assertThat(ChatGuard.unsupportedCert("산안기 실기 준비", null)).isEqualTo("산안기");
+        assertThat(ChatGuard.unsupportedCert("전산회계 2급 과목", null)).isEqualTo("전산회계 2급");
+        assertThat(ChatGuard.unsupportedCert("전회 1급 계획 짜줘", null)).isEqualTo("전회 1급");
+        assertThat(ChatGuard.unsupportedCert("전산회계 공부법", null)).isEqualTo("전산회계");
+        // 가까운 지원 자격증으로 권하지 않는다
+        assertThat(ChatGuard.related("전산세무")).isNull();
+        assertThat(ChatGuard.related("산업안전기사")).isNull();
     }
 
     @Test
@@ -58,7 +71,6 @@ class ChatGuardTest {
         assertThat(ChatServiceImpl.unsupportedText("전기기사")).doesNotContain("분야가 가까운").contains("예: 'SQLD 계획 짜줘'.");
         assertThat(ChatServiceImpl.unsupportedText(null)).startsWith("말씀하신 자격증은");
         assertThat(ChatGuard.related("네트워크관리사 1급")).isEqualTo("네트워크관리사 2급");
-        assertThat(ChatGuard.related("전산세무")).isEqualTo("전산회계 1급");
     }
 
     @Test

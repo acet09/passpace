@@ -151,6 +151,9 @@ class ChatNonsenseFlowTest {
         // 시험일·하루 시간을 함께 말해도 정보처리기사 계산으로 흘러가지 않는다
         assertThat(send(service, "전기산업기사 3월 20일 시험, 하루 2시간").answer()).startsWith("'전기산업기사'은(는)");
         assertThat(send(service, "한국사능력검정 계획 짜줘").answer()).startsWith("'한국사능력검정'은(는)");
+        // [12-07] IT 자격증이 아니라 뺀 자격증도 같은 안내
+        assertThat(send(service, "산업안전기사 필기 계획 짜줘").answer()).startsWith("'산업안전기사'은(는)");
+        assertThat(send(service, "전산회계 2급 과목 알려줘").answer()).startsWith("'전산회계 2급'은(는)");
         verifyLlmNotCalled();
         verify(repo).insertMessage(eq(9L), eq("assistant"), eq(ChatServiceImpl.unsupportedText("전기기사")));
     }
@@ -188,8 +191,8 @@ class ChatNonsenseFlowTest {
         ChatServiceImpl service = service(true);
         when(assistant.reply(anyString(), any(), any(), any(), any(), any(), any())).thenReturn(Optional.empty());
         // 상담 도우미가 실패해도(빈 값) 오류가 아니라 정해진 한국어 안내
-        assertThat(send(service, "전산회계 2급 과목 알려줘").answer())
-                .endsWith("'전산회계 2급 계획 세워줘'라고 입력하면 직접 계산할 수 있어요.");
+        assertThat(send(service, "빅분기 과목 알려줘").answer())
+                .endsWith("'빅분기 필기 계획 세워줘'라고 입력하면 직접 계산할 수 있어요.");
         assertThat(send(service, "컴활 2급 말고 컴활 1급 과목").answer()).startsWith("컴퓨터활용능력 1급은");
         assertThat(send(service, "SQLD 과목이 뭐야").answer()).startsWith("SQLD는");
         verify(extractor, never()).extract(anyString(), any(), any());
