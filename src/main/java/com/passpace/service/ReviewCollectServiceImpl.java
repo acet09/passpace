@@ -939,6 +939,8 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
     // =====================================================================
 
     Analysis analyze(String url, ReviewSite site, Long sourceId, LocalDate listedDate) {
+        String tooLong = ReviewIngestService.urlTooLong(url);   // [12-06] 저장 시 SQL 오류 방지 → 글을 받기 전에 건너뜀
+        if (tooLong != null) return Analysis.skip(url, null, listedDate, tooLong);
         FetchedPage page = fetcher.fetchPost(url, site, authorHasher);
         LocalDate postedAt = page.postedAt() != null ? page.postedAt() : listedDate;   // 피드 작성일로 보충
 

@@ -1,6 +1,8 @@
 package com.passpace.service;
 
 import com.passpace.client.NaverCafeClient;
+import com.passpace.collect.llm.JdbcLlmExtractionRepository;
+import com.passpace.collect.llm.LlmReviewRefiner;
 import com.passpace.client.ReviewPageFetcher;
 import com.passpace.constant.ExamType;
 import com.passpace.crawler.AuthorHasher;
@@ -46,6 +48,9 @@ import java.util.concurrent.atomic.AtomicReference;
  *  - NAVER_CAFE : 네이버 카페 요약문 후기. 가입한 카페(passpace.collect.naver.cafe-clubs)의 글만, 프로젝트 계정 로그인 쿠키로 본문을 읽는다
  *                 (NaverCafeClient). 권한 없는 글(등업 필요 등)은 건너뛰고, 연달아 계속 권한이 없으면 멈춘다 (쿠키 만료 의심)
  *  - NO_TIME    : 티스토리·velog 크롤링 후기 중 "시간 정보 없음"으로 제외된 글을 보강된 시간 규칙(11-23)으로 다시 판정한다.
+ *  - LLM_REFINE : [12-06] VALID 후기를 자격증마다 최대 passpace.collect.llm.per-cert-cap 건 골라, 규칙 추출 위에
+ *                 LLM(Haiku, 근거가 틀리면 같은 모델에 한 번 더) 값을 Java 검증 후 덮는다. 전공·과목 난이도·과목별 시간이 보강된다.
+ *                 키가 없거나 꺼져 있으면 시작하지 않는다. 처리 기록은 REVIEW_LLM_EXTRACTIONS (db/03_llm_extraction.sql).
  *
  * 판정 규칙은 크롤링 영역(ReviewCollectServiceImpl.analyze)과 같다: 추출 → SQLD·ADsP 필기 고정 → 공식 시험일 대조 → 품질 검사.
  * 크롤링·네이버 검색과 동시에 돌지 않는다 (CollectRunGuard 의 네이버 표시를 함께 쓴다).
@@ -59,6 +64,9 @@ public class ReviewRejudgeService {
     public static final String NAVER_BLOG = "NAVER_BLOG";
     public static final String NO_TIME = "NO_TIME";
     public static final String NAVER_CAFE = "NAVER_CAFE";
+    public static final String LLM_REFINE = "LLM_REFINE";
+    /** LLM 호출이 연달아 이만큼 실패하면 멈춘다 (키·크레딧·요청 한도 문제) */
+    private static final int MAX_CONSECUTIVE_LLM_FAIL = 5;
     /** 한 카페에서 권한 없음이 연달아 이만큼 나면 그 카페는 이번 실행에서 건너뛴다 (등업 전). 모든 카페가 막히면 멈춘다 (쿠키 만료 의심) */
     private static final int MAX_CONSECUTIVE_DENIED = 15;
     /** 네트워크 오류가 연달아 이만큼 나면 멈춘다 (PC 인터넷이 끊긴 경우) */
@@ -80,12 +88,24 @@ public class ReviewRejudgeService {
     private final int maxChars;
     private final SubjectStudyExtractor subjectExtractor = new SubjectStudyExtractor();
     private JdbcReviewSubjectMentionRepository subjectMentions;
+    private LlmReviewRefiner llmRefiner;
+    private JdbcLlmExtractionRepository llmRepository;
+    private int llmPerCertCap = 150;
 
     private final AtomicReference<Run> current = new AtomicReference<>();
 
     @Autowired(required = false)
     void setSubjectMentions(JdbcReviewSubjectMentionRepository subjectMentions) {
         this.subjectMentions = subjectMentions;
+    }
+
+    /** [12-06] LLM 보정 (용성 수집용 키·모델. 동건 상담용 ClaudeClient 와 별개) */
+    @Autowired(required = false)
+    void setLlm(LlmReviewRefiner llmRefiner, JdbcLlmExtractionRepository llmRepository,
+                @Value("${passpace.collect.llm.per-cert-cap:150}") int perCertCap) {
+        this.llmRefiner = llmRefiner;
+        this.llmRepository = llmRepository;
+        this.llmPerCertCap = perCertCap;
     }
 
     public ReviewRejudgeService(ReviewPageFetcher fetcher, NaverCafeClient cafeClient, ReviewExtractor extractor, ReviewQualityChecker qualityChecker,
@@ -117,7 +137,18 @@ public class ReviewRejudgeService {
         m.put(NAVER_BLOG, reviewRepository.listForRejudge(NAVER_BLOG, threeYearsAgo(), Integer.MAX_VALUE).size());
         m.put(NAVER_CAFE, cafeTargets(Integer.MAX_VALUE).size());
         m.put(NO_TIME, reviewRepository.listForRejudge(NO_TIME, threeYearsAgo(), Integer.MAX_VALUE).size());
+        if (llmRepository != null) m.put(LLM_REFINE, llmTargets(Integer.MAX_VALUE).size());
         return m;
+    }
+
+    /** [12-06 관리자 정제 탭] LLM 정제를 쓸 수 있는 서버인가 (enabled + 키) */
+    public boolean llmEnabled() {
+        return llmRefiner != null && llmRefiner.isAvailable();
+    }
+
+    /** [12-06 관리자 정제 탭] 아직 LLM 정제를 안 한 대상 수 (targetCounts 의 LLM_REFINE 과 같은 값, 네트워크 요청 없음) */
+    public int llmRemaining() {
+        return llmTargets(Integer.MAX_VALUE).size();
     }
 
     /**
@@ -149,6 +180,24 @@ public class ReviewRejudgeService {
         return out;
     }
 
+    /** [12-06] LLM 보정 대상. 카페 글은 로그인 쿠키가 있을 때만 */
+    private List<RejudgeTarget> llmTargets(int limit) {
+        if (llmRepository == null) return List.of();
+        return llmOrder(llmRepository.targets(llmPerCertCap, Integer.MAX_VALUE), cafeClient.hasCookie(), limit);
+    }
+
+    /** [12-06 비용 절감] 우선순위 순서 그대로 카페 거르기 → 건수 자르기 → 자격증끼리 묶기 (묶기를 먼저 하면 앞 번호 자격증만 뽑힌다) */
+    static List<RejudgeTarget> llmOrder(List<RejudgeTarget> picked, boolean cafe, int limit) {
+        return JdbcLlmExtractionRepository.groupByCert(picked.stream()
+                .filter(t -> cafe || !isCafe(t.url()))
+                .limit(Math.max(1, limit))
+                .toList());
+    }
+
+    private static boolean isCafe(String url) {
+        return url != null && url.contains("cafe.naver.com");
+    }
+
     /**
      * @param mode  NAVER_BLOG / NO_TIME
      * @param limit 이번 실행에서 처리할 최대 건수 (시험 실행은 20 정도)
@@ -156,8 +205,17 @@ public class ReviewRejudgeService {
     public synchronized CollectJobStatus start(String mode, int limit) {
         Run cur = current.get();
         if (cur != null && "RUNNING".equals(cur.state)) return cur.status();
-        if (!NAVER_BLOG.equals(mode) && !NAVER_CAFE.equals(mode) && !NO_TIME.equals(mode)) {
-            return Run.message("IDLE", mode, "mode 는 NAVER_BLOG, NAVER_CAFE, NO_TIME 중 하나입니다.");
+        if (!NAVER_BLOG.equals(mode) && !NAVER_CAFE.equals(mode) && !NO_TIME.equals(mode) && !LLM_REFINE.equals(mode)) {
+            return Run.message("IDLE", mode, "mode 는 NAVER_BLOG, NAVER_CAFE, NO_TIME, LLM_REFINE 중 하나입니다.");
+        }
+        if (LLM_REFINE.equals(mode)) {
+            if (llmRefiner == null || !llmRefiner.isAvailable()) {
+                return Run.message("IDLE", mode, "후기 LLM 추출이 꺼져 있거나 키가 없습니다. application-local.yml 의"
+                        + " passpace.collect.llm.enabled: true 와 api-key 를 넣고 서버를 다시 켜세요.");
+            }
+            if (llmRepository == null || !llmRepository.tableExists()) {
+                return Run.message("IDLE", mode, "REVIEW_LLM_EXTRACTIONS 테이블이 없습니다. db/03_llm_extraction.sql 을 먼저 실행하세요.");
+            }
         }
         if (NAVER_CAFE.equals(mode) && !cafeClient.hasCookie()) {
             return Run.message("IDLE", mode, "카페 로그인 쿠키가 없습니다. application-local.yml 의 passpace.collect.naver.cafe-cookie 에"
@@ -172,6 +230,7 @@ public class ReviewRejudgeService {
         List<RejudgeTarget> targets;
         try {
             targets = NAVER_CAFE.equals(mode) ? cafeTargets(limit)
+                    : LLM_REFINE.equals(mode) ? llmTargets(limit)
                     : reviewRepository.listForRejudge(mode, threeYearsAgo(), Math.max(1, limit));
         } catch (RuntimeException e) {
             runGuard.endNaver();
@@ -222,6 +281,8 @@ public class ReviewRejudgeService {
 
     private String execute(Run run) {
         int consecutiveFail = 0;
+        int consecutiveLlmFail = 0;
+        boolean llmMode = LLM_REFINE.equals(run.mode);
         Map<String, Integer> deniedInRow = new LinkedHashMap<>();       // 카페별 연속 권한 없음
         java.util.Set<String> blockedClubs = new java.util.LinkedHashSet<>();
         for (RejudgeTarget target : run.targets) {
@@ -237,6 +298,7 @@ public class ReviewRejudgeService {
                 Judged j = switch (run.mode) {
                     case NAVER_BLOG -> judgeNaver(target);
                     case NAVER_CAFE -> judgeCafe(target);
+                    case LLM_REFINE -> judgeForLlm(target);
                     default -> judgeCrawled(target);
                 };
                 consecutiveFail = 0;
@@ -244,11 +306,40 @@ public class ReviewRejudgeService {
                 if (j == null) {
                     run.bodyMissing.incrementAndGet();
                     ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE:NO_BODY");
+                    if (llmMode) llmRepository.record(target.reviewId(), "NO_BODY", null, false, null, 0, 0, 0, null);
                     continue;
                 }
+                LlmReviewRefiner.Outcome llm = j.llm();
+                boolean llmUsed = llm != null && llm.used();
+                if (llmMode && !llmUsed && llm != null && llm.failReason() != null
+                        && !llm.failReason().startsWith("LLM 응답 형식")) {
+                    // 키·크레딧·한도 문제 → 이 후기는 바꾸지 않고 다음 실행에서 다시 본다
+                    run.failed.incrementAndGet();
+                    if (++consecutiveLlmFail >= MAX_CONSECUTIVE_LLM_FAIL) {
+                        run.stopReason = "LLM 호출이 연속 " + MAX_CONSECUTIVE_LLM_FAIL + "번 실패: " + llm.failReason();
+                        break;
+                    }
+                    continue;
+                }
+                consecutiveLlmFail = 0;
                 reviewRepository.updateFromBody(target.reviewId(), j.postedAt(), j.review(), j.quality());
+                if (llmUsed && subjectMentions != null) {
+                    llmRepository.clearMentions(target.reviewId());     // LLM 값으로 다시 채운다
+                }
                 if (subjectMentions != null && !j.subjects().isEmpty()) {
                     subjectMentions.saveForReview(target.reviewId(), target.certificationId(), j.subjects());
+                }
+                if (llmMode && llm != null) {
+                    String result = !llmUsed ? "FALLBACK"
+                            : Boolean.FALSE.equals(llm.personalReview()) ? "NOT_REVIEW" : "APPLIED";
+                    llmRepository.record(target.reviewId(), result, llm.model(), llm.rechecked(), llm.personalReview(),
+                            llm.inputTokens(), llm.outputTokens(), llm.issues().size(),
+                            llmUsed ? String.join(" / ", llm.issues()) : llm.failReason(),
+                            llmUsed && llm.extras() != null ? llm.extras().toJson() : null);
+                    run.llmInputTokens.addAndGet(llm.inputTokens());
+                    run.llmOutputTokens.addAndGet(llm.outputTokens());
+                    if (llm.rechecked()) run.llmRechecked.incrementAndGet();
+                    run.byLlmResult.computeIfAbsent(result, k -> new AtomicInteger()).incrementAndGet();
                 }
                 run.updated.incrementAndGet();
                 run.byStatus.computeIfAbsent(j.quality().reviewStatus(), k -> new AtomicInteger()).incrementAndGet();
@@ -298,45 +389,82 @@ public class ReviewRejudgeService {
         return "DONE";
     }
 
-    /** 판정 결과 (본문 원문 없음) */
+    /** 판정 결과 (본문 원문 없음). llm 은 LLM_REFINE 모드에서만 채운다 */
     record Judged(LocalDate postedAt, ExtractedReview review, QualityResult quality,
-                  List<SubjectStudyExtractor.Mention> subjects) {
+                  List<SubjectStudyExtractor.Mention> subjects, LlmReviewRefiner.Outcome llm) {
+        Judged(LocalDate postedAt, ExtractedReview review, QualityResult quality,
+               List<SubjectStudyExtractor.Mention> subjects) {
+            this(postedAt, review, quality, subjects, null);
+        }
+    }
+
+    /** [12-06] LLM 보정: 주소로 사이트를 골라 본문을 읽고, 규칙 추출 + LLM 보정으로 판정한다 */
+    Judged judgeForLlm(RejudgeTarget t) {
+        if (isCafe(t.url())) return judgeCafe(t, true);
+        if (t.url() != null && t.url().contains("blog.naver.com")) return judgeNaver(t, true);
+        return judgeCrawled(t, true);
     }
 
     /** 네이버 블로그: 모바일 주소에서 본문을 읽는다. 본문 영역을 못 찾으면 null (행을 바꾸지 않음) */
     Judged judgeNaver(RejudgeTarget t) {
+        return judgeNaver(t, false);
+    }
+
+    Judged judgeNaver(RejudgeTarget t, boolean useLlm) {
         String mobile = NaverBlogPageParser.mobileUrl(t.url());
         if (mobile == null) return null;
         String html = fetcher.fetchListing(mobile);
         PostPage page = NaverBlogPageParser.parse(Jsoup.parse(html, mobile), LocalDate.now(), maxChars);
         if (page.text().length() < MIN_BODY_CHARS) return null;
         LocalDate postedAt = t.postedAt() != null ? t.postedAt() : page.postedAt();
-        return judge(t, page.title(), page.text(), postedAt, page.noReprint());
+        return judge(t, page.title(), page.text(), postedAt, page.noReprint(), useLlm);
     }
 
     /** 네이버 카페: 로그인 쿠키로 글 API 의 본문을 읽는다. 권한이 없으면 CollectException("CAFE_DENIED") */
     Judged judgeCafe(RejudgeTarget t) {
+        return judgeCafe(t, false);
+    }
+
+    Judged judgeCafe(RejudgeTarget t, boolean useLlm) {
         NaverCafeClient.CafeArticle a = cafeClient.fetch(t.url());
         String text = a.text().length() > maxChars ? a.text().substring(0, maxChars) : a.text();
         if (text.length() < MIN_BODY_CHARS) return null;
         LocalDate postedAt = a.postedAt() != null ? a.postedAt() : t.postedAt();
-        return judge(t, a.title(), text, postedAt, NaverBlogPageParser.noReprint(a.text()));
+        return judge(t, a.title(), text, postedAt, NaverBlogPageParser.noReprint(a.text()), useLlm);
     }
 
     /** 티스토리·velog: 크롤링 영역과 같은 방식으로 글을 읽는다 */
     Judged judgeCrawled(RejudgeTarget t) {
+        return judgeCrawled(t, false);
+    }
+
+    Judged judgeCrawled(RejudgeTarget t, boolean useLlm) {
         Optional<ReviewSite> site = ReviewSite.of(t.url());
         if (site.isEmpty()) return null;
         FetchedPage page = fetcher.fetchPost(t.url(), site.get(), authorHasher);
         if (page.text() == null || page.text().length() < MIN_BODY_CHARS) return null;
         LocalDate postedAt = page.postedAt() != null ? page.postedAt() : t.postedAt();
-        return judge(t, page.title(), page.text(), postedAt, page.noReprint());
+        return judge(t, page.title(), page.text(), postedAt, page.noReprint(), useLlm);
     }
 
     /** 크롤링 영역(ReviewCollectServiceImpl.analyze)과 같은 판정. 자격증은 저장된 행의 값을 그대로 쓴다 */
     Judged judge(RejudgeTarget t, String title, String text, LocalDate postedAt, boolean noReprint) {
+        return judge(t, title, text, postedAt, noReprint, false);
+    }
+
+    Judged judge(RejudgeTarget t, String title, String text, LocalDate postedAt, boolean noReprint, boolean useLlm) {
         text = CertificateDetector.textFor(t.certCode(), title, text);   // [11-26] 수집과 같은 구간 판정
         ExtractedReview review = extractor.extract(title, text);
+        List<SubjectStudyExtractor.Mention> subjects = noReprint ? List.of()
+                : subjectExtractor.extract((title == null ? "" : title) + "\n" + text, review.dailyMinutes(), review.totalHours());
+        LlmReviewRefiner.Outcome llm = null;
+        if (useLlm && !noReprint && llmRefiner != null && llmRepository != null) {
+            // [12-06] 규칙 추출 위에 검증을 통과한 LLM 값만 덮는다
+            llm = llmRefiner.refine(llmRepository.certName(t.certificationId()),
+                    llmRepository.subjectNames(t.certificationId()), title, text, review, subjects);
+            review = llm.review();
+            subjects = llm.mentions();
+        }
         if (CertificateDetector.writtenOnly(t.certCode()) && review.examType() != ExamType.WRITTEN) {
             review = RuleBasedReviewExtractor.withExamType(review, ExamType.WRITTEN);
         }
@@ -348,17 +476,22 @@ public class ReviewRejudgeService {
         }
         QualityResult quality = qualityChecker.check(review, text,
                 new PageContext(postedAt, LocalDate.now(), noReprint, officialDate));
+        if (llm != null && llm.used() && Boolean.FALSE.equals(llm.personalReview())) {
+            quality = new QualityResult("EXCLUDED", "LLM 판정: 본인 응시 후기가 아님 (공부법 안내·광고·정리 글)");
+        }
         if (noReprint) {
             review = new ExtractedReview(null, null, null, null, null, null, null, null, null, null, false, null);
         }
-        List<SubjectStudyExtractor.Mention> subjects = noReprint ? List.of()
-                : subjectExtractor.extract((title == null ? "" : title) + "\n" + text, review.dailyMinutes(), review.totalHours());
-        return new Judged(postedAt, review, quality, subjects);
+        return new Judged(postedAt, review, quality, subjects, llm);
     }
 
     private static String siteName(String mode, String url) {
         if (NAVER_BLOG.equals(mode)) return "NAVER_BLOG";
         if (NAVER_CAFE.equals(mode)) return "NAVER_CAFE";
+        if (LLM_REFINE.equals(mode)) {
+            if (isCafe(url)) return "NAVER_CAFE";
+            if (url != null && url.contains("blog.naver.com")) return "NAVER_BLOG";
+        }
         return ReviewSite.of(url).map(Enum::name).orElse("OTHER");
     }
 
@@ -384,6 +517,10 @@ public class ReviewRejudgeService {
                 clubSkipped = new AtomicInteger();
         volatile String firstDenied;
         final Map<String, AtomicInteger> byStatus = new ConcurrentHashMap<>();
+        final Map<String, AtomicInteger> byLlmResult = new ConcurrentHashMap<>();
+        final java.util.concurrent.atomic.AtomicLong llmInputTokens = new java.util.concurrent.atomic.AtomicLong(),
+                llmOutputTokens = new java.util.concurrent.atomic.AtomicLong();
+        final AtomicInteger llmRechecked = new AtomicInteger();
         final List<String> notes = new CopyOnWriteArrayList<>();
         volatile String state = "RUNNING";
         volatile String phase;
@@ -410,6 +547,14 @@ public class ReviewRejudgeService {
             if (NAVER_CAFE.equals(mode)) {
                 m.put("권한 없음", String.valueOf(denied.get()));
                 m.put("등업 전 카페라 미룸", String.valueOf(clubSkipped.get()));
+            }
+            if (LLM_REFINE.equals(mode)) {
+                for (String r : List.of("APPLIED", "NOT_REVIEW", "FALLBACK")) {
+                    m.put("LLM " + r, String.valueOf(byLlmResult.getOrDefault(r, new AtomicInteger()).get()));
+                }
+                m.put("다시 물음", String.valueOf(llmRechecked.get()));
+                m.put("입력 토큰", String.valueOf(llmInputTokens.get()));
+                m.put("출력 토큰", String.valueOf(llmOutputTokens.get()));
             }
             Instant end = finishedAt == null ? Instant.now() : finishedAt;
             StringBuilder msg = new StringBuilder();

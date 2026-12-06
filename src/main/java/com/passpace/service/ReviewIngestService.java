@@ -27,7 +27,16 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class ReviewIngestService {
 
-    /** 처리 결과: SAVED_VALID·SAVED_PENDING·SAVED_EXCLUDED / DUPLICATE / NOT_TARGET / UNREGISTERED */
+    /** [12-06] PASS_REVIEWS.source_url 최대 길이 (varchar(500)). 넘으면 저장 시 SQL 오류가 나므로 저장 전에 건너뛴다 */
+    public static final int MAX_URL_LENGTH = 500;
+
+    /** 주소가 너무 길면 건너뛸 이유, 아니면 null */
+    public static String urlTooLong(String url) {
+        return url != null && url.length() > MAX_URL_LENGTH
+                ? "주소가 " + MAX_URL_LENGTH + "자를 넘음 (" + url.length() + "자)" : null;
+    }
+
+    /** 처리 결과: SAVED_VALID·SAVED_PENDING·SAVED_EXCLUDED / DUPLICATE / NOT_TARGET / UNREGISTERED / URL_TOO_LONG */
     public record Outcome(String result, String certCode, String reviewStatus, String reason) {
         public boolean saved() {
             return result.startsWith("SAVED");
@@ -66,6 +75,8 @@ public class ReviewIngestService {
      */
     public Outcome ingestSnippet(String url, String title, String snippet, LocalDate postedAt,
                                  String siteName, String authorKey) {
+        String tooLong = urlTooLong(url);
+        if (tooLong != null) return new Outcome("URL_TOO_LONG", null, null, tooLong);
         if (reviewRepository.existsByUrl(url)) return new Outcome("DUPLICATE", null, null, "이미 저장한 주소");
         Optional<String> code = CertificateDetector.detect(title, snippet);
         if (code.isEmpty()) return new Outcome("NOT_TARGET", null, null, "대상 자격증 판단 불가 또는 둘 이상 언급");

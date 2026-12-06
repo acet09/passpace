@@ -43,6 +43,29 @@ public class AuthService {
     private final BCryptPasswordEncoder encoder;   // SecurityConfig 의 @Bean
     private final JwtUtil jwtUtil;
 
+    /** [용성 · 12-06] 이메일 인증. 없으면(테스트 등) 인증 없이 가입 */
+    private EmailVerificationService emailVerification;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEmailVerification(EmailVerificationService emailVerification) {
+        this.emailVerification = emailVerification;
+    }
+
+    /** [용성 · 12-06] 인증코드 메일 보내기: 이미 가입된 이메일이면 보내지 않는다 */
+    public EmailVerificationService.SendResult sendEmailCode(String email) {
+        if (userRepository.existsByEmail(email.strip(), null)) {
+            throw new UserException(ErrorCode.DUPLICATED_EMAIL);
+        }
+        if (emailVerification == null) return new EmailVerificationService.SendResult(email.strip(), false, 0, 0);
+        return emailVerification.sendCode(email);
+    }
+
+    /** [용성 · 12-06] 인증코드 확인 → 가입에 쓸 인증 토큰 */
+    public EmailVerificationService.VerifyResult verifyEmailCode(String email, String code) {
+        if (emailVerification == null) return new EmailVerificationService.VerifyResult(email.strip(), true, null, 0);
+        return emailVerification.verify(email, code);
+    }
+
     /** 회원가입: 항상 일반 사용자(USER)로 만든다. 비밀번호는 BCrypt 로 바꿔 저장 */
     @Transactional
     public SignupResponseDto signup(SignupRequestDto request) {
@@ -59,11 +82,23 @@ public class AuthService {
         if (userRepository.existsByEmail(request.email(), null)) {
             throw new UserException(ErrorCode.DUPLICATED_EMAIL);
         }
+        // [용성 · 12-05] 닉네임도 중복 불가 (앞뒤 공백은 빼고 비교·저장)
+        String nickname = request.nickname().strip();
+        if (nickname.isEmpty()) {
+            throw new UserException(ErrorCode.INVALID_REQUEST, "nickname: 닉네임을 입력해 주세요.");
+        }
+        if (userRepository.existsByNickname(nickname, null)) {
+            throw new UserException(ErrorCode.DUPLICATED_NICKNAME);
+        }
+        // [용성 · 12-06] 이메일 인증이 켜진 서버면, 인증한 그 이메일의 토큰이어야 가입된다 (한 번 쓰면 폐기)
+        if (emailVerification != null) {
+            emailVerification.consume(request.email(), request.emailVerifyToken());
+        }
 
         Long userId = userRepository.insert(
                 request.loginId(),
                 encoder.encode(request.password()),
-                request.nickname(),
+                nickname,
                 request.email(),
                 request.majorType());
         // role 은 DB 기본값 'USER' 로 들어간다 (USERS.role) — 회원가입으로 ADMIN 을 만들 수 없다
@@ -121,5 +156,21 @@ public class AuthService {
             return new LoginIdCheck(id, false, "아이디는 영문, 숫자, 밑줄(_)로 4~20자여야 합니다.");
         boolean taken = userRepository.existsByLoginId(id);
         return new LoginIdCheck(id, !taken, taken ? "이미 사용 중인 아이디입니다." : "사용할 수 있는 아이디입니다.");
+    }
+
+    /** [용성 · 12-05] 닉네임 중복 확인 결과. available = 지금 가입(또는 변경)에 쓸 수 있는가 */
+    public record NicknameCheck(String nickname, boolean available, String message) {
+    }
+
+    /**
+     * 비어 있지 않고 50자 이하이며 다른 회원이 쓰지 않으면 사용할 수 있다.
+     * @param excludeUserId 마이페이지에서 본인 닉네임을 다시 확인할 때 본인은 제외 (가입 화면은 null)
+     */
+    public NicknameCheck checkNickname(String nickname, Long excludeUserId) {
+        String name = nickname == null ? "" : nickname.strip();
+        if (name.isEmpty()) return new NicknameCheck(name, false, "닉네임을 입력해 주세요.");
+        if (name.length() > 50) return new NicknameCheck(name, false, "닉네임은 50자 이하여야 합니다.");
+        boolean taken = userRepository.existsByNickname(name, excludeUserId);
+        return new NicknameCheck(name, !taken, taken ? "이미 사용 중인 닉네임입니다." : "사용할 수 있는 닉네임입니다.");
     }
 }

@@ -10,8 +10,6 @@ import com.passpace.constant.ExamType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -26,7 +24,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -566,120 +563,5 @@ public class CertInfoCollectService {
             log.warn("수집 결과 파일 저장 실패: {}", e.getMessage());
         }
         lines.forEach(l -> log.info("자격증 정보 수집: {}", l));
-    }
-
-    /**
-     * [12-03] 추가 후보 자격증의 일정·자격정보 API 조회 시험. DB 에 쓰지 않는다.
-     * 실행: collect-data/certinfo/apicheck.txt 파일(내용 무관) → 결과 apicheck-result.txt
-     */
-    synchronized void apiCheck() {
-        List<String> out = new ArrayList<>();
-        out.add("# 후보 자격증 API 조회 시험 " + LocalDateTime.now());
-        if (serviceKey.isEmpty()) out.add("공공데이터 인증키 없음");
-        List<String> names = List.of("정보처리산업기사", "사무자동화산업기사", "웹디자인개발기능사", "컴퓨터그래픽기능사", "정보처리기능사", "정보보안기사");
-        Map<String, String> found = new LinkedHashMap<>();
-        int now = LocalDate.now().getYear();
-        for (String grd : List.of("30", "31", "32", "33", "40", "41", "42", "43", "50")) {
-            try {
-                String xml = get(PASS_RATE_URL + "?serviceKey=" + key() + "&baseYY=" + (now - 1) + "&grdCd=" + grd + "&numOfRows=3000");
-                Matcher it = Pattern.compile("<item>(.*?)</item>", Pattern.DOTALL).matcher(xml);
-                int n = 0;
-                String grdNm = "";
-                Map<String, Integer> rows = new LinkedHashMap<>();
-                while (it.find()) {
-                    Map<String, String> f = new LinkedHashMap<>();
-                    Matcher kv = Pattern.compile("<(\\w+)>([^<]*)</\\1>").matcher(it.group(1));
-                    while (kv.find()) f.put(kv.group(1), kv.group(2).trim());
-                    n++;
-                    grdNm = f.getOrDefault("grdNm", grdNm);
-                    String nm = f.getOrDefault("jmFldNm", "");
-                    if (names.contains(nm) && f.get("jmCd") != null) {
-                        found.put(nm, f.get("jmCd"));
-                        rows.merge(nm + "(" + f.get("jmCd") + ")", 1, Integer::sum);
-                    }
-                }
-                out.add("합격률 API " + (now - 1) + "년 grdCd=" + grd + ": " + n + "행 " + grdNm + (rows.isEmpty() ? "" : " / 후보 " + rows));
-            } catch (Exception e) {
-                out.add("합격률 API grdCd=" + grd + ": 실패 " + e.getClass().getSimpleName());
-            }
-        }
-        found.putIfAbsent("정보처리산업기사", "2290");
-        found.putIfAbsent("사무자동화산업기사", "2193");
-        for (Map.Entry<String, String> e : found.entrySet()) {
-            String label = e.getKey() + "(" + e.getValue() + ")";
-            try {
-                String xml = get(INFO_URL + "?serviceKey=" + key() + "&jmCd=" + e.getValue());
-                Files.createDirectories(dir.resolve("raw"));
-                Files.writeString(dir.resolve("raw").resolve("apicheck_info_" + e.getValue() + ".xml"), xml, StandardCharsets.UTF_8);
-                int items = xml.split("<item>", -1).length - 1;
-                out.add(label + " 자격정보: " + xml.length() + "자, 항목 " + items + "개, 검정방법 " + xml.contains("검정방법") + ", 합격기준 " + xml.contains("합격기준"));
-            } catch (Exception ex) {
-                out.add(label + " 자격정보: 실패 " + ex.getClass().getSimpleName());
-            }
-            for (int y = now; y <= now + 1; y++) {
-                try {
-                    List<ExamScheduleItem> items = scheduleClient.fetch(y, e.getValue());
-                    StringBuilder sb = new StringBuilder(label + " 일정 " + y + "년: " + items.size() + "건");
-                    for (ExamScheduleItem i : items)
-                        sb.append(" | ").append(i.roundNo()).append("회 ").append(i.examType()).append(" ").append(i.examStart());
-                    out.add(sb.toString());
-                } catch (Exception ex) {
-                    out.add(label + " 일정 " + y + "년: 실패 " + ex.getClass().getSimpleName());
-                }
-            }
-        }
-        try {
-            String raw = dataqSchedule.latestRawData();
-            if (raw == null) out.add("데이터 자격검정 API: 인증키 없음");
-            else {
-                Map<String, List<String>> byName = new java.util.TreeMap<>();
-                int total = 0;
-                for (JsonNode d : objectMapper.readTree(raw).path("data")) {
-                    total++;
-                    String day = d.path("시험일").asText("");
-                    if (day.compareTo(String.valueOf(now)) < 0) continue;
-                    byName.computeIfAbsent(d.path("시험명").asText("") + " / " + d.path("시험구분").asText(""), k -> new ArrayList<>())
-                            .add(d.path("회차").asText("") + "회 " + day);
-                }
-                out.add("데이터 자격검정 API: 전체 " + total + "행, " + now + "년 이후 시험명별 ↓");
-                byName.forEach((k, v) -> out.add("  " + k + ": " + v.size() + "건 " + v));
-            }
-        } catch (Exception ex) {
-            out.add("데이터 자격검정 API: 실패 " + ex.getClass().getSimpleName());
-        }
-        try {
-            Files.createDirectories(dir);
-            Files.write(dir.resolve("apicheck-result.txt"), out, StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            log.warn("API 조회 시험 결과 저장 실패: {}", ex.getMessage());
-        }
-    }
-
-    /** collect-data/certinfo/collect.txt 가 생기면 한 번 실행 (토큰 없이 실행하기 위함) */
-    @EventListener(ApplicationReadyEvent.class)
-    public void startTriggerWatcher() {
-        Thread w = new Thread(() -> {
-            Path trigger = dir.resolve("collect.txt");
-            while (true) {
-                try {
-                    Thread.sleep(10_000L);
-                    if (Files.exists(trigger)) {
-                        Files.move(trigger, trigger.resolveSibling("collect.done"), StandardCopyOption.REPLACE_EXISTING);
-                        collect();
-                    }
-                    Path check = dir.resolve("apicheck.txt");
-                    if (Files.exists(check)) {
-                        Files.move(check, check.resolveSibling("apicheck.done"), StandardCopyOption.REPLACE_EXISTING);
-                        apiCheck();
-                    }
-                } catch (InterruptedException e) {
-                    return;
-                } catch (Exception e) {
-                    log.warn("자격증 정보 수집 신호 처리 실패: {}", e.getMessage());
-                }
-            }
-        }, "certinfo-collect-trigger");
-        w.setDaemon(true);
-        w.start();
     }
 }

@@ -8,6 +8,7 @@ import com.passpace.dto.collect.CollectDtos.RecoveryReport;
 import com.passpace.dto.collect.CollectDtos.ResetReport;
 import com.passpace.dto.collect.ManualScheduleResult;
 import com.passpace.repository.DbStatusChecker;
+import com.passpace.repository.JdbcAdminResultQuery;
 import com.passpace.repository.JdbcCollectDataQuery;
 import com.passpace.service.CertInfoCollectService;
 import com.passpace.service.ManualCertDataService;
@@ -16,6 +17,7 @@ import com.passpace.service.ExamCollectService;
 import com.passpace.service.NaverSearchReviewCollectService;
 import com.passpace.service.ReviewCollectService;
 import com.passpace.service.ReviewRejudgeService;
+import com.passpace.service.ReviewUpdatePipeline;
 import com.passpace.service.SqldScheduleCollectService;
 import com.passpace.service.StudyReferenceAggregator;
 import com.passpace.service.SubjectMentionBackfillService;
@@ -58,7 +60,7 @@ import java.util.function.Supplier;
  *   reference        start                      참고 학습시간 재집계
  *   sync             start                      시험일정 + 자격증 정보 수집 (target)
  *
- * ※ 화면(HTML)은 PageController 가 GET /admin/collect 로 돌려주고, 화면의 버튼이 아래 API 를 부른다.
+ * ※ 화면은 앱(passpace-app-full)의 관리자 화면이 아래 API 를 부른다. (웹 관리자 화면은 12-06 삭제)
  * ※ [JWT] SecurityConfig 의 .requestMatchers("/admin/**").hasRole("ADMIN") 한 줄이 막는다.
  *         → 토큰 없음 401, USER 토큰 403, ADMIN 토큰만 통과 (Controller 안에는 검사 코드가 없다)
  * ※ 응답은 모두 ResponseUtil.SUCCESS(...) → {"status":"SUCCESS","code":200,"data":...}
@@ -85,6 +87,18 @@ public class CollectAdminController {
     private final ReviewRejudgeService rejudgeService;
     private final CertInfoCollectService certInfoCollectService;
     private final ManualCertDataService manualCertData;
+    private ReviewUpdatePipeline updatePipeline;   // [용성 · 12-06] 후기 업데이트 묶음
+    private JdbcAdminResultQuery resultQuery;      // [용성 · 12-06] 관리자 결과 탭 (LLM 정제 결과 · 참고 학습시간)
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setUpdatePipeline(ReviewUpdatePipeline updatePipeline) {
+        this.updatePipeline = updatePipeline;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setResultQuery(JdbcAdminResultQuery resultQuery) {
+        this.resultQuery = resultQuery;
+    }
 
     public CollectAdminController(ExamCollectService examCollectService, ReviewCollectService reviewCollectService,
                                   StudyReferenceAggregator referenceAggregator,
@@ -129,10 +143,15 @@ public class CollectAdminController {
      *   all             위 다섯 가지를 한 번에 (키: db, summary, byCert, recovery, rejudgeTargets)
      *   home            [12-04] 관리자 홈 화면이 한 번에 받는 묶음: db, summary, jobs(작업 4종 상태),
      *                   rejudgeTargets, validByCert(자격증별 유효 합격 후기), recentRuns(최근 실행 기록)
+     *   llm             [12-06] LLM 정제 결과: available, enabled, remaining(남은 대상), runLimit(한 번 실행 최대),
+     *                   results(결과별 건수), inputTokens, outputTokens, lastProcessedAt, byCert(자격증별 팁·난이도 수)
+     *                   certId 를 주면 그 자격증의 과목별 공부 팁 (과목당 최대 20개)
+     *   reference       [12-06] 저장된 참고 학습시간 (다시 계산하지 않음. 다시 계산은 POST /jobs/reference/start)
      */
-    @Operation(summary = "수집 현황", description = "part = home | all | db | summary | by-cert | recovery | rejudge-targets")
+    @Operation(summary = "수집 현황",
+            description = "part = home | all | db | summary | by-cert | recovery | rejudge-targets | llm(certId) | reference")
     @GetMapping("/overview/{part}")
-    public ResponseEntity<?> overview(@PathVariable String part) {
+    public ResponseEntity<?> overview(@PathVariable String part, @RequestParam(required = false) Long certId) {
         return ResponseUtil.SUCCESS(switch (part) {
             case "db" -> dbStatusChecker.check();
             case "summary" -> collectDataQuery.summary();
@@ -140,6 +159,8 @@ public class CollectAdminController {
             case "recovery" -> recovery();
             case "rejudge-targets" -> rejudgeService.targetCounts();   // 네트워크 요청 없음, DB 만 센다
             case "home" -> home();
+            case "llm" -> certId != null ? resultQuery.llmTips(certId, 20) : llmOverview();
+            case "reference" -> resultQuery.reference();
             case "all" -> {
                 Map<String, Object> all = new LinkedHashMap<>();
                 all.put("db", dbStatusChecker.check());
@@ -149,7 +170,7 @@ public class CollectAdminController {
                 all.put("rejudgeTargets", rejudgeService.targetCounts());
                 yield all;
             }
-            default -> throw unknown("part", part, "home, all, db, summary, by-cert, recovery, rejudge-targets");
+            default -> throw unknown("part", part, "home, all, db, summary, by-cert, recovery, rejudge-targets, llm, reference");
         });
     }
 
@@ -167,6 +188,15 @@ public class CollectAdminController {
         m.put("rejudgeTargets", rejudgeService.targetCounts());
         m.put("validByCert", collectDataQuery.validByCert());
         m.put("recentRuns", collectDataQuery.recentRuns());
+        return m;
+    }
+
+    /** [12-06] 정제 탭·결과 탭: 저장된 LLM 결과 + 지금 서버에서 LLM 을 쓸 수 있는지 · 남은 대상 · 한 번 실행 최대 건수 */
+    private Map<String, Object> llmOverview() {
+        Map<String, Object> m = new LinkedHashMap<>(resultQuery.llmSummary());
+        m.put("enabled", rejudgeService.llmEnabled());
+        m.put("remaining", Boolean.TRUE.equals(m.get("available")) ? rejudgeService.llmRemaining() : 0);
+        m.put("runLimit", updatePipeline.llmRunLimit());
         return m;
     }
 
@@ -269,7 +299,7 @@ public class CollectAdminController {
      *   reset            크롤링 후기 초기화 미리보기 (삭제 예정 건수만, 지우지 않음) (예전 GET /reviews/reset)
      */
     @Operation(summary = "수집 작업 상태",
-            description = "job = reviews | naver | rejudge | subject-backfill | reset")
+            description = "job = reviews | naver | rejudge | subject-backfill | reset | update")
     @GetMapping("/jobs/{job}")
     public ResponseEntity<?> jobStatus(@PathVariable String job) {
         return ResponseUtil.SUCCESS(switch (job) {
@@ -278,7 +308,8 @@ public class CollectAdminController {
             case "rejudge" -> rejudgeService.status();
             case "subject-backfill" -> subjectBackfill.status();
             case "reset" -> reviewCollectService.resetCrawledReviews(false);
-            default -> throw unknown("job", job, "reviews, naver, rejudge, subject-backfill, reset");
+            case "update" -> updatePipeline.status();   // [용성 · 12-06] 후기 업데이트 단계별 진행
+            default -> throw unknown("job", job, "reviews, naver, rejudge, subject-backfill, reset, update");
         });
     }
 
@@ -289,11 +320,12 @@ public class CollectAdminController {
      *   rejudge/start           mode(NAVER_BLOG / NO_TIME) · limit(기본 20)
      *   subject-backfill/start  limit(기본 30)
      *   reset/start             confirm = "초기화" 를 정확히 넣어야 삭제한다
+     *   update/start            scope = collect | refine | all(기본) · llm = false 면 LLM 정제 건너뜀
      *   sync/start              target = ALL(기본) | MANUAL | EXAM | SQLD | DATAQ | CERT_INFO
      */
     @Operation(summary = "수집 작업 실행",
             description = "reviews: start·cancel·discover·preview / naver: start·cancel / rejudge: start·cancel / "
-                    + "subject-backfill: start·auto·stop / reset: start / reference: start / sync: start")
+                    + "subject-backfill: start·auto·stop / reset: start / reference: start / sync: start / update: start(scope=collect|refine|all, llm=false)·cancel")
     @PostMapping("/jobs/{job}/{action}")
     public ResponseEntity<?> runJob(@PathVariable String job, @PathVariable String action,
                                     @RequestParam Map<String, String> p) {
@@ -321,9 +353,14 @@ public class CollectAdminController {
             case "reference/start" -> referenceAggregator.refreshAll();
             // [12-03] 시험일정 + 자격증 정보
             case "sync/start" -> sync(p.getOrDefault("target", "ALL"));
+            // [용성 · 12-06] 후기 업데이트: 찾기 → 네이버 → 본문 판정 → LLM 정제(켜진 서버만) → 과목 정리 → 집계
+            //   scope = collect(①② 수집) | refine(③~⑥ 정리) | all(기본, 6단계). llm=false 면 ④ LLM 정제를 건너뜀
+            case "update/start" -> updatePipeline.start(p.getOrDefault("scope", ReviewUpdatePipeline.SCOPE_ALL),
+                    !"false".equalsIgnoreCase(p.get("llm")));
+            case "update/cancel" -> updatePipeline.cancel();
             default -> throw unknown("job/action", job + "/" + action,
                     "reviews/start·cancel·discover·preview, naver/start·cancel, rejudge/start·cancel, "
-                            + "subject-backfill/start·auto·stop, reset/start, reference/start, sync/start");
+                            + "subject-backfill/start·auto·stop, reset/start, reference/start, sync/start, update/start·cancel");
         });
     }
 

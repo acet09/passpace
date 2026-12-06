@@ -28,6 +28,10 @@ server:
       timeout: 60m
 
 passpace:
+  auth:
+    # [용성 · 12-06] 회원가입 이메일 인증 (true 면 6자리 코드 메일 인증 후 가입). 메일 계정(spring.mail)은 application-local.yml 에만 둔다
+    # 끄면(false) 인증 없이 가입된다 → 도커 서버·시연 zip 은 false 유지
+    email-verify: false
   certification-code: "1320"          # 정보처리기사 종목코드 (CERTIFICATIONS.source_exam_code)
 
   # [용성] 수집 설정
@@ -47,9 +51,19 @@ passpace:
     tistory-rss-max: 400               # 수집 1회에 읽을 티스토리 블로그 RSS 최대 수 (같은 블로그는 24시간에 한 번)
     data-dir: collect-data             # 수집 이력·초기화 직전 기록 파일 폴더 (서버 실행 폴더 기준, 본문 없음)
     author-salt: "passpace-default-salt"  # 작성자 해시용. 팀 실제 값은 application-local.yml 에 (공유 저장소에 올리지 않음)
+    # [용성 · 12-06] 후기 LLM 보정 (관리자 재판정 mode=LLM_REFINE). 동건 상담용 passpace.claude 와 키·모델을 따로 쓴다
+    llm:
+      enabled: false                    # true 로 켜야 동작. 꺼져 있거나 키가 없으면 재판정은 규칙 추출만 쓴다
+      api-key: ${PASSPACE_COLLECT_LLM_API_KEY:}   # 키는 환경변수 또는 application-local.yml 에만 (저장소에 올리지 않음)
+      model: claude-haiku-5-5           # 모든 대상 후기
+      recheck-mode: RETRY               # 근거가 틀린 답(값 2개 이상 버림·형식 오류): RETRY=같은 모델에 버린 이유를 알려 주고 한 번 더 / UPPER=recheck-model 로 다시 / OFF=다시 묻지 않음
+      recheck-model: claude-sonnet-5-5  # recheck-mode 가 UPPER 일 때만 쓴다
+      per-cert-cap: 150                 # 자격증마다 LLM 으로 볼 최대 후기 수 (처리한 것 포함). 통계에 쓰이는 후기는 상한 없이 먼저 본다
+      max-tokens: 2000
+      timeout-seconds: 60
 
   # [JWT] 관리자 비밀번호(passpace.admin.password)는 없앴다.
-  #       관리자 = USERS.role 이 'ADMIN' 인 회원 (db/02_seed.sql 맨 아래 UPDATE 한 줄로 지정)
+  #       관리자 = USERS.role 이 'ADMIN' 인 회원 (db/02_data.sql 의 USERS 데이터에서 role='ADMIN' 으로 지정)
 
   # [동건] 외부 LLM(Claude API) 설정 — 예전 로컬 LLM(Ollama)을 대신한다
   claude:
@@ -72,7 +86,7 @@ passpace:
 jwt:
   issuer: passpace
   # 서명 열쇠 (Base64 글자, 32바이트 이상). 이 값을 아는 사람은 누구나 "진짜 토큰"을 만들 수 있다.
-  #  - 개발용 기본값만 여기 둔다. 실제 값은 환경변수 JWT_SECRET 또는 application-local.yml 에 (저장소에 올리지 않음)
+  #  - 기본값 없음(필수). 환경변수 JWT_SECRET 또는 application-local.yml 에 둔다 (저장소에 올리지 않음). 없으면 서버가 안 뜬다
   #  - 새 값 만들기: jshell 에서 var b = new byte[32]; new java.security.SecureRandom().nextBytes(b); java.util.Base64.getEncoder().encodeToString(b)
   #  - 바꾸면 그동안 발급된 토큰은 전부 무효 → 모두 다시 로그인
   secret: ${JWT_SECRET}
@@ -82,4 +96,4 @@ logging:
   level:
     com.passpace: INFO
   file:
-    name: logs/passpace.log   # 오류 원인을 파일로도 남김 (C:\dev\passpace-merged\logs) - .gitignore 대상
+    name: logs/passpace.log   # 오류 원인을 파일로도 남김 (서버 실행 폴더 기준 logs/) - .gitignore 대상
