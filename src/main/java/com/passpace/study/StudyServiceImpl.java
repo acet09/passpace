@@ -245,7 +245,61 @@ public class StudyServiceImpl implements StudyService {
         long[] tasks = repository.countTasksAndCompleted(userId, startDate, endDate);
         Double completionRate = tasks == null || tasks[0] <= 0 ? null
                 : Math.round(tasks[1] * 1000.0 / tasks[0]) / 10.0;
-        return new StudyStatsResponse(selected, startDate, endDate, SEOUL.getId(), total, daily, completionRate);
+        return new StudyStatsResponse(selected, startDate, endDate, SEOUL.getId(), total, daily, completionRate,
+                bySubject(repository.findSubjectDayTotals(userId, startDate, endDate)));
+    }
+
+    static final String UNLINKED_SUBJECT = "과목 미연결";
+    static final String UNNAMED_SUBJECT = "과목 이름 없음";
+
+    /**
+     * [12-05] 날짜·과목별 합계를 과목별로 묶는다 (예전에는 앱이 기록을 전부 내려받아 같은 규칙으로 묶었다).
+     *  - 과목 번호가 있으면 번호로, 없으면 이름으로 묶는다. 이름도 없으면 "과목 미연결"(할 일 없음)·"과목 이름 없음".
+     *  - 많은 순, 같으면 이름 순.
+     */
+    static List<StudyDtos.SubjectStudyMinutes> bySubject(List<StudyDtos.SubjectDayTotal> rows) {
+        class Group {
+            Long subjectId;
+            String name;
+            boolean linked;
+            String certification;
+            boolean mixedCertification;
+            long minutes;
+            final java.util.TreeMap<LocalDate, Long> days = new java.util.TreeMap<>();
+        }
+        var groups = new java.util.LinkedHashMap<String, Group>();
+        for (StudyDtos.SubjectDayTotal row : rows) {
+            if (row.durationMinutes() <= 0) continue;
+            String label = row.subjectName() != null ? row.subjectName()
+                    : !row.taskLinked() && row.subjectId() == null ? UNLINKED_SUBJECT : UNNAMED_SUBJECT;
+            String key = row.subjectId() != null ? "id:" + row.subjectId() : "name:" + label;
+            Group g = groups.get(key);
+            if (g == null) {
+                g = new Group();
+                g.subjectId = row.subjectId();
+                g.name = label;
+                g.linked = row.taskLinked();
+                g.certification = row.certificationName();
+                groups.put(key, g);
+            } else {
+                if (row.subjectName() != null && (UNNAMED_SUBJECT.equals(g.name) || UNLINKED_SUBJECT.equals(g.name)))
+                    g.name = row.subjectName();
+                g.linked |= row.taskLinked();
+                if (!java.util.Objects.equals(g.certification, row.certificationName())) g.mixedCertification = true;
+            }
+            g.minutes = Math.addExact(g.minutes, row.durationMinutes());
+            g.days.merge(row.studyDate(), row.durationMinutes(), Long::sum);
+        }
+        List<StudyDtos.SubjectStudyMinutes> result = new ArrayList<>();
+        for (Group g : groups.values()) {
+            List<DailyStudyMinutes> days = new ArrayList<>();
+            g.days.forEach((date, minutes) -> days.add(new DailyStudyMinutes(date, minutes)));
+            result.add(new StudyDtos.SubjectStudyMinutes(g.subjectId, g.name, g.linked,
+                    g.mixedCertification ? null : g.certification, g.minutes, days));
+        }
+        result.sort(java.util.Comparator.comparingLong(StudyDtos.SubjectStudyMinutes::durationMinutes).reversed()
+                .thenComparing(StudyDtos.SubjectStudyMinutes::name));
+        return result;
     }
 
     private void verifyUser(long userId, MajorType authenticatedMajor, boolean lock) {

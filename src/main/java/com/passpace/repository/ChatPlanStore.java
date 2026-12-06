@@ -38,9 +38,118 @@ public class ChatPlanStore {
 
     /** 마이페이지 표시용 할 일 한 줄 */
     public record Task(LocalDate date, String certificationName, String subjectName, int minutes, long taskId,
-                       LocalDate carriedFromDate, int doneMinutes, boolean completed) {
+                       LocalDate carriedFromDate, int doneMinutes, boolean completed,
+                       // [12-05] 같은 과목의 다른 분량에서 넘쳐서 넘어온 시간(분). withCarry(...) 가 채운다.
+                       int carriedInMinutes) {
         public Task(LocalDate date, String certificationName, String subjectName, int minutes, long taskId) {
-            this(date, certificationName, subjectName, minutes, taskId, null, 0, false);
+            this(date, certificationName, subjectName, minutes, taskId, null, 0, false, 0);
+        }
+
+        public Task(LocalDate date, String certificationName, String subjectName, int minutes, long taskId,
+                    LocalDate carriedFromDate, int doneMinutes, boolean completed) {
+            this(date, certificationName, subjectName, minutes, taskId, carriedFromDate, doneMinutes, completed, 0);
+        }
+
+        /**
+         * [12-05] 진행한 것으로 인정하는 시간(분). 앱은 이 값을 그대로 쓴다 (따로 계산하지 않는다).
+         * 조기 완료면 배정 시간 전부, 아니면 (이 할 일의 기록 + 같은 과목에서 넘어온 시간)을 배정 시간까지만 센다.
+         */
+        @com.fasterxml.jackson.annotation.JsonProperty("creditedMinutes")
+        public int creditedMinutes() {
+            return completed ? minutes : Math.min(minutes, Math.max(0, doneMinutes) + Math.max(0, carriedInMinutes));
+        }
+
+        /**
+         * [12-05] 다른 날짜에서 옮겨 온 할 일의 종류 (옮기지 않았으면 null).
+         *  PULLED_AHEAD    뒤 날짜의 분량을 앞으로 당겨 옴 ("다음 분량 미리 하기")
+         *  BROUGHT_FORWARD 앞 날짜의 분량을 뒤로 옮겨 옴 (밀린 분량을 오늘로 가져온 경우 등)
+         */
+        @com.fasterxml.jackson.annotation.JsonProperty("moveKind")
+        public String moveKind() {
+            if (carriedFromDate == null || date == null || carriedFromDate.equals(date)) return null;
+            return carriedFromDate.isAfter(date) ? "PULLED_AHEAD" : "BROUGHT_FORWARD";
+        }
+    }
+
+    /**
+     * [12-05] 넘친 공부 시간 넘기기. 한 할 일에 배정 시간보다 많이 기록하면(60분 배정에 90분 기록 등),
+     * 넘친 시간은 같은 계획·같은 과목(자격증 + 과목 이름)의 아직 다 채우지 못한 다른 할 일로 넘어간다.
+     *  - 날짜가 빠른 할 일부터 채운다 (날짜 → 할 일 번호 순, 날짜 없는 할 일은 맨 뒤). 받은 목록의 순서와 상관없다.
+     *  - 조기 완료한 할 일은 이미 다 한 것으로 치므로 받지 않는다. 기록이 배정보다 많을 때만 그 차이를 내준다.
+     *  - 과목이 다르면 섞지 않는다. 줄 곳이 없어 남은 시간은 버린다 (어느 할 일도 배정 시간을 넘겨 인정하지 않는다).
+     * 서버의 모든 합계(밀린 학습·재편성·상담의 학습 현황)와 앱이 이 결과 하나를 쓴다.
+     *
+     * @return 받은 목록과 같은 순서의 목록 (carriedInMinutes 만 채워진다)
+     */
+    public static List<Task> withCarry(List<Task> tasks) {
+        Map<String, Integer> pool = new java.util.HashMap<>();
+        for (Task t : tasks) {
+            int excess = Math.max(0, t.doneMinutes()) - Math.max(0, t.minutes());
+            if (excess > 0) pool.merge(subjectKey(t), excess, Integer::sum);
+        }
+        if (pool.isEmpty() && tasks.stream().allMatch(t -> t.carriedInMinutes() == 0)) return tasks;
+        // 채우는 순서: 날짜 → 할 일 번호. 미루기·당기기로 날짜가 바뀌어도 늘 "가장 빠른 분량부터" 채운다.
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < tasks.size(); i++) order.add(i);
+        order.sort(java.util.Comparator.comparing((Integer i) -> tasks.get(i).date(),
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                .thenComparingLong(i -> tasks.get(i).taskId()));
+        Task[] result = new Task[tasks.size()];
+        for (int i : order) {
+            Task t = tasks.get(i);
+            int room = t.completed() ? 0 : Math.max(0, t.minutes()) - Math.max(0, t.doneMinutes());
+            int left = pool.getOrDefault(subjectKey(t), 0);
+            int given = Math.max(0, Math.min(room, left));
+            if (given > 0) pool.put(subjectKey(t), left - given);
+            result[i] = given == t.carriedInMinutes() ? t : new Task(t.date(), t.certificationName(), t.subjectName(),
+                    t.minutes(), t.taskId(), t.carriedFromDate(), t.doneMinutes(), t.completed(), given);
+        }
+        return List.of(result);
+    }
+
+    private static String subjectKey(Task t) {
+        return t.certificationName() + "|" + t.subjectName();
+    }
+
+    /**
+     * [12-05] 진행한 것으로 인정하는 시간(분)의 합. tasks 는 withCarry(...) 를 거친 목록이어야 한다.
+     *
+     * @param beforeExclusive 이 날짜 전에 배정된 할 일만 (null 이면 전부)
+     */
+    public static int credited(List<Task> tasks, LocalDate beforeExclusive) {
+        int sum = 0;
+        for (Task t : tasks) {
+            if (t.minutes() <= 0) continue;
+            if (beforeExclusive != null && (t.date() == null || !t.date().isBefore(beforeExclusive))) continue;
+            sum += t.creditedMinutes();
+        }
+        return sum;
+    }
+
+    /** 밀린 지 이 날수 이상이면 하루에 몰아서 하기 어렵다고 보고 "남은 날에 다시 나누기"를 먼저 권한다. */
+    public static final int OVERDUE_STALE_DAYS = 3;
+
+    /**
+     * [12-05] 밀린 학습 (예전에는 앱이 계획을 훑어 직접 판단했다).
+     *  taskIds          오늘 전에 배정됐는데 다 인정받지 못한 할 일 (오래된 날짜부터)
+     *  remainingMinutes 그 할 일들의 남은 시간 합
+     *  days             가장 오래 밀린 할 일이 며칠 지났는가
+     *  stale            days 가 OVERDUE_STALE_DAYS 이상인가 (다시 나누기 권장)
+     */
+    public record Overdue(List<Long> taskIds, int remainingMinutes, int days, boolean stale) {
+        public static Overdue of(List<Task> tasks, LocalDate today) {
+            List<Long> ids = new ArrayList<>();
+            int remaining = 0;
+            LocalDate oldest = null;
+            for (Task t : tasks) {
+                if (t.taskId() <= 0 || t.date() == null || !t.date().isBefore(today)
+                        || t.creditedMinutes() >= t.minutes()) continue;
+                ids.add(t.taskId());
+                remaining += t.minutes() - t.creditedMinutes();
+                if (oldest == null || t.date().isBefore(oldest)) oldest = t.date();
+            }
+            int days = oldest == null ? 0 : (int) java.time.temporal.ChronoUnit.DAYS.between(oldest, today);
+            return new Overdue(List.copyOf(ids), remaining, days, days >= OVERDUE_STALE_DAYS);
         }
     }
 
@@ -50,12 +159,6 @@ public class ChatPlanStore {
      * 완료 판단: 기록 시간 ≥ 배정 시간 이거나, 소화도 100 인 기록이 있다.
      */
     public static final int DIGESTED = 100;
-    private static final String COMPLETED_SQL = """
-            EXISTS (SELECT 1 FROM STUDY_SESSIONS d WHERE d.task_id = t.task_id AND d.user_id = t.user_id
-                    AND d.digestion_level >= 100)""";
-    private static final String DONE_SQL = """
-            COALESCE((SELECT SUM(s.actual_minutes) FROM STUDY_SESSIONS s
-                      WHERE s.task_id = t.task_id AND s.user_id = t.user_id), 0)""";
 
     /**
      * [12-02] 밀린 학습(오늘 전 날짜에 배정된 할 일)을 오늘로 가져온다. 원래 날짜는 carried_from_date 에 남긴다.
@@ -64,6 +167,10 @@ public class ChatPlanStore {
     @Transactional
     public void bringTaskToToday(long userId, long planId, long taskId, LocalDate today) {
         requireOwned(userId, planId);
+        // [12-05] 이미 다 한 분량(기록·조기 완료·같은 과목에서 넘어온 시간으로 채운 것)은 가져오지 않는다.
+        for (Task t : tasksOf(userId, planId))
+            if (t.taskId() == taskId && t.minutes() > 0 && t.creditedMinutes() >= t.minutes())
+                throw new IllegalArgumentException("이미 끝낸 학습 항목이에요.");
         int rows = jdbc.update("""
                 UPDATE STUDY_PLAN_DETAILS
                 SET carried_from_date = COALESCE(carried_from_date, scheduled_date), scheduled_date = ?
@@ -90,27 +197,9 @@ public class ChatPlanStore {
     }
 
     /**
-     * 조기 완료한 할 일에서 "하지 않았지만 한 것으로 치는" 시간(분)의 합: 배정 시간 − 기록 시간.
-     * 밀린 시간을 셀 때 기록 시간에 더한다 (조기 완료한 분량이 밀린 것으로 잡히지 않게).
-     *
-     * @param beforeExclusive 이 날짜 전에 배정된 할 일만 (null 이면 전부)
-     */
-    public int earlyCredit(long userId, long planId, LocalDate beforeExclusive) {
-        Integer sum = jdbc.queryForObject("""
-                SELECT COALESCE(SUM(GREATEST(0, t.estimated_minutes - """ + DONE_SQL + """
-                )), 0)
-                FROM STUDY_PLAN_DETAILS t
-                WHERE t.user_id = ? AND t.plan_id = ?
-                """ + " AND " + COMPLETED_SQL
-                + (beforeExclusive == null ? "" : " AND t.scheduled_date < ?"), Integer.class,
-                beforeExclusive == null ? new Object[]{userId, planId}
-                        : new Object[]{userId, planId, Date.valueOf(beforeExclusive)});
-        return sum == null ? 0 : sum;
-    }
-
-    /**
      * [12-03] 진행한 것으로 인정하는 시간(분)의 합. 앱의 진행률과 같은 규칙을 쓴다:
      *  - 할 일마다 배정 시간까지만 인정한다 (배정 60분에 120분을 기록해도 60분).
+     *  - [12-05] 넘친 시간은 같은 과목의 다른 할 일로 넘어간다 (withCarry).
      *  - 조기 완료한 할 일은 기록 시간과 상관없이 배정 시간만큼 인정한다 (3분만 해도 60분).
      *  - 할 일에 연결하지 않은 기록은 어느 과목의 진행인지 알 수 없어 넣지 않는다.
      * 밀린 시간 = 어제까지 배정된 시간 − 이 값. (예전에는 모든 기록의 합을 써서, 한 과목만 몰아서 하거나
@@ -119,37 +208,17 @@ public class ChatPlanStore {
      * @param beforeExclusive 이 날짜 전에 배정된 할 일만 (null 이면 전부)
      */
     public int creditedMinutes(long userId, long planId, LocalDate beforeExclusive) {
-        String sql = "SELECT COALESCE(SUM(CASE WHEN " + COMPLETED_SQL
-                + " THEN t.estimated_minutes ELSE LEAST(t.estimated_minutes, " + DONE_SQL + ") END), 0)"
-                + " FROM STUDY_PLAN_DETAILS t"
-                + " WHERE t.user_id = ? AND t.plan_id = ? AND t.estimated_minutes > 0"
-                + (beforeExclusive == null ? "" : " AND t.scheduled_date < ?");
-        Integer sum = jdbc.queryForObject(sql, Integer.class,
-                beforeExclusive == null ? new Object[]{userId, planId}
-                        : new Object[]{userId, planId, Date.valueOf(beforeExclusive)});
-        return sum == null ? 0 : sum;
-    }
-
-    /** "자격증|과목" → 조기 완료로 한 것으로 치는 시간(분). 재편성할 때 남은 양에서 뺀다. */
-    public Map<String, Integer> earlyCreditBySubject(long userId, long planId) {
-        Map<String, Integer> credit = new java.util.HashMap<>();
-        jdbc.query("""
-                SELECT t.study_category, t.subject_name,
-                       SUM(GREATEST(0, t.estimated_minutes - """ + DONE_SQL + """
-                )) AS minutes
-                FROM STUDY_PLAN_DETAILS t
-                WHERE t.user_id = ? AND t.plan_id = ?
-                """ + " AND " + COMPLETED_SQL + """
-                 GROUP BY t.study_category, t.subject_name
-                """, rs -> {
-            credit.put(rs.getString("study_category") + "|" + rs.getString("subject_name"), rs.getInt("minutes"));
-        }, userId, planId);
-        return credit;
+        return credited(tasksOf(userId, planId), beforeExclusive);
     }
 
     /** 저장된 챗봇 계획 */
     public record SavedPlan(long planId, String planName, int versionNo, LocalDate startDate, LocalDate endDate,
                             List<Task> tasks, boolean ai) {
+        /** [12-05] 오늘(한국 날짜) 기준 밀린 학습. 할 일은 날짜순으로 읽어 온다. */
+        @com.fasterxml.jackson.annotation.JsonProperty("overdue")
+        public Overdue overdue() {
+            return Overdue.of(tasks, com.passpace.util.KoreaClock.today());
+        }
     }
 
     /** 계획 목록 한 줄 (할 일은 빼고 요약만) */
@@ -244,8 +313,33 @@ public class ChatPlanStore {
     @Transactional
     public long save(long userId, PlanResponse plan, Map<String, Long> subjectIds, boolean activate,
                      Map<Integer, Integer> dayCaps, boolean manual, String customName) {
+        return save(userId, plan, subjectIds, activate, dayCaps, manual, customName, null);
+    }
+
+    /** 미리보기에서 비교한 "쓰던 계획"이 그사이 바뀌어 저장하지 않았다. */
+    public static class PlanChangedException extends RuntimeException {
+        public PlanChangedException() {
+            super("사용 중인 계획이 바뀌었어요. 최신 변경 내용을 확인한 뒤 다시 저장해 주세요.");
+        }
+    }
+
+    /**
+     * @param compared 미리보기에서 비교한 쓰던 계획("계획번호:판번호", 없었으면 "none"). 바로 사용할 때 지금의
+     *                 쓰던 계획과 다르면 저장하지 않는다 (PlanChangedException). 확인은 사용자 잠금 안에서 한다
+     *                 → 확인과 저장 사이에 다른 저장이 끼어들지 못한다. null·빈 값이면 확인하지 않는다.
+     */
+    @Transactional
+    public long save(long userId, PlanResponse plan, Map<String, Long> subjectIds, boolean activate,
+                     Map<Integer, Integer> dayCaps, boolean manual, String customName, String compared) {
         if (plan.days().isEmpty()) throw new IllegalArgumentException("저장할 날짜별 계획이 없습니다.");
         lockOwner(userId);
+        if (activate && compared != null && !compared.isBlank()) {
+            List<String> now = jdbc.query("""
+                    SELECT CONCAT(plan_id, ':', version_no) FROM STUDY_PLANS
+                    WHERE user_id = ? AND plan_type = ? AND status = 'ACTIVE' ORDER BY plan_id DESC LIMIT 1
+                    """, (rs, n) -> rs.getString(1), userId, PLAN_TYPE);
+            if (!compared.equals(now.isEmpty() ? "none" : now.get(0))) throw new PlanChangedException();
+        }
         if (activate)
             jdbc.update("UPDATE STUDY_PLANS SET status = 'REPLACED' WHERE user_id = ? AND plan_type = ? AND status = 'ACTIVE'",
                     userId, PLAN_TYPE);
@@ -439,24 +533,6 @@ public class ChatPlanStore {
         return done;
     }
 
-    /** [12-02] 그날의 할 일 한 줄: key = "자격증|과목", done = 그 할 일에 연결해 기록한 시간(분) */
-    public record DayTask(long taskId, String key, int minutes, int done) {
-    }
-
-    /** [12-02] 계획에서 그날 배정된 할 일과 각각의 기록 시간 */
-    public List<DayTask> tasksOn(long userId, long planId, LocalDate date) {
-        return jdbc.query("""
-                SELECT t.task_id, t.study_category, t.subject_name, t.estimated_minutes,
-                       COALESCE((SELECT SUM(s.actual_minutes) FROM STUDY_SESSIONS s
-                                 WHERE s.task_id = t.task_id AND s.user_id = t.user_id), 0) AS done
-                FROM STUDY_PLAN_DETAILS t
-                WHERE t.user_id = ? AND t.plan_id = ? AND t.scheduled_date = ?
-                ORDER BY t.task_id
-                """, (rs, n) -> new DayTask(rs.getLong("task_id"),
-                rs.getString("study_category") + "|" + rs.getString("subject_name"),
-                rs.getInt("estimated_minutes"), rs.getInt("done")), userId, planId, Date.valueOf(date));
-    }
-
     /**
      * [12-02] 재편성할 때 오늘 분량을 새 계획으로 그대로 옮긴다: 그날의 할 일을 새 계획에 복사하고,
      * 그 할 일에 연결돼 있던 학습기록도 새 할 일로 옮긴다 → 오늘 공부한 것이 새 계획의 오늘 진행률에 그대로 보인다.
@@ -493,6 +569,20 @@ public class ChatPlanStore {
             jdbc.update("UPDATE STUDY_PLANS SET start_date = LEAST(start_date, ?) WHERE plan_id = ? AND user_id = ?",
                     Date.valueOf(date), toPlanId, userId);
         return ids.size();
+    }
+
+    /**
+     * [12-05] 재편성 수락: 새 계획 저장과 오늘 분량·오늘 기록 옮기기를 한 트랜잭션으로 한다
+     * (예전에는 따로 불러서, 옮기기가 실패하면 새 계획만 남고 오늘 한 기록이 예전 계획에 남았다).
+     *
+     * @param carryDate 그날의 할 일과 기록을 fromPlanId 에서 새 계획으로 옮긴다. null 이면 옮기지 않는다.
+     */
+    @Transactional
+    public long saveReplan(long userId, PlanResponse plan, Map<String, Long> subjectIds, Map<Integer, Integer> dayCaps,
+                           boolean manual, String name, long fromPlanId, LocalDate carryDate) {
+        long planId = save(userId, plan, subjectIds, true, dayCaps, manual, name, null);
+        if (carryDate != null) carryTasks(userId, fromPlanId, planId, carryDate);
+        return planId;
     }
 
     /** 이 계획의 재편성 추천을 최근 days 일 안에 거절했는가 (그동안은 다시 묻지 않는다) */
@@ -554,7 +644,13 @@ public class ChatPlanStore {
                 userId, PLAN_TYPE);
         if (plans.isEmpty()) return null;
         SavedPlan p = plans.get(0);
-        List<Task> tasks = jdbc.query("""
+        return new SavedPlan(p.planId(), p.planName(), p.versionNo(), p.startDate(), p.endDate(),
+                tasksOf(userId, p.planId()), p.ai());
+    }
+
+    /** 계획의 할 일 전부 (날짜 → 할 일 번호 순). 넘친 시간 넘기기(withCarry)까지 적용한 목록이다. */
+    public List<Task> tasksOf(long userId, long planId) {
+        return withCarry(jdbc.query("""
                 SELECT t.scheduled_date, t.study_category, t.subject_name, t.estimated_minutes, t.task_id,
                        t.carried_from_date,
                        COALESCE((SELECT SUM(s.actual_minutes) FROM STUDY_SESSIONS s
@@ -562,11 +658,10 @@ public class ChatPlanStore {
                        EXISTS (SELECT 1 FROM STUDY_SESSIONS d WHERE d.task_id = t.task_id AND d.user_id = t.user_id
                                AND d.digestion_level >= 100) AS completed
                 FROM STUDY_PLAN_DETAILS t
-                WHERE t.plan_id = ? AND t.user_id = ? ORDER BY t.scheduled_date, t.task_id
+                WHERE t.plan_id = ? AND t.user_id = ? ORDER BY t.scheduled_date IS NULL, t.scheduled_date, t.task_id
                 """, (rs, n) -> new Task(rs.getObject("scheduled_date", LocalDate.class), rs.getString("study_category"),
                 rs.getString("subject_name"), rs.getInt("estimated_minutes"), rs.getLong("task_id"),
                 rs.getObject("carried_from_date", LocalDate.class), rs.getInt("done_minutes"),
-                rs.getBoolean("completed")), p.planId(), userId);
-        return new SavedPlan(p.planId(), p.planName(), p.versionNo(), p.startDate(), p.endDate(), tasks, p.ai());
+                rs.getBoolean("completed")), planId, userId));
     }
 }

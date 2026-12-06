@@ -22,6 +22,27 @@ class MultiGoalPlanCalculatorTest {
     }
 
     @Test
+    void anyNumberOfCertificationsCanBePlannedTogether() {
+        // [12-06] 자격증 수는 제한하지 않는다: 20개를 묶어도 계산하고, 시간이 넉넉하면 전부 배정한다.
+        List<GoalInput> many = new java.util.ArrayList<>();
+        for (int i = 1; i <= 20; i++) many.add(goal("C" + i, 200, sub("s", 5, 2, 0, 0)));
+        var roomy = calculator.calculate(new PlanRequest(240, many), TODAY);
+        assertTrue(roomy.feasible());
+        assertEquals(20, roomy.goals().size());
+        assertEquals(0, roomy.totalShortfallMinutes());
+        assertTrue(roomy.days().stream().allMatch(d ->
+                d.allocations().stream().mapToInt(Allocation::minutes).sum() <= 240));
+
+        // 같은 20개를 하루 30분·한 달로는 끝낼 수 없다: 안 된다고 알리고(feasible=false) 부족분과 안내 문장을 준다.
+        List<GoalInput> rushed = new java.util.ArrayList<>();
+        for (int i = 1; i <= 20; i++) rushed.add(goal("C" + i, 30, sub("s", 5, 2, 0, 0)));
+        var tight = calculator.calculate(new PlanRequest(30, rushed), TODAY);
+        assertFalse(tight.feasible());
+        assertTrue(tight.totalShortfallMinutes() > 0);
+        assertNotNull(tight.shortageAdvice());
+    }
+
+    @Test
     void shortageCausedOnlyByRoundingUpIsExplainedInsteadOfRoundingDown() {
         // [12-02] 정확한 필요시간은 3 × 192 = 576분이라 10일 × 60분에 들어가지만, 과목마다 30분 단위로 올리면 630분이 된다.
         //         내리지 않는다: 못 넣은 30분을 그대로 알리고, 올림 때문이라는 것과 하루 시간을 늘리라는 안내를 붙인다.

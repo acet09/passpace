@@ -72,7 +72,8 @@ public class PlanScheduleService {
             }
 
             long recorded = schedules.savedMinutes(userId, taskId, entry.date());
-            if (recorded >= entry.minutes()) {
+            // [동건 12-05] 다른 날짜에 한 기록·같은 과목에서 넘어온 시간·조기 완료로 채운 항목도 채운 것으로 본다 (화면 진행률과 같게).
+            if (Math.max(recorded, schedules.creditedMinutes(userId, planId, taskId)) >= entry.minutes()) {
                 throw conflict("배정 시간을 채운 학습 항목은 그대로 보관해요.");
             }
             if (date.equals(entry.date()) && minutes < recorded) {

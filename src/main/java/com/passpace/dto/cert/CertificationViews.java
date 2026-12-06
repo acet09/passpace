@@ -17,11 +17,29 @@ public final class CertificationViews {
     public record CertSummary(long certificationId, String name, String certType, String grade, String category,
                               String issuingOrg, String summary, List<String> examTypes, boolean alwaysOpen,
                               NextEvent nextEvent) {
+        /**
+         * [12-05 동건] 목록에 붙이는 짧은 종류 표시 (앱이 "민간" 글자로 따로 가르지 않게 서버가 정한다).
+         * 국가기술자격(기사) → 국가기술 / 국가공인 민간자격 → 국가공인 / 국제 자격(민간) → 국제 / 등록 민간자격 → 민간
+         */
+        @com.fasterxml.jackson.annotation.JsonProperty("certTypeLabel")
+        public String certTypeLabel() {
+            if (certType == null || certType.isBlank()) return null;
+            if (certType.startsWith("국가기술")) return "국가기술";
+            if (certType.contains("국가공인")) return "국가공인";
+            if (certType.contains("국제")) return "국제";
+            if (certType.contains("민간")) return "민간";
+            return certType;
+        }
     }
 
     /** 가장 가까운 앞으로의 일정 1개. kind: REG_START(접수 시작) / REG_OPEN(접수 중, date=마감일) / ADD_REG(추가 접수) / EXAM(시험) / RESULT(발표) */
     public record NextEvent(String kind, String label, LocalDate date, long dDay, String examType, Integer examYear,
                             Integer roundNo, boolean projected) {
+        /** [12-05 동건] 접수 시작·접수 마감이 7일 안이면 화면에서 강조한다 (기준을 앱이 아니라 서버가 정한다). */
+        @com.fasterxml.jackson.annotation.JsonProperty("urgent")
+        public boolean urgent() {
+            return ("REG_OPEN".equals(kind) || "REG_START".equals(kind)) && dDay <= 7;
+        }
     }
 
     /** 상세 */

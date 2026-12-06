@@ -58,32 +58,55 @@ public class MultiGoalPlannerController {
                               boolean temporaryCatalog, List<SubjectCatalog> subjects,
                               StudyHoursEvidence.CertificateEstimate evidence,
                               StudyHoursByMajor.GroupBaseline majorEvidence,
-                              LocalDate suggestedExamDate, String scheduleNotice, String scheduleBasisUrl) { }
+                              LocalDate suggestedExamDate, String scheduleNotice, String scheduleBasisUrl) {
+        /** [12-05] DB 자격증 번호 (key "db-3-WRITTEN" → 3, DB 에 없는 임시 항목은 null). 앱이 key 글자를 풀어 읽지 않게 따로 보낸다. */
+        @com.fasterxml.jackson.annotation.JsonProperty("certificationId")
+        public Long certificationId() {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^db-([0-9]+)-").matcher(key == null ? "" : key);
+            return m.find() ? Long.valueOf(m.group(1)) : null;
+        }
+    }
     public record CatalogResponse(List<GoalCatalog> goals, List<String> notices,
                                   String loginMajor, String loginMajorLabel,
                                   Integer profileDailyMinutes, String dailyTimeSource) { }
     public record ChatPlanPreviewRequest(PlanRequest plan, Long conId) { }
     public record ChatPlanPreviewResponse(PlanResponse plan, String answer) { }
 
-    /** 한 번에 묶어 계획할 수 있는 자격증 수 (같은 자격증의 필기·실기는 1개) */
-    public static final int MAX_CERTIFICATIONS = 3;
-
     /** 플래너가 아는 자격증. demoCode 는 DB 에 자격증 행이 없을 때 쓰는 키("demo-{demoCode}-{시험구분}")의 일부. */
     private enum Cert {
         IPE("IPE"), SQLD("SQLD"), ADSP("ADSP"), CA1("CA1"),
         SAFETY("SAFETY"), CA2("CA2"), BIGDATA("BIGDATA"),   // [12-02]
-        ACC1("ACC1"), ACC2("ACC2");                          // [12-02] 전산회계 1급·2급
+        ACC1("ACC1"), ACC2("ACC2"),                          // [12-02] 전산회계 1급·2급
+        // [12-05] IT 자격증 11종 (demoCode = CERTIFICATIONS.source_exam_code, 두 번째 값 = cert_name)
+        SECENG("SECENG", "정보보안기사"), INFOIND("INFOIND", "정보처리산업기사"),
+        OFFICEIND("OFFICEIND", "사무자동화산업기사"), WEBDESIGN("WEBDESIGN", "웹디자인개발기능사"),
+        CGRAPHIC("CGRAPHIC", "컴퓨터그래픽기능사"), NETADMIN2("NETADMIN2", "네트워크관리사 2급"),
+        LINUX2("LINUX2", "리눅스마스터 2급"), SQLP("SQLP", "SQLP"), ADP("ADP", "ADP"), DASP("DASP", "DAsP"),
+        AWSSAA("AWSSAA", "AWS SAA");
 
         final String demoCode;
+        /** [12-05] 새 11종의 자격증 이름. 예전 자격증은 null — 아래 of() 의 이름 규칙을 쓴다. */
+        final String certName;
 
         Cert(String demoCode) {
+            this(demoCode, null);
+        }
+
+        Cert(String demoCode, String certName) {
             this.demoCode = demoCode;
+            this.certName = certName;
         }
 
         /** CERTIFICATIONS 한 행이 어느 자격증인가. 코드(source_exam_code)가 우선이고 이름은 보조. 모르면 null */
         static Cert of(String name, String sourceCode) {
             String n = name == null ? "" : name;
             String upper = n.toUpperCase(java.util.Locale.ROOT);
+            // [12-05] 새 11종은 코드가 자격증 이름과 겹치지 않으므로 코드(없으면 정확한 이름)로만 찾는다.
+            //         "SQLP"·"ADP"·"정보처리산업기사"가 아래의 SQLD·ADsP·정보처리기사 이름 규칙에 걸리지 않게 먼저 본다.
+            String compact = n.replace(" ", "");
+            for (Cert added : values())
+                if (added.certName != null && (added.demoCode.equals(sourceCode)
+                        || added.certName.replace(" ", "").equalsIgnoreCase(compact))) return added;
             if ("1320".equals(sourceCode) || "정보처리기사".equals(n)) return IPE;
             if ("SQLD".equals(sourceCode) || upper.contains("SQLD") || n.contains("SQL 개발자")) return SQLD;
             if ("ADSP".equals(sourceCode) || upper.contains("ADSP") || n.contains("데이터분석 준전문가")) return ADSP;
@@ -119,7 +142,26 @@ public class MultiGoalPlannerController {
             new GoalSpec(Cert.BIGDATA, "빅데이터분석기사 필기", "WRITTEN", Qualification.BIGDATA_WRITTEN, false),
             new GoalSpec(Cert.BIGDATA, "빅데이터분석기사 실기", "PRACTICAL", Qualification.BIGDATA_PRACTICAL, false),
             new GoalSpec(Cert.ACC1, "전산회계 1급", "WRITTEN", Qualification.ACC1, false),
-            new GoalSpec(Cert.ACC2, "전산회계 2급", "WRITTEN", Qualification.ACC2, false));
+            new GoalSpec(Cert.ACC2, "전산회계 2급", "WRITTEN", Qualification.ACC2, false),
+            // [12-05] IT 자격증 11종 (시험 18개). 시험이 하나뿐인 자격증은 이름에 필기·실기를 붙이지 않는다.
+            new GoalSpec(Cert.SECENG, "정보보안기사 필기", "WRITTEN", Qualification.SECENG_WRITTEN, false),
+            new GoalSpec(Cert.SECENG, "정보보안기사 실기", "PRACTICAL", Qualification.SECENG_PRACTICAL, false),
+            new GoalSpec(Cert.INFOIND, "정보처리산업기사 필기", "WRITTEN", Qualification.INFOIND_WRITTEN, false),
+            new GoalSpec(Cert.INFOIND, "정보처리산업기사 실기", "PRACTICAL", Qualification.INFOIND_PRACTICAL, false),
+            new GoalSpec(Cert.OFFICEIND, "사무자동화산업기사 필기", "WRITTEN", Qualification.OFFICEIND_WRITTEN, false),
+            new GoalSpec(Cert.OFFICEIND, "사무자동화산업기사 실기", "PRACTICAL", Qualification.OFFICEIND_PRACTICAL, false),
+            new GoalSpec(Cert.WEBDESIGN, "웹디자인개발기능사 필기", "WRITTEN", Qualification.WEBDESIGN_WRITTEN, false),
+            new GoalSpec(Cert.WEBDESIGN, "웹디자인개발기능사 실기", "PRACTICAL", Qualification.WEBDESIGN_PRACTICAL, false),
+            new GoalSpec(Cert.CGRAPHIC, "컴퓨터그래픽기능사 필기", "WRITTEN", Qualification.CGRAPHIC_WRITTEN, false),
+            new GoalSpec(Cert.CGRAPHIC, "컴퓨터그래픽기능사 실기", "PRACTICAL", Qualification.CGRAPHIC_PRACTICAL, false),
+            new GoalSpec(Cert.NETADMIN2, "네트워크관리사 2급 필기", "WRITTEN", Qualification.NETADMIN2_WRITTEN, false),
+            new GoalSpec(Cert.NETADMIN2, "네트워크관리사 2급 실기", "PRACTICAL", Qualification.NETADMIN2_PRACTICAL, false),
+            new GoalSpec(Cert.LINUX2, "리눅스마스터 2급", "WRITTEN", Qualification.LINUX2, false),
+            new GoalSpec(Cert.SQLP, "SQLP", "WRITTEN", Qualification.SQLP, false),
+            new GoalSpec(Cert.ADP, "ADP 필기", "WRITTEN", Qualification.ADP_WRITTEN, false),
+            new GoalSpec(Cert.ADP, "ADP 실기", "PRACTICAL", Qualification.ADP_PRACTICAL, false),
+            new GoalSpec(Cert.DASP, "DAsP", "WRITTEN", Qualification.DASP, false),
+            new GoalSpec(Cert.AWSSAA, "AWS SAA", "WRITTEN", Qualification.AWSSAA, false));
 
     /** 플래너가 계획을 만들 수 있는 시험 이름 (카탈로그의 certificationName). 상담 도우미가 읽은 자격증을 확인하는 데 쓴다. */
     public static List<String> supportedGoalNames() {
@@ -203,8 +245,10 @@ public class MultiGoalPlannerController {
                         "컴퓨터활용능력 1급 필기 3과목·실기 2과목을 지원합니다.",
                 "산업안전기사 필기 6과목·실기 1과목, 컴퓨터활용능력 2급 필기 2과목·실기 1과목, " +
                         "빅데이터분석기사 필기 4과목·실기 1과목, 전산회계 1급·2급(이론·실무)도 지원합니다 (합격 후기 중앙값 기준).",
-                "한 번에 자격증 " + MAX_CERTIFICATIONS + "개까지 묶어 계획할 수 있습니다 " +
-                        "(같은 자격증의 필기·실기는 1개로 셉니다). 묶은 자격증은 하루 공부시간을 함께 씁니다.",
+                "[12-05] 정보보안기사, 정보처리산업기사, 사무자동화산업기사, 웹디자인개발기능사, 컴퓨터그래픽기능사, " +
+                        "네트워크관리사 2급, 리눅스마스터 2급, SQLP, ADP, DAsP, AWS SAA 도 지원합니다 (합격 후기 중앙값 기준).",
+                "자격증은 몇 개든 함께 묶어 계획할 수 있습니다. 묶은 자격증은 하루 공부시간을 함께 쓰고, " +
+                        "시험일까지 시간이 모자라면 저장 전에 알려 드립니다.",
                 "전공 여부는 로그인 정보(토큰)의 " + major.getLabel() + " 설정을 사용하며, 사용자가 요청으로 변경할 수 없습니다.",
                 "과목별 전공·비전공 통계는 분리 관리합니다. 표본 없는 집단은 50명 평균 대신 출처가 명시된 대체 계산값을 사용합니다.",
                 "사전 이해도 1.3/1.0/0.7은 사용자가 과목별로 직접 선택해야 합니다.",
@@ -239,7 +283,7 @@ public class MultiGoalPlannerController {
                         StudyHoursByMajor.subjectAuthors(qualification, byMajor.userMajor(), sub.name(), true)))
                 .toList();
         ProvisionalExamSchedule.Suggestion suggestion =
-                ProvisionalExamSchedule.forGoal(name, LocalDate.now());
+                ProvisionalExamSchedule.forGoal(name, com.passpace.util.KoreaClock.today());
         // 상시시험(컴활)은 가상 목표일 없이 안내만 한다 → 사용자가 날짜를 직접 넣는다
         if (suggestion == null) suggestion = ProvisionalExamSchedule.anytimeExam(name);
         return new GoalCatalog(key, name, examType, temporary, subjects, estimate, byMajor,
@@ -254,7 +298,7 @@ public class MultiGoalPlannerController {
                                      @AuthenticationPrincipal JwtPrincipal loginUser) {
         MajorType major = requireMajor(loginUser);
         try {
-            return ResponseUtil.SUCCESS(calculator.calculate(standardizeServerHours(plan, major), LocalDate.now()));
+            return ResponseUtil.SUCCESS(calculator.calculate(standardizeServerHours(plan, major), com.passpace.util.KoreaClock.today()));
         } catch (ArithmeticException e) {
             // 계산 중 숫자 범위 초과 등 → 사용자 입력 문제로 보고 400
             throw new ChatException(ErrorCode.INVALID_REQUEST, e.getMessage());
@@ -273,7 +317,7 @@ public class MultiGoalPlannerController {
         if (!chatRepository.isOwner(body.conId(), loginUser.getUserId()))
             throw new ChatException(ErrorCode.FORBIDDEN_ACCESS, "본인 대화방만 수정할 수 있습니다.");
         try {
-            PlanResponse result = calculator.calculate(standardizeServerHours(body.plan(), major), LocalDate.now());
+            PlanResponse result = calculator.calculate(standardizeServerHours(body.plan(), major), com.passpace.util.KoreaClock.today());
             String answer = summarizePlan(result);
             chatRepository.insertMessage(body.conId(), "assistant", answer);
             return ResponseUtil.SUCCESS(new ChatPlanPreviewResponse(result, answer));
@@ -305,7 +349,6 @@ public class MultiGoalPlannerController {
     private PlanRequest standardizeServerHours(PlanRequest request, MajorType major) {
         if (request == null || request.goals() == null)
             throw new IllegalArgumentException("계획할 자격증이 없습니다.");
-        requireCertificationLimit(request.goals());
         List<GoalInput> acceptedGoals = new ArrayList<>();
         for (GoalInput goal : request.goals()) {
             if (goal == null || goal.certificationName() == null || goal.subjects() == null)
@@ -352,20 +395,6 @@ public class MultiGoalPlannerController {
         throw new IllegalArgumentException("지원하지 않는 시험 분류입니다: " + name);
     }
 
-    /**
-     * 한 번에 묶는 자격증 수 제한. 목표 키("db-3-WRITTEN", "db-3-PRACTICAL")에서 시험구분을 뗀 값이
-     * 같으면 같은 자격증이다 → 컴활 필기+실기는 1개로 센다.
-     */
-    public static void requireCertificationLimit(List<GoalInput> goals) {
-        Set<String> certifications = new HashSet<>();
-        for (GoalInput goal : goals) {
-            if (goal == null || goal.key() == null) continue;   // 빈 값은 뒤의 검증에서 거절한다
-            certifications.add(goal.key().replaceFirst("-(WRITTEN|PRACTICAL)$", ""));
-        }
-        if (certifications.size() > MAX_CERTIFICATIONS)
-            throw new IllegalArgumentException("한 번에 계획할 수 있는 자격증은 최대 " + MAX_CERTIFICATIONS
-                    + "개입니다 (같은 자격증의 필기·실기는 1개로 셉니다). 선택을 줄여 주세요.");
-    }
 
     private static String normalize(String name) {
         return name == null ? "" : name.replaceAll("\\s+", "").trim();

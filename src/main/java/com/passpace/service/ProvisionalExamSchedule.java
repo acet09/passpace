@@ -12,14 +12,60 @@ public final class ProvisionalExamSchedule {
 
     /** 상시시험(정해진 회차 없이 접수한 날 응시)은 가상 목표일을 만들지 않고 안내만 한다. 해당 없으면 null. */
     public static Suggestion anytimeExam(String certificationName) {
-        if (certificationName == null || !certificationName.contains("컴퓨터활용능력")) return null;
+        if (certificationName == null) return null;
+        // [12-05] AWS SAA 는 회차 없이 원하는 날짜에 예약해 본다.
+        if (certificationName.contains("AWS SAA"))
+            return new Suggestion(null, "AWS SAA는 원하는 날짜에 예약해 보는 시험이라 정해진 시험일이 없습니다. "
+                    + "예약한 응시일이나 끝내고 싶은 날짜를 직접 입력해 주세요.", "https://aws.amazon.com/ko/certification/");
+        if (!certificationName.contains("컴퓨터활용능력")) return null;
         return new Suggestion(null, "컴퓨터활용능력은 상시시험이라 정해진 시험일이 없습니다. "
                 + "접수한 응시일이나 끝내고 싶은 날짜를 직접 입력해 주세요.", "https://license.korcham.net/");
+    }
+
+    /** [12-05] 새 11종: 이름에 들어 있는 말, 필기(또는 하나뿐인 시험) 날짜, 실기 날짜(없으면 null), 회차 설명, 공식 사이트 */
+    private record Added(String word, LocalDate written, LocalDate practical, String round, String url) { }
+
+    /**
+     * [12-05] 새 11종의 임시 목표일. 팀 수집 자료(EXAM_ROUNDS·manual_certs.json)의 2027년 첫 회차 "예상" 일정이다.
+     * 지난 일정으로 짐작한 날짜이며 공식 공고가 아니다. 시험기간이 여러 날이면 마지막 날을 쓴다.
+     */
+    private static final java.util.List<Added> ADDED_1205 = java.util.List.of(
+            new Added("정보보안기사", LocalDate.of(2027, 3, 5), LocalDate.of(2027, 4, 25), "1회",
+                    "https://www.cq.or.kr/"),
+            new Added("정보처리산업기사", LocalDate.of(2027, 3, 2), LocalDate.of(2027, 5, 5), "1회",
+                    "https://www.q-net.or.kr/"),
+            new Added("사무자동화산업기사", LocalDate.of(2027, 3, 2), LocalDate.of(2027, 5, 5), "1회",
+                    "https://www.q-net.or.kr/"),
+            new Added("웹디자인개발기능사", LocalDate.of(2027, 1, 23), LocalDate.of(2027, 3, 31), "1회",
+                    "https://www.q-net.or.kr/"),
+            new Added("컴퓨터그래픽기능사", LocalDate.of(2027, 1, 23), LocalDate.of(2027, 3, 31), "1회",
+                    "https://www.q-net.or.kr/"),
+            new Added("네트워크관리사 2급", LocalDate.of(2027, 1, 31), LocalDate.of(2027, 3, 7), "1회",
+                    "https://www.icqa.or.kr/"),
+            new Added("리눅스마스터 2급", LocalDate.of(2027, 3, 13), null, "1회", "https://www.ihd.or.kr/"),
+            new Added("SQLP", LocalDate.of(2027, 3, 6), null, "제56회", "https://www.dataq.or.kr/"),
+            new Added("ADP", LocalDate.of(2027, 2, 6), LocalDate.of(2027, 5, 1), "제38회", "https://www.dataq.or.kr/"),
+            new Added("DAsP", LocalDate.of(2027, 3, 20), null, "제62회", "https://www.dataq.or.kr/"));
+
+    private static Suggestion added1205(String certificationName, LocalDate today) {
+        for (Added a : ADDED_1205) {
+            // "ADP 필기"·"ADP 실기"만 ADP 다 ("ADsP"·"DAsP" 에는 "ADP" 가 들어 있지 않다).
+            if (!certificationName.startsWith(a.word())) continue;
+            boolean practical = certificationName.contains("실기") && a.practical() != null;
+            LocalDate date = practical ? a.practical() : a.written();
+            if (!date.isAfter(today)) return null;
+            return new Suggestion(date, "2027년 공식 시험일 아님 — 2027년 " + a.round() + (practical ? " 실기" : "")
+                    + " 예상 일정(" + date.getMonthValue() + "월 " + date.getDayOfMonth()
+                    + "일, 지난 일정으로 짐작한 날짜). 공식 공고 후 반드시 변경하세요.", a.url());
+        }
+        return null;
     }
 
     public static Suggestion forGoal(String certificationName, LocalDate today) {
         if (certificationName == null || today == null) return null;
         if (today.getYear() > 2027) return null;
+        Suggestion added = added1205(certificationName, today);
+        if (added != null) return added;
         LocalDate date;
         String basis;
         String url;

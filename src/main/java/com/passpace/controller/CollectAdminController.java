@@ -142,7 +142,8 @@ public class CollectAdminController {
      *   rejudge-targets 재판정 대상 수 {"NAVER_BLOG": n, "NO_TIME": n}             (예전 /rejudge/targets)
      *   all             위 다섯 가지를 한 번에 (키: db, summary, byCert, recovery, rejudgeTargets)
      *   home            [12-04] 관리자 홈 화면이 한 번에 받는 묶음: db, summary, jobs(작업 4종 상태),
-     *                   rejudgeTargets, validByCert(자격증별 유효 합격 후기), recentRuns(최근 실행 기록)
+     *                   rejudgeTargets, validByCert(자격증별 유효 합격 후기), recentRuns(최근 실행 기록),
+     *                   [12-05] certificates(자격증 코드·이름 [{code, name}], 앱의 자격증 필터가 쓴다)
      *   llm             [12-06] LLM 정제 결과: available, enabled, remaining(남은 대상), runLimit(한 번 실행 최대),
      *                   results(결과별 건수), inputTokens, outputTokens, lastProcessedAt, byCert(자격증별 팁·난이도 수)
      *                   certId 를 주면 그 자격증의 과목별 공부 팁 (과목당 최대 20개)
@@ -188,6 +189,7 @@ public class CollectAdminController {
         m.put("rejudgeTargets", rejudgeService.targetCounts());
         m.put("validByCert", collectDataQuery.validByCert());
         m.put("recentRuns", collectDataQuery.recentRuns());
+        m.put("certificates", collectDataQuery.certificates());
         return m;
     }
 

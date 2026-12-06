@@ -147,11 +147,32 @@ public final class StudyDtos {
                                      String timezone, long totalMinutes,
                                      List<DailyStudyMinutes> dailyStudyMinutes,
                                      @Schema(description = "진도 기준 미확정으로 항상 null", nullable = true)
-                                     Double completionRate) {
+                                     Double completionRate,
+                                     // [12-05] 과목별 공부시간 (많은 순). 예전에는 앱이 기록을 전부 내려받아 직접 합산했다.
+                                     List<SubjectStudyMinutes> subjectStudyMinutes) {
         public StudyStatsResponse {
+            dailyStudyMinutes = List.copyOf(dailyStudyMinutes);
+            subjectStudyMinutes = List.copyOf(subjectStudyMinutes);
+        }
+    }
+
+    /**
+     * [12-05] 한 과목의 공부시간.
+     *  name              과목 이름. 할 일에 연결하지 않은 기록은 "과목 미연결", 연결했지만 이름이 없으면 "과목 이름 없음"
+     *  linked            할 일에 연결한 기록인가 (false = 과목 미연결 묶음)
+     *  certificationName 이 과목의 자격증 (앱이 과목 색을 찾는 데 쓴다. 여러 자격증이 섞였거나 모르면 null)
+     *  dailyStudyMinutes 공부한 날짜별 시간 (공부하지 않은 날은 없다)
+     */
+    public record SubjectStudyMinutes(Long subjectId, String name, boolean linked, String certificationName,
+                                      long durationMinutes, List<DailyStudyMinutes> dailyStudyMinutes) {
+        public SubjectStudyMinutes {
             dailyStudyMinutes = List.copyOf(dailyStudyMinutes);
         }
     }
+
+    /** 저장소 조회 결과: 날짜·과목별 합계 (taskLinked = 할 일에 연결한 기록) */
+    public record SubjectDayTotal(LocalDate studyDate, boolean taskLinked, Long subjectId, String subjectName,
+                                  String certificationName, long durationMinutes) { }
 
     // 저장소 내부 조회 결과. API에 사용자/권한 확인용 내부 값을 노출하지 않는다.
     public record UserState(String majorCode) { }
