@@ -58,8 +58,14 @@ List<_TrendDay> _trendDays(
   };
   final breakdown = <DateTime, List<_TrendMetric>>{};
   for (final group in history ?? const <InsightsSubjectRecords>[]) {
-    final durations = <DateTime, (int, int)>{};
-    for (final record in group.records) {
+    final durations = <DateTime, (int, int)>{
+      // [12-06 병합] 서버가 날짜별로 합친 값이 있으면 기록 없이 그대로 쓴다.
+      for (final MapEntry(:key, :value) in group.daily?.entries ?? const [])
+        key: (value.minutes, value.onPlan),
+    };
+    for (final record in group.daily == null
+        ? group.records
+        : const <StudyRecord>[]) {
       final date = record.date;
       final (minutes, linked) = durations[date] ?? (0, 0);
       durations[date] = (

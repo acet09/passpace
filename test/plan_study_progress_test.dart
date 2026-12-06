@@ -814,9 +814,50 @@ void main() {
       ),
       findsOneWidget,
     );
-    // [12-06 병합] 동건 브랜치는 과목 합계를 서버 값으로 받아 기록 다음 페이지를 내려받지 않았다.
-    //   한결 통계 화면(날짜별 계획 연결 시간)은 기록 하나하나가 있어야 계산되므로 기록을 모두 읽는다.
-    //   서버가 날짜별 계획 연결 시간까지 보내 주면 그때 다시 서버 합산으로 바꾼다.
+    // [12-05] 합산은 서버가 한다: 통계를 보려고 기록의 다음 페이지를 내려받지 않는다.
+    // [12-06 병합] 날짜별 계획 연결 시간(onPlanMinutes)도 서버가 보내므로 기록을 읽지 않는다.
+    expect(
+      fixture.requests.any(
+        (r) =>
+            r.url.path == '/study/sessions' &&
+            r.url.queryParameters['page'] == '1',
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets('계획 연결 시간을 보내지 않는 예전 서버면 기록을 읽어 과목별 통계를 만든다', (t) async {
+    final fixture = StudyFixture(onPlanMinutes: false);
+    addTearDown(fixture.dispose);
+    final day = isoDay(fixture.today);
+    for (var id = 3; id < 105; id++) {
+      fixture.history.add({
+        'sessionId': id,
+        'studyDate': day,
+        'durationMinutes': 2,
+        'taskId': 502,
+        'planId': 5,
+        'subjectId': 12,
+        'subjectName': 'SAMPLE 데이터베이스',
+        'inputMethod': 'MANUAL',
+      });
+    }
+    await boot(t, fixture);
+    await nav(t, '기록');
+    await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
+    await tapStudy(t, find.byKey(const ValueKey('insights-details')));
+    final area = find.byKey(const ValueKey('study-subject-breakdown'));
+    for (final text in ['SAMPLE 데이터베이스', '3시간 24분']) {
+      expect(find.descendant(of: area, matching: find.text(text)), findsOneWidget);
+    }
+    expect(
+      fixture.requests.any(
+        (r) =>
+            r.url.path == '/study/sessions' &&
+            r.url.queryParameters['page'] == '1',
+      ),
+      isTrue,
+    );
   });
 
   testWidgets('보관된 계획에 연결한 이름 없는 기록은 과목을 확인해 통계에 합산한다', (t) async {

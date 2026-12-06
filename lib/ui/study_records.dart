@@ -27,6 +27,8 @@ typedef _SubjectTime = ({
   String name,
   int minutes,
   List<StudyRecord> sources,
+  // [12-06 병합] 서버가 합친 과목별 시간. 있으면 sources(기록)는 비어 있다.
+  StudySubjectTime? server,
 });
 
 class StudyRecordsScreen extends StatefulWidget {
@@ -41,6 +43,9 @@ class StudyRecordsScreen extends StatefulWidget {
   final SavedPlan? insightsPlan;
   final bool insightsPlanReady;
   final Color? Function(StudyRecord)? colorForRecord;
+
+  /// [12-06 병합 · 동건] 자격증·과목 이름으로 찾는 과목 색 (서버가 합친 과목별 통계용).
+  final Color? Function(String? exam, String subject)? colorForNames;
   StudyRecordsScreen(
     this.session, {
     super.key,
@@ -54,6 +59,7 @@ class StudyRecordsScreen extends StatefulWidget {
     this.insightsPlan,
     this.insightsPlanReady = false,
     this.colorForRecord,
+    this.colorForNames,
   });
   @override
   State<StudyRecordsScreen> createState() => StudyRecordsScreenState();
@@ -440,10 +446,27 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
       ]);
       return;
     }
-    await Future.wait([
-      readStats(api, turn, from, to),
-      readSubjectTimes(api, turn, from, to),
-    ]);
+    // [12-06 병합] 서버가 과목별·날짜별 합계(계획 연결 시간 포함)를 보내면 기록을 내려받지 않는다.
+    //              예전 서버면 기록을 모두 읽어 앱에서 계산한다.
+    await readStats(api, turn, from, to);
+    if (!current(api, turn)) return;
+    final server = stats?.subjects;
+    if (server != null && server.every((s) => s.onPlanByDay != null)) {
+      setState(() {
+        _subjectTimes = [
+          for (final s in server)
+            (
+              id: s.subjectId ?? (null, null, s.name),
+              name: s.name,
+              minutes: s.minutes,
+              sources: const <StudyRecord>[],
+              server: s,
+            ),
+        ];
+      });
+      return;
+    }
+    await readSubjectTimes(api, turn, from, to);
   }
 
   Future<void> readSubjectTimes(
@@ -523,6 +546,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           name: name ?? prior?.name ?? label,
           minutes: (prior?.minutes ?? 0) + record.minutes,
           sources: sources,
+          server: null,
         );
       }
       final ordered = totals.values.toList()
@@ -1785,6 +1809,13 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           color: _subjectColor(subject),
         ),
         records: subject.sources,
+        daily: switch (subject.server) {
+          final server? => {
+            for (final MapEntry(:key, :value) in server.byDay.entries)
+              key: (minutes: value, onPlan: server.onPlanByDay?[key] ?? 0),
+          },
+          null => null,
+        },
       );
     }).toList();
     final value = stats;
@@ -1823,7 +1854,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     final days = <DateTime, List<StudySubjectSlice>>{};
     for (final subject in times) {
       final color = _subjectColor(subject);
-      final minutesByDay = <DateTime, int>{};
+      final minutesByDay = <DateTime, int>{...?subject.server?.byDay};
       for (final record in subject.sources) {
         minutesByDay.update(
           record.date,
@@ -1843,6 +1874,12 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
   }
 
   Color? _subjectColor(_SubjectTime subject) {
+    // [12-06 병합] 서버 합계에는 기록이 없으니 자격증·과목 이름으로 색을 찾는다 (동건 방식).
+    if (subject.server case final server?) {
+      return server.linked
+          ? widget.colorForNames?.call(server.exam, server.name)
+          : null;
+    }
     final colors = subject.sources.map(_recordColor).toSet();
     return colors.length == 1 ? colors.single : null;
   }

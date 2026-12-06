@@ -15,6 +15,8 @@ typedef InsightsSubject = ({Object id, String name, int minutes, Color? color});
 typedef InsightsSubjectRecords = ({
   InsightsSubject subject,
   List<StudyRecord> records,
+  // [12-06 병합] 서버가 날짜별로 합친 값 (공부 시간, 그날 계획한 할 일에 쓴 시간). 있으면 records 대신 쓴다.
+  Map<DateTime, ({int minutes, int onPlan})>? daily,
 });
 typedef InsightsRangeReader = Future<StudyStats> Function(
   DateTime start,

@@ -107,6 +107,7 @@ void main() {
                 (
                   subject: (id: 1, name: '보안 관리', minutes: 30, color: null),
                   records: [record],
+                  daily: null,
                 ),
               ],
               onHistory: () {},
@@ -194,6 +195,7 @@ void main() {
                       'durationMinutes': 300,
                     }),
                   ],
+                  daily: null,
                 ),
               ],
               onHistory: () {},
@@ -218,6 +220,59 @@ void main() {
     expect(t.getRect(rate).overlaps(t.getRect(status)), isFalse);
     expect(t.getRect(title).right, lessThan(t.getRect(time).left));
     expect(t.getRect(time).right, lessThan(320));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('서버가 보낸 날짜별 계획 연결 시간으로 달성률을 만든다 (기록 없이)', (t) async {
+    // [12-06 병합] 300분 중 그날 계획한 할 일에 쓴 시간은 60분 → 60 / 배정 120 = 50%
+    final today = DateTime(2026, 12, 6);
+    final plan = SavedPlan.from({
+      'planId': 1,
+      'planName': '학습계획',
+      'startDate': isoDay(today),
+      'endDate': isoDay(today),
+      'versionNo': 1,
+      'tasks': [
+        {
+          'taskId': 1,
+          'date': isoDay(today),
+          'subjectName': '보안 관리',
+          'minutes': 120,
+        },
+      ],
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PaceInsights(
+              stats: _stats(today, today, {today: 300}),
+              today: today,
+              readRange: (from, to) async => _stats(from, to, const {}),
+              plan: plan,
+              planReady: true,
+              loading: false,
+              subjects: null,
+              subjectRecords: [
+                (
+                  subject: (id: 1, name: '보안 관리', minutes: 300, color: null),
+                  records: const [],
+                  daily: {today: (minutes: 300, onPlan: 60)},
+                ),
+              ],
+              onHistory: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    final rateTab = find.byKey(const ValueKey('insights-mode-rate'));
+    await t.ensureVisible(rateTab);
+    await t.tap(rateTab);
+    await t.pumpAndSettle();
+    final rate = find.byKey(const ValueKey('insights-selected-rate'));
+    expect(t.widget<Text>(rate).textSpan!.toPlainText(), '50%');
     expect(t.takeException(), isNull);
   });
 

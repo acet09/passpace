@@ -1247,6 +1247,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   return colorForKey(SubjectColorPreferences.subjectKey(task));
                 }
               : null,
+          // [12-06 병합 · 동건] 서버가 합친 과목별 통계는 자격증·과목 이름으로 색을 찾는다.
+          colorForNames: (exam, name) =>
+              colorForKey(SubjectColorPreferences.keyForNames(exam, name)),
           colorForSubject: (task) {
             final name = task.subjectName;
             if (name == null || name.trim().isEmpty) return null;

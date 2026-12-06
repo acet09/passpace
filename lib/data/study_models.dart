@@ -162,6 +162,10 @@ class StudySubjectTime {
   final int minutes;
   final Map<DateTime, int> byDay;
 
+  /// [12-06 병합] 날짜별 계획 연결 시간: 그날 배정된 할 일(진행 중인 계획)에 연결한 기록의 시간.
+  /// 예전 서버는 보내지 않는다 → null (앱이 기록을 읽어 계산한다).
+  final Map<DateTime, int>? onPlanByDay;
+
   StudySubjectTime.from(Json data)
     : subjectId = _id(data['subjectId']),
       name = data['name'] as String,
@@ -175,7 +179,18 @@ class StudySubjectTime {
             1,
             1440,
           ),
-      };
+      },
+      onPlanByDay = _onPlan(data['dailyStudyMinutes']);
+
+  static Map<DateTime, int>? _onPlan(Object? days) {
+    final found = <DateTime, int>{};
+    for (final day in rows(days)) {
+      final value = day['onPlanMinutes'];
+      if (value is! int) return null;
+      found[studyDate(day['studyDate'])] = _integer(value, 0, 1440);
+    }
+    return found;
+  }
 }
 
 /// [12-05] 과목별 공부시간은 덧붙인 정보다. 한 과목의 값이 이상해도 그 과목만 빼고 통계 화면은 보여 준다.

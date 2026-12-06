@@ -31,7 +31,11 @@ class StudyMemoryStore implements SessionStore {
 
 /// SAMPLE API stand-in. Production screens contain no fixture records.
 /// 서버(StudyServiceImpl.bySubject)가 하는 과목별 묶음을 흉내 낸다.
-List<Json> _bySubjectRows(List<Json> records, List<Json> planTasks) {
+List<Json> _bySubjectRows(
+  List<Json> records,
+  List<Json> planTasks, {
+  bool onPlanMinutes = true,
+}) {
   final groups = <String, Json>{};
   for (final r in records) {
     final task = planTasks.where((t) => t['taskId'] == r['taskId']).firstOrNull;
@@ -49,6 +53,7 @@ List<Json> _bySubjectRows(List<Json> records, List<Json> planTasks) {
         'certificationName': task?['certificationName'],
         'durationMinutes': 0,
         'days': <String, int>{},
+        'onPlan': <String, int>{},
       },
     );
     if (name != null && (g['name'] == '과목 미연결' || g['name'] == '과목 이름 없음')) {
@@ -61,6 +66,18 @@ List<Json> _bySubjectRows(List<Json> records, List<Json> planTasks) {
       (n) => n + minutes,
       ifAbsent: () => minutes,
     );
+    // 서버와 같은 규칙: 그날 배정된 할 일(진행 중인 계획)에 연결한 기록만
+    final onPlan =
+        task != null &&
+            task['scheduledDate'] == r['studyDate'] &&
+            task['planStatus'] == 'ACTIVE'
+        ? minutes
+        : 0;
+    (g['onPlan'] as Map<String, int>).update(
+      r['studyDate'] as String,
+      (n) => n + onPlan,
+      ifAbsent: () => onPlan,
+    );
   }
   final result = [
     for (final g in groups.values)
@@ -68,9 +85,16 @@ List<Json> _bySubjectRows(List<Json> records, List<Json> planTasks) {
         ...g,
         'dailyStudyMinutes': [
           for (final e in (g['days'] as Map<String, int>).entries)
-            {'studyDate': e.key, 'durationMinutes': e.value},
+            {
+              'studyDate': e.key,
+              'durationMinutes': e.value,
+              if (onPlanMinutes)
+                'onPlanMinutes': (g['onPlan'] as Map<String, int>)[e.key],
+            },
         ],
-      }..remove('days'),
+      }
+        ..remove('days')
+        ..remove('onPlan'),
   ];
   result.sort((a, b) {
     final d = (b['durationMinutes'] as int).compareTo(
@@ -90,7 +114,10 @@ class StudyFixture {
   late final Session session;
   final DateTime today = dayInSeoul();
 
-  StudyFixture({this.override, bool empty = false}) {
+  /// [12-06 병합] false = 날짜별 계획 연결 시간을 보내지 않는 예전 서버
+  final bool onPlanMinutes;
+
+  StudyFixture({this.override, bool empty = false, this.onPlanMinutes = true}) {
     planTasks.addAll([
       {
         'taskId': 501,
@@ -240,7 +267,11 @@ class StudyFixture {
           ),
           'dailyStudyMinutes': daily,
           'completionRate': null,
-          'subjectStudyMinutes': _bySubjectRows(all, planTasks),
+          'subjectStudyMinutes': _bySubjectRows(
+            all,
+            planTasks,
+            onPlanMinutes: onPlanMinutes,
+          ),
         });
       }
       return studyEnvelope({'ko': 'SAMPLE 지원하지 않는 요청'}, 404);
