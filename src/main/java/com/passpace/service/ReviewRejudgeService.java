@@ -285,6 +285,7 @@ public class ReviewRejudgeService {
         boolean llmMode = LLM_REFINE.equals(run.mode);
         Map<String, Integer> deniedInRow = new LinkedHashMap<>();       // 카페별 연속 권한 없음
         java.util.Set<String> blockedClubs = new java.util.LinkedHashSet<>();
+        java.util.Set<String> cooledSites = new java.util.LinkedHashSet<>();   // [12-07] LLM 정제 중 쉬는 사이트
         for (RejudgeTarget target : run.targets) {
             if (run.cancelled) break;
             String club = NAVER_CAFE.equals(run.mode) ? clubOf(target.url()) : null;
@@ -360,10 +361,29 @@ public class ReviewRejudgeService {
                     }
                     continue;
                 }
-                run.failed.incrementAndGet();
-                ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE_FAIL:" + e.getFailType());
                 String type = e.getFailType();
+                if (llmMode && "HTTP_403".equals(type)) {
+                    // [12-07 용성] LLM 정제에서 글 1개가 403(접근 금지)이면 그 글만 본문 없음으로 기록하고 넘어간다.
+                    //  예전에는 실행 전체가 멈춰 같은 글에서 매번 중단됐다. 429·COOLDOWN(사이트 전체 제한)은 그대로 멈춘다
+                    run.bodyMissing.incrementAndGet();
+                    ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE_FAIL:" + type);
+                    llmRepository.record(target.reviewId(), "NO_BODY", null, false, null, 0, 0, 0, "본문 접근 금지(403)");
+                    log.info("LLM 정제 건너뜀(403) {}", target.url());
+                    continue;
+                }
+                if (llmMode && ("HTTP_429".equals(type) || "COOLDOWN".equals(type))) {
+                    // [12-07 용성] LLM 정제에서 한 사이트가 쉬는 중(429·대기)이면 그 사이트 글은 기록 없이 건너뛰고
+                    //  (다음 실행에서 다시 본다) 다른 사이트 글은 계속 처리한다. 예전에는 실행 전체가 멈췄다
+                    run.clubSkipped.incrementAndGet();
+                    if (cooledSites.add(siteName(run.mode, target.url()))) {
+                        log.warn("LLM 정제: {} 쉬는 중 → 이번 실행에서 이 사이트 글은 건너뜀: {}", siteName(run.mode, target.url()), e.getMessage());
+                    }
+                    continue;
+                }
+                run.failed.incrementAndGet();
+                ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE_FAIL:" + type);
                 if ("HTTP_403".equals(type) || "HTTP_429".equals(type) || "COOLDOWN".equals(type)) {
+                    log.warn("재판정 중단 {}: {}", target.url(), e.getMessage());
                     run.stopReason = e.getMessage();
                     break;
                 }
