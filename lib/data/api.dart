@@ -222,6 +222,46 @@ class PassApi {
     );
   }
 
+  /// [12-05 용성] 닉네임 중복 확인: (쓸 수 있는가, 안내 문구). 앞뒤 공백은 서버가 빼고 비교한다.
+  Future<({bool available, String message})> checkNickname(
+    String nickname,
+  ) async {
+    final data = await _send(
+      'GET',
+      Uri(
+        path: '/auth/check-nickname',
+        queryParameters: {'nickname': nickname},
+      ).toString(),
+    );
+    return (
+      available: data['available'] == true,
+      message: data['message'] as String? ?? '',
+    );
+  }
+
+  /// [12-06 용성] 이메일 인증코드 보내기. required=false 면 이 서버는 인증 없이 가입된다.
+  Future<({bool required, int resendAfter})> sendEmailCode(String email) async {
+    final data = await _send(
+      'POST',
+      '/auth/email/send-code',
+      body: {'email': email},
+    );
+    return (
+      required: data['required'] == true,
+      resendAfter: (data['resendAfterSeconds'] as num?)?.toInt() ?? 60,
+    );
+  }
+
+  /// [12-06 용성] 이메일 인증코드 확인 → 회원가입에 넣을 인증 토큰 (인증이 꺼진 서버면 null).
+  Future<String?> verifyEmailCode(String email, String code) async {
+    final data = await _send(
+      'POST',
+      '/auth/email/verify',
+      body: {'email': email, 'code': code},
+    );
+    return data['emailVerifyToken'] as String?;
+  }
+
   // [11-26] 지원 자격증 정보 (로그인 없이 열리는 API, 응답 data = {certifications: [...]})
   Future<List<CertSummary>> certifications() async =>
       rows((await _send('GET', '/api/certifications'))['certifications'])

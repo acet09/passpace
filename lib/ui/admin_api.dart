@@ -44,6 +44,8 @@ class AdminApi extends ChangeNotifier {
     '/overview/by-cert',
     '/overview/recovery',
     '/overview/rejudge-targets', // [11-29] 네이버 본문 재판정 대상 수
+    '/overview/llm', // [12-06 용성] LLM 정제 결과 (certId 를 주면 과목별 공부 팁)
+    '/overview/reference', // [12-06 용성] 저장된 참고 학습시간 (읽기만)
     '/data/reviews',
     '/sources',
     '/jobs/reviews',
@@ -51,6 +53,7 @@ class AdminApi extends ChangeNotifier {
     '/jobs/rejudge',
     '/jobs/subject-backfill',
     '/jobs/reset',
+    '/jobs/update', // [12-06 용성] 후기 업데이트 단계별 진행
   };
   static const _writes = {
     '/sources/keyword',
@@ -71,6 +74,8 @@ class AdminApi extends ChangeNotifier {
     '/jobs/reset/start',
     '/jobs/reference/start',
     '/jobs/sync/start', // [12-03] 일정·자격증 정보 수집 통합
+    '/jobs/update/start', // [12-06 용성] 후기 업데이트 (수집→판정→LLM 정제→정리→집계)
+    '/jobs/update/cancel',
   };
   bool get accessible => !_disposed && !_forbidden && showsAdminPage(session);
   @override
