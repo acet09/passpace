@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -217,6 +218,7 @@ class SignupScreen extends StatefulWidget {
 class _SignupScreenState extends State<SignupScreen> {
   final form = GlobalKey<FormState>();
   final fields = List.generate(5, (_) => TextEditingController());
+
   String? major, error;
   bool busy = false, hidden = true;
 
@@ -250,11 +252,153 @@ class _SignupScreenState extends State<SignupScreen> {
     }
   }
 
+  /// [12-05 용성] 닉네임 중복 확인 결과. nickTaken = 서버가 "이미 사용 중"이라고 답했는가.
+  String? checkedNick, nickMessage;
+  bool nickAvailable = false, nickTaken = false, checkingNick = false;
+
+  Future<void> checkNickname() async {
+    final name = fields[3].text.trim();
+    if (checkingNick || name.isEmpty) return;
+    setState(() => checkingNick = true);
+    try {
+      final result = await widget.api.checkNickname(name);
+      if (!mounted) return;
+      setState(() {
+        checkedNick = name;
+        nickAvailable = result.available;
+        nickTaken = !result.available;
+        nickMessage = result.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        checkedNick = name;
+        nickAvailable = false;
+        nickTaken = false;
+        nickMessage = e is ApiError && e.status == 404
+            ? '이 서버는 중복 확인을 지원하지 않아요. 가입할 때 확인됩니다.'
+            : friendly(e);
+      });
+    } finally {
+      if (mounted) setState(() => checkingNick = false);
+    }
+  }
+
+  /// [12-05 용성] 비밀번호 확인 칸: 입력하는 동안 일치 여부를 바로 보여 준다 (비어 있으면 표시 안 함).
+  bool? get passwordMatches =>
+      fields[2].text.isEmpty ? null : fields[2].text == fields[1].text;
+
+  bool get nickChecked =>
+      checkedNick == fields[3].text.trim() && nickMessage != null;
+
+  /// [12-06 용성] 이메일 인증: 코드 메일 받기 → 6자리 확인 → 가입 요청에 인증 토큰을 넣는다.
+  /// 이메일을 바꾸면 인증이 풀린다. 인증이 꺼진 서버(required=false)는 바로 통과.
+  final codeField = TextEditingController();
+  final emailKey = GlobalKey<FormFieldState<String>>();
+  String? sentEmail, verifiedEmail, emailToken, emailMessage, codeError;
+  bool emailRequired = false, sendingCode = false, verifyingCode = false;
+  int resendLeft = 0;
+  Timer? resendTimer;
+
+  String get currentEmail => fields[4].text.trim();
+  bool get emailVerified => verifiedEmail != null && verifiedEmail == currentEmail;
+  bool get showCodeField =>
+      emailRequired && sentEmail == currentEmail && !emailVerified;
+  static final _emailPattern = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+
+  void _startResendCountdown(int seconds) {
+    resendTimer?.cancel();
+    resendLeft = seconds;
+    resendTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      setState(() => resendLeft = resendLeft > 0 ? resendLeft - 1 : 0);
+      if (resendLeft == 0) t.cancel();
+    });
+  }
+
+  Future<void> sendCode() async {
+    final email = currentEmail;
+    if (sendingCode) return;
+    if (!_emailPattern.hasMatch(email)) {
+      setState(() {
+        sentEmail = email;
+        emailMessage = '이메일 주소를 확인해 주세요.';
+      });
+      return;
+    }
+    setState(() => sendingCode = true);
+    try {
+      final r = await widget.api.sendEmailCode(email);
+      if (!mounted) return;
+      setState(() {
+        sentEmail = email;
+        emailRequired = r.required;
+        emailToken = null;
+        codeError = null;
+        codeField.clear();
+        if (r.required) {
+          verifiedEmail = null;
+          emailMessage = '인증코드를 보냈어요. 메일함을 확인해 주세요 (5분 유효).';
+          _startResendCountdown(r.resendAfter);
+        } else {
+          verifiedEmail = email;
+          emailMessage = '이 서버는 이메일 인증 없이 가입돼요.';
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        sentEmail = email;
+        if (e is ApiError && e.status == 404) {
+          emailRequired = false;
+          verifiedEmail = email;
+          emailMessage = '이 서버는 이메일 인증을 지원하지 않아요. 바로 가입할 수 있어요.';
+        } else {
+          emailMessage = friendly(e);
+        }
+      });
+    } finally {
+      if (mounted) setState(() => sendingCode = false);
+    }
+  }
+
+  Future<void> verifyCode() async {
+    final email = currentEmail;
+    final code = codeField.text.trim();
+    if (verifyingCode) return;
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+      setState(() => codeError = '인증코드 숫자 6자리를 입력해 주세요.');
+      return;
+    }
+    setState(() => verifyingCode = true);
+    try {
+      final token = await widget.api.verifyEmailCode(email, code);
+      if (!mounted) return;
+      setState(() {
+        verifiedEmail = email;
+        emailToken = token;
+        emailMessage = '이메일 인증을 완료했어요.';
+        codeError = null;
+        resendTimer?.cancel();
+        resendLeft = 0;
+      });
+      // 가입을 눌러 생긴 "이메일 인증을 완료해 주세요." 오류를 지운다
+      final st = emailKey.currentState;
+      if (st != null && st.hasError) st.validate();
+    } catch (e) {
+      if (mounted) setState(() => codeError = friendly(e));
+    } finally {
+      if (mounted) setState(() => verifyingCode = false);
+    }
+  }
+
   @override
   void dispose() {
     for (final f in fields) {
       f.dispose();
     }
+    codeField.dispose();
+    resendTimer?.cancel();
     super.dispose();
   }
 
@@ -274,10 +418,15 @@ class _SignupScreenState extends State<SignupScreen> {
         if (s != fields[1].text) return '비밀번호가 일치하지 않아요.';
       case 3:
         if (s.trim().length > 50) return '닉네임은 50자까지 입력할 수 있어요.';
+        if (checkedNick == s.trim() && nickTaken) return '이미 사용 중인 닉네임이에요.';
       case 4:
         if (s.trim().length > 255 ||
             !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(s.trim())) {
           return '이메일 주소를 확인해 주세요.';
+        }
+        // [12-06 용성] 코드를 보낸 뒤(인증이 켜진 서버) 인증을 끝내지 않았으면 가입을 막는다
+        if (emailRequired && sentEmail == s.trim() && !emailVerified) {
+          return '이메일 인증을 완료해 주세요.';
         }
     }
     return null;
@@ -303,6 +452,7 @@ class _SignupScreenState extends State<SignupScreen> {
         'nickname': fields[3].text.trim(),
         'email': fields[4].text.trim(),
         'majorType': major,
+        if (emailVerified && emailToken != null) 'emailVerifyToken': emailToken,
       });
       if (mounted) Navigator.pop(context, id);
     } catch (e) {
@@ -337,6 +487,7 @@ class _SignupScreenState extends State<SignupScreen> {
                             '이메일',
                           ].indexed) ...[
                             TextFormField(
+                              key: i == 4 ? emailKey : null,
                               controller: fields[i],
                               enabled: !busy,
                               obscureText: (i == 1 || i == 2) && hidden,
@@ -363,18 +514,34 @@ class _SignupScreenState extends State<SignupScreen> {
                                           : '영문·숫자·밑줄 4~20자')
                                     : i == 1
                                     ? '8~50자 입력'
+                                    : i == 2 && passwordMatches == true
+                                    ? '✓ 비밀번호가 일치해요'
+                                    : i == 3 && nickChecked
+                                    ? '${nickAvailable ? '✓ ' : ''}$nickMessage'
+                                    : i == 4 &&
+                                          sentEmail == currentEmail &&
+                                          emailMessage != null
+                                    ? '${emailVerified ? '✓ ' : ''}$emailMessage'
                                     : null,
-                                helperStyle:
-                                    i == 0 &&
-                                        checkedId == fields[0].text.trim() &&
-                                        idMessage != null
-                                    ? TextStyle(
-                                        color: idAvailable
-                                            ? Color(0xFF15803D)
-                                            : Color(0xFFB91C1C),
-                                        fontWeight: FontWeight.w600,
-                                      )
-                                    : null,
+                                helperStyle: switch (i) {
+                                  0
+                                      when checkedId == fields[0].text.trim() &&
+                                          idMessage != null =>
+                                    _checkStyle(idAvailable),
+                                  2 when passwordMatches == true => _checkStyle(
+                                    true,
+                                  ),
+                                  3 when nickChecked => _checkStyle(
+                                    nickAvailable,
+                                  ),
+                                  // 보냈다는 안내는 기본색, 인증 완료는 초록, 오류는 빨강
+                                  4
+                                      when sentEmail == currentEmail &&
+                                          emailMessage != null &&
+                                          !emailMessage!.startsWith('인증코드를 보냈') =>
+                                    _checkStyle(emailVerified),
+                                  _ => null,
+                                },
                                 suffixIcon: i == 0
                                     ? TextButton(
                                         onPressed: busy || checkingId
@@ -382,6 +549,39 @@ class _SignupScreenState extends State<SignupScreen> {
                                             : checkId,
                                         child: Text(
                                           checkingId ? '확인 중' : '중복 확인',
+                                        ),
+                                      )
+                                    : i == 3
+                                    ? TextButton(
+                                        onPressed: busy || checkingNick
+                                            ? null
+                                            : checkNickname,
+                                        child: Text(
+                                          checkingNick ? '확인 중' : '중복 확인',
+                                        ),
+                                      )
+                                    : i == 4
+                                    ? TextButton(
+                                        onPressed:
+                                            busy ||
+                                                sendingCode ||
+                                                emailVerified ||
+                                                (resendLeft > 0 &&
+                                                    sentEmail == currentEmail)
+                                            ? null
+                                            : sendCode,
+                                        child: Text(
+                                          emailVerified
+                                              ? '인증됨'
+                                              : sendingCode
+                                              ? '보내는 중'
+                                              : resendLeft > 0 &&
+                                                    sentEmail == currentEmail
+                                              ? '다시 받기 $resendLeft초'
+                                              : sentEmail == currentEmail &&
+                                                    emailRequired
+                                              ? '다시 받기'
+                                              : '코드 받기',
                                         ),
                                       )
                                     : i == 1
@@ -403,9 +603,40 @@ class _SignupScreenState extends State<SignupScreen> {
                                       )
                                     : null,
                               ),
+                              // [12-05 용성] 입력할 때마다 일치·중복 확인 안내를 다시 그린다
+                              onChanged: i == 0
+                                  ? null
+                                  : (_) => setState(() {}),
+                              // [12-05 용성] 비밀번호 확인·닉네임 칸은 한 번 입력한 뒤부터 매번 다시 검사한다
+                              // → 불일치·사용 중 안내가 바로 뜨고, 고치면 바로 사라진다
+                              autovalidateMode: i == 2 || i == 3
+                                  ? AutovalidateMode.onUserInteraction
+                                  : null,
                               validator: (v) => validate(i, v),
                             ),
                             FieldGap(),
+                            // [12-06 용성] 코드를 보낸 뒤 인증코드 입력 칸
+                            if (i == 4 && showCodeField) ...[
+                              TextField(
+                                controller: codeField,
+                                enabled: !busy && !verifyingCode,
+                                keyboardType: TextInputType.number,
+                                maxLength: 6,
+                                decoration: InputDecoration(
+                                  labelText: '인증코드 6자리',
+                                  counterText: '',
+                                  errorText: codeError,
+                                  suffixIcon: TextButton(
+                                    onPressed: busy || verifyingCode
+                                        ? null
+                                        : verifyCode,
+                                    child: Text(verifyingCode ? '확인 중' : '확인'),
+                                  ),
+                                ),
+                                onSubmitted: (_) => verifyCode(),
+                              ),
+                              FieldGap(),
+                            ],
                           ],
                           DropdownButtonFormField<String>(
                             isExpanded: true,
@@ -731,3 +962,9 @@ class _InfoRow extends StatelessWidget {
     },
   );
 }
+
+/// [12-05 용성] 회원가입 확인 안내 글자색: 통과 초록, 문제 빨강 (아이디 중복 확인과 같은 색).
+TextStyle _checkStyle(bool ok) => TextStyle(
+  color: ok ? Color(0xFF15803D) : Color(0xFFB91C1C),
+  fontWeight: FontWeight.w600,
+);

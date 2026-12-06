@@ -8,9 +8,17 @@ import 'admin_api.dart';
 import 'admin_widgets.dart';
 import 'design.dart';
 
+/// [12-06] 관리자 3탭: 수집 탭 고급 = 크롤링 · 네이버 검색 수집, 정제 탭 고급 = 네이버 본문 재판정
+enum AdminCollectPart { collect, refine }
+
 class AdminCollectScreen extends StatefulWidget {
   final AdminApi api;
-  const AdminCollectScreen(this.api, {super.key});
+  final AdminCollectPart part;
+  const AdminCollectScreen(
+    this.api, {
+    this.part = AdminCollectPart.collect,
+    super.key,
+  });
   @override
   State<AdminCollectScreen> createState() => _AdminCollectScreenState();
 }
@@ -26,10 +34,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
   String mode = 'NEW';
 
   /// [12-01] 크롤링 수집 사이트 (체크한 곳만 수집). 서버에는 모두 고르면 'ALL', 아니면 쉼표로 이어 보낸다
-  static const crawlSites = {
-    'VELOG': 'velog',
-    'TISTORY': '티스토리',
-  };
+  static const crawlSites = {'VELOG': 'velog', 'TISTORY': '티스토리'};
   final Set<String> sites = {...crawlSites.keys};
   // [12-04] 시나공·맞추다는 수집에서 제외: 'ALL' 을 보내면 서버가 전체를 수집하므로 항상 이름을 적어 보낸다
   String get site => crawlSites.keys.where(sites.contains).join(',');
@@ -42,6 +47,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
   bool get naverRunning => adminOptional(naver?['job'])['state'] == 'RUNNING';
   bool get rejudgeRunning => rejudge?['state'] == 'RUNNING';
   bool get anyRunning => crawlRunning || naverRunning || rejudgeRunning;
+  bool get _refine => widget.part == AdminCollectPart.refine;
   @override
   void initState() {
     super.initState();
@@ -99,7 +105,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
         widget.api.get('/overview/by-cert'),
         widget.api.get('/jobs/rejudge'),
         // 대상 수는 DB 전체를 세므로 3초 자동 조회 중에는 다시 세지 않는다
-        if (!anyRunning || rejudgeTargets == null)
+        if (_refine && (!anyRunning || rejudgeTargets == null))
           widget.api.get('/overview/rejudge-targets'),
       ]);
       if (!mounted) return;
@@ -285,7 +291,7 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
     final news = naver?['recentNews'];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('후기 수집'),
+        title: Text(_refine ? '네이버 본문 재판정' : '후기 수집'),
         actions: [
           IconButton(
             tooltip: '수집 상태 새로고침',
@@ -302,215 +308,218 @@ class _AdminCollectScreenState extends State<AdminCollectScreen>
               AdminFailure(error!, retry: blocked ? null : refresh),
             if (loading && crawl == null) const AdminLoading(),
             if (busy) Text('서버에 요청 중…', style: TextStyle(color: blue)),
-            AdminSection('크롤링 수집', info: 'crawl', [
-              job(crawl),
-              certCounts('crawl'),
-              Form(
-                key: form,
-                child: Column(
-                  children: [
-                    TextFormField(
-                      controller: limit,
-                      enabled: !blocked && !crawlRunning && !naverRunning,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: '수집 목표 건수',
-                        helperText: '10~1,000건 · 새 후보가 적으면 수집 건수도 줄어듭니다.',
+            if (!_refine) ...[
+              AdminSection('크롤링 수집', info: 'crawl', [
+                job(crawl),
+                certCounts('crawl'),
+                Form(
+                  key: form,
+                  child: Column(
+                    children: [
+                      TextFormField(
+                        controller: limit,
+                        enabled: !blocked && !crawlRunning && !naverRunning,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: '수집 목표 건수',
+                          helperText: '10~1,000건 · 새 후보가 적으면 수집 건수도 줄어듭니다.',
+                        ),
+                        validator: (v) {
+                          final n = int.tryParse(v?.trim() ?? '');
+                          return n == null || n < 10 || n > 1000
+                              ? '10~1,000 사이의 정수를 입력해 주세요.'
+                              : null;
+                        },
                       ),
-                      validator: (v) {
-                        final n = int.tryParse(v?.trim() ?? '');
-                        return n == null || n < 10 || n > 1000
-                            ? '10~1,000 사이의 정수를 입력해 주세요.'
-                            : null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        '수집 사이트',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    // 체크박스를 한 줄에 같은 너비로 채운다
-                    Row(
-                      children: [
-                        for (final e in crawlSites.entries)
-                          Expanded(
-                            child: InkWell(
-                              key: ValueKey('crawl-site-${e.key}'),
-                              onTap: blocked || crawlRunning || naverRunning
-                                  ? null
-                                  : () => setState(() {
-                                      if (!sites.remove(e.key))
-                                        sites.add(e.key);
-                                    }),
-                              child: Row(
-                                children: [
-                                  IgnorePointer(
-                                    child: Checkbox(
-                                      value: sites.contains(e.key),
-                                      onChanged:
-                                          blocked ||
-                                              crawlRunning ||
-                                              naverRunning
-                                          ? null
-                                          : (_) {},
-                                      visualDensity: VisualDensity.compact,
-                                      materialTapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                    ),
-                                  ),
-                                  Flexible(
-                                    child: Text(
-                                      e.value,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 13),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    if (sites.isEmpty)
+                      const SizedBox(height: 16),
                       const Align(
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          '수집할 사이트를 하나 이상 골라 주세요.',
-                          style: TextStyle(color: Colors.red),
+                          '수집 사이트',
+                          style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
-                    const SizedBox(height: 8),
-                    AdminChoice(
-                      '수집 방식',
-                      mode,
-                      const {
-                        'NEW': '일반 수집',
-                        'RECOVER': '복구 수집',
-                        'RETRY': '실패분 다시 시도',
-                      },
-                      blocked || crawlRunning || naverRunning
-                          ? null
-                          : (v) => setState(() => mode = v),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('티스토리 RSS에서 새 글 찾기'),
-                      value: rss,
-                      onChanged: blocked || crawlRunning || naverRunning
-                          ? null
-                          : (v) => setState(() => rss = v),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('티스토리 검색으로 블로그 찾기'),
-                      value: tsearch,
-                      onChanged: blocked || crawlRunning || naverRunning
-                          ? null
-                          : (v) => setState(() => tsearch = v),
-                    ),
-                  ],
+                      // 체크박스를 한 줄에 같은 너비로 채운다
+                      Row(
+                        children: [
+                          for (final e in crawlSites.entries)
+                            Expanded(
+                              child: InkWell(
+                                key: ValueKey('crawl-site-${e.key}'),
+                                onTap: blocked || crawlRunning || naverRunning
+                                    ? null
+                                    : () => setState(() {
+                                        if (!sites.remove(e.key))
+                                          sites.add(e.key);
+                                      }),
+                                child: Row(
+                                  children: [
+                                    IgnorePointer(
+                                      child: Checkbox(
+                                        value: sites.contains(e.key),
+                                        onChanged:
+                                            blocked ||
+                                                crawlRunning ||
+                                                naverRunning
+                                            ? null
+                                            : (_) {},
+                                        visualDensity: VisualDensity.compact,
+                                        materialTapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                    ),
+                                    Flexible(
+                                      child: Text(
+                                        e.value,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 13),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (sites.isEmpty)
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            '수집할 사이트를 하나 이상 골라 주세요.',
+                            style: TextStyle(color: Colors.red),
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                      AdminChoice(
+                        '수집 방식',
+                        mode,
+                        const {
+                          'NEW': '일반 수집',
+                          'RECOVER': '복구 수집',
+                          'RETRY': '실패분 다시 시도',
+                        },
+                        blocked || crawlRunning || naverRunning
+                            ? null
+                            : (v) => setState(() => mode = v),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('티스토리 RSS에서 새 글 찾기'),
+                        value: rss,
+                        onChanged: blocked || crawlRunning || naverRunning
+                            ? null
+                            : (v) => setState(() => rss = v),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('티스토리 검색으로 블로그 찾기'),
+                        value: tsearch,
+                        onChanged: blocked || crawlRunning || naverRunning
+                            ? null
+                            : (v) => setState(() => tsearch = v),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              PrimaryAction(
-                '수집 시작',
-                blocked || crawl == null || anyRunning
-                    ? null
-                    : () => run(false),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: blocked || !crawlRunning
-                    ? null
-                    : () => run(false, cancel: true),
-                child: const Text('크롤링 중단'),
-              ),
-            ]),
-            AdminSection('네이버 검색 API', info: 'naver', [
-              job(adminOptional(naver?['job'])),
-              const SizedBox(height: 12),
-              Text(
-                '오늘 API 호출 ${adminText(naver?['usedToday'])} / ${adminText(naver?['dailyLimit'])}',
-                style: TextStyle(color: muted, height: 1.6),
-              ),
-              if (naver?['keyReady'] == false)
-                const AlertText('서버에 네이버 검색 API 키가 설정되어 있지 않습니다.'),
-              certCounts('naver'),
-              PrimaryAction(
-                '네이버 수집 시작',
-                blocked || naver?['keyReady'] != true || anyRunning
-                    ? null
-                    : () => run(true),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: blocked || !naverRunning
-                    ? null
-                    : () => run(true, cancel: true),
-                child: const Text('네이버 수집 중단'),
-              ),
-              if (news is List && news.isNotEmpty)
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('최근 뉴스 · 참고 정보'),
-                  children: [AdminValueTree(news)],
+                const SizedBox(height: 12),
+                PrimaryAction(
+                  '수집 시작',
+                  blocked || crawl == null || anyRunning
+                      ? null
+                      : () => run(false),
                 ),
-            ]),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: blocked || !crawlRunning
+                      ? null
+                      : () => run(false, cancel: true),
+                  child: const Text('크롤링 중단'),
+                ),
+              ]),
+              AdminSection('네이버 검색 API', info: 'naver', [
+                job(adminOptional(naver?['job'])),
+                const SizedBox(height: 12),
+                Text(
+                  '오늘 API 호출 ${adminText(naver?['usedToday'])} / ${adminText(naver?['dailyLimit'])}',
+                  style: TextStyle(color: muted, height: 1.6),
+                ),
+                if (naver?['keyReady'] == false)
+                  const AlertText('서버에 네이버 검색 API 키가 설정되어 있지 않습니다.'),
+                certCounts('naver'),
+                PrimaryAction(
+                  '네이버 수집 시작',
+                  blocked || naver?['keyReady'] != true || anyRunning
+                      ? null
+                      : () => run(true),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: blocked || !naverRunning
+                      ? null
+                      : () => run(true, cancel: true),
+                  child: const Text('네이버 수집 중단'),
+                ),
+                if (news is List && news.isNotEmpty)
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: const Text('최근 뉴스 · 참고 정보'),
+                    children: [AdminValueTree(news)],
+                  ),
+              ]),
+            ],
             // [11-29] 네이버 수집은 요약문만 저장 → 본문 재판정을 해야 후기로 쓸 수 있다
-            AdminSection('네이버 본문 재판정', [
-              Text(
-                '네이버 수집은 요약문만 저장해요. 여기서 본문을 열어 합격 여부·공부시간·학습 방식·과목 언급을 다시 판정해야 후기로 쓸 수 있어요. 끝나면 시험일정 화면의 "참고 학습시간 재집계"를 눌러 주세요.',
-                style: TextStyle(color: muted, height: 1.6),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '남은 대상 · 블로그 ${adminText(rejudgeTargets?['NAVER_BLOG'])}건 · 카페 ${adminText(rejudgeTargets?['NAVER_CAFE'])}건 · 시간 없음 ${adminText(rejudgeTargets?['NO_TIME'])}건',
-                key: const ValueKey('admin-rejudge-targets'),
-                style: const TextStyle(height: 1.6),
-              ),
-              const SizedBox(height: 10),
-              job(rejudge),
-              const SizedBox(height: 12),
-              AdminChoice(
-                '재판정 대상',
-                rejudgeMode,
-                const {
-                  'NAVER_BLOG': '네이버 블로그 (요약문만 있는 글)',
-                  'NAVER_CAFE': '네이버 카페 (가입한 카페, 쿠키 필요)',
-                  'NO_TIME': '"시간 정보 없음"으로 제외된 글',
-                },
-                blocked || anyRunning
-                    ? null
-                    : (v) => setState(() => rejudgeMode = v),
-              ),
-              TextField(
-                controller: rejudgeLimit,
-                enabled: !blocked && !anyRunning,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: '이번에 처리할 최대 건수',
-                  helperText: '1~20,000건 · 시간당 약 850건 (블로그 기준)',
+            if (_refine)
+              AdminSection('네이버 본문 재판정', [
+                Text(
+                  '네이버 수집은 요약문만 저장해요. 여기서 본문을 열어 합격 여부·공부시간·학습 방식·과목 언급을 다시 판정해야 후기로 쓸 수 있어요. 끝나면 정제 탭의 [후기 정리 실행]이나 "과목 정리·참고시간 다시 집계"로 참고 학습시간을 다시 집계해 주세요.',
+                  style: TextStyle(color: muted, height: 1.6),
                 ),
-              ),
-              const SizedBox(height: 12),
-              PrimaryAction(
-                '재판정 시작',
-                blocked || rejudge == null || anyRunning
-                    ? null
-                    : () => runRejudge(),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: blocked || !rejudgeRunning
-                    ? null
-                    : () => runRejudge(cancel: true),
-                child: const Text('재판정 중단'),
-              ),
-            ]),
+                const SizedBox(height: 8),
+                Text(
+                  '남은 대상 · 블로그 ${adminText(rejudgeTargets?['NAVER_BLOG'])}건 · 카페 ${adminText(rejudgeTargets?['NAVER_CAFE'])}건 · 시간 없음 ${adminText(rejudgeTargets?['NO_TIME'])}건',
+                  key: const ValueKey('admin-rejudge-targets'),
+                  style: const TextStyle(height: 1.6),
+                ),
+                const SizedBox(height: 10),
+                job(rejudge),
+                const SizedBox(height: 12),
+                AdminChoice(
+                  '재판정 대상',
+                  rejudgeMode,
+                  const {
+                    'NAVER_BLOG': '네이버 블로그 (요약문만 있는 글)',
+                    'NAVER_CAFE': '네이버 카페 (가입한 카페, 쿠키 필요)',
+                    'NO_TIME': '"시간 정보 없음"으로 제외된 글',
+                  },
+                  blocked || anyRunning
+                      ? null
+                      : (v) => setState(() => rejudgeMode = v),
+                ),
+                TextField(
+                  controller: rejudgeLimit,
+                  enabled: !blocked && !anyRunning,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: '이번에 처리할 최대 건수',
+                    helperText: '1~20,000건 · 시간당 약 850건 (블로그 기준)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                PrimaryAction(
+                  '재판정 시작',
+                  blocked || rejudge == null || anyRunning
+                      ? null
+                      : () => runRejudge(),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: blocked || !rejudgeRunning
+                      ? null
+                      : () => runRejudge(cancel: true),
+                  child: const Text('재판정 중단'),
+                ),
+              ]),
             const SizedBox(height: 20),
             Text(
               '실행 중에는 3초마다 상태를 확인합니다. 화면을 나가거나 앱이 배경으로 가면 조회를 멈춥니다.',

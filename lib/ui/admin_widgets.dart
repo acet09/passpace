@@ -9,6 +9,24 @@ import 'design.dart';
 Json adminObject(Object? value) => object(value);
 Json adminOptional(Object? value) => value is Json ? value : {};
 int adminNumber(Object? value) => value is num ? value.toInt() : 0;
+
+/// [12-06 비용 절감] 달러 금액 표시. 숫자가 아니면(옛 서버) null → 줄을 숨긴다
+String? adminUsd(Object? value) {
+  if (value is! num) return null;
+  if (value > 0 && value < 0.01) return '\$0.01 미만';
+  return '\$${value.toStringAsFixed(2)}';
+}
+
+/// [12-06] 12345 -> 12,345
+String adminCount(Object? value) {
+  final digits = adminNumber(value).abs().toString();
+  final out = StringBuffer(adminNumber(value) < 0 ? '-' : '');
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+    out.write(digits[i]);
+  }
+  return out.toString();
+}
 String adminText(Object? value) =>
     value == null || value == '' ? '—' : '$value';
 const adminSources = {

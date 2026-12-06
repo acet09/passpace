@@ -346,7 +346,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
   );
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_fetch ? '자료 가져오기' : '후처리')),
+    appBar: AppBar(title: Text(_fetch ? '개별로 가져오기' : '과목 정리·참고시간')),
     body: SafeArea(
       child: ScrollBody(
         children: [
