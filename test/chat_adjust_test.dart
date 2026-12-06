@@ -158,26 +158,26 @@ void main() {
     final catalog = Catalog.from({
       'goals': [
         goal('db-2-WRITTEN', 'SQLD'),
-        goal('db-5-WRITTEN', '산업안전기사 필기'),
+        goal('db-7-WRITTEN', '빅데이터분석기사 필기'),
       ],
       'notices': [],
     });
     final today = DateTime(2026, 12, 2);
     final inputs = ChatPlanInputs();
     addTearDown(inputs.dispose);
-    // "에스큐엘디 1시간, 산안기 2시간 계획": 서버가 읽어 준 값으로 둘 다 넣는다.
+    // "에스큐엘디 1시간, 빅분기 2시간 계획": 서버가 읽어 준 값으로 둘 다 넣는다.
     final setup = ChatPlanSetup.from(
       const PlanSetup(
-        exams: ['SQLD', '산업안전기사 필기'],
+        exams: ['SQLD', '빅데이터분석기사 필기'],
         dailyMinutes: 180,
-        examMinutes: {'SQLD': 60, '산업안전기사 필기': 120},
+        examMinutes: {'SQLD': 60, '빅데이터분석기사 필기': 120},
       ),
       catalog,
       inputs,
       today,
     );
     expect(inputs.split, isTrue);
-    expect(inputs.examMinutes, {'db-2-WRITTEN': 60, 'db-5-WRITTEN': 120});
+    expect(inputs.examMinutes, {'db-2-WRITTEN': 60, 'db-7-WRITTEN': 120});
     expect(setup.dailyTotal(inputs), 180);
     expect(setup.confirmed, contains(ChatPlanSetup.stepTime));
     // 카드 상태에 시험별 시간이 실린다.
@@ -189,7 +189,7 @@ void main() {
 
     // "SQLD는 90분으로": 서버는 카드의 모든 시험 값을 채워 보낸다.
     final change = PlanChange.from({
-      'examMinutes': {'db-2-WRITTEN': 90, 'db-5-WRITTEN': 120},
+      'examMinutes': {'db-2-WRITTEN': 90, 'db-7-WRITTEN': 120},
     })!;
     expect(setup.apply(change, inputs), isTrue);
     expect(inputs.examMinutes['db-2-WRITTEN'], 90);
@@ -201,19 +201,19 @@ void main() {
     expect(
       setup.apply(
         const PlanChange(
-          examMinutes: {'db-2-WRITTEN': 600, 'db-5-WRITTEN': 600},
+          examMinutes: {'db-2-WRITTEN': 600, 'db-7-WRITTEN': 600},
         ),
         inputs,
       ),
       isFalse,
     );
-    expect(inputs.examMinutes, {'db-2-WRITTEN': 90, 'db-5-WRITTEN': 120});
+    expect(inputs.examMinutes, {'db-2-WRITTEN': 90, 'db-7-WRITTEN': 120});
 
     // 나누지 않던 카드도 말로 나눌 수 있다.
     final plain = ChatPlanInputs();
     addTearDown(plain.dispose);
     final shared = ChatPlanSetup.from(
-      const PlanSetup(exams: ['SQLD', '산업안전기사 필기'], dailyMinutes: 120),
+      const PlanSetup(exams: ['SQLD', '빅데이터분석기사 필기'], dailyMinutes: 120),
       catalog,
       plain,
       today,
@@ -226,7 +226,7 @@ void main() {
     final partial = ChatPlanInputs();
     addTearDown(partial.dispose);
     ChatPlanSetup.from(
-      const PlanSetup(exams: ['SQLD', '산업안전기사 필기']),
+      const PlanSetup(exams: ['SQLD', '빅데이터분석기사 필기']),
       catalog,
       partial,
       today,
