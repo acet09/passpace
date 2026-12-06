@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:passpace_mobile/data/models.dart' show studiedLabel;
 import 'package:passpace_mobile/data/study_models.dart';
 
 StudyTaskChoice choice(
@@ -55,5 +56,18 @@ void main() {
       choice(4, '', '2026-11-16'),
     ], day);
     expect(result.map((s) => s.id), [2, 3, 4]);
+  });
+  test('같은 과목이면 날짜가 더 가까워도 다 채운 분량보다 덜 채운 분량에 연결한다', () {
+    final result = distinctStudySubjects(
+      [choice(1, '과목', '2026-11-15'), choice(2, '과목', '2026-11-25')],
+      day,
+      filled: (t) => t.id == 1,
+    );
+    expect(result.single.id, 2);
+  });
+  test('넘어온 시간만 있으면 같은 숫자를 두 번 쓰지 않는다', () {
+    expect(studiedLabel(30, 0), '공부 30분');
+    expect(studiedLabel(60, 60), '1시간 넘어옴');
+    expect(studiedLabel(90, 30), '공부 1시간 30분 (30분 넘어옴)');
   });
 }

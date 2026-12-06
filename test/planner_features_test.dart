@@ -9,6 +9,7 @@ import 'package:passpace_mobile/data/api.dart';
 import 'package:passpace_mobile/data/models.dart';
 import 'package:passpace_mobile/data/plan_draft.dart';
 import 'package:passpace_mobile/ui/design.dart';
+import 'package:passpace_mobile/ui/plan_preview.dart';
 import 'package:passpace_mobile/ui/planner.dart';
 
 import 'support/draft_storage.dart';
@@ -84,9 +85,26 @@ class Fixture {
               ],
             },
           ],
+          'comparison': comparison(),
         });
       }
       if (r.url.path == '$plannerPath/save') {
+        // 서버처럼: 미리보기에서 비교한 계획이 그사이 바뀌었으면 저장을 막는다.
+        final compared = r.url.queryParameters['compared'];
+        if (compared != null && compared != token()) {
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'status': 'FAILURE',
+                'code': 409,
+                'data': {
+                  'detail': '사용 중인 계획이 바뀌었어요. 최신 변경 내용을 확인한 뒤 다시 저장해 주세요.',
+                },
+              }),
+            ),
+            409,
+          );
+        }
         saves++;
         return success({'planId': 3});
       }
@@ -95,6 +113,39 @@ class Fixture {
     emulatorOrigin,
     token: 'fixture',
   );
+  String token() =>
+      active == null ? 'none' : '${active!['planId']}:${active!['versionNo']}';
+
+  /// 서버가 미리보기에 넣어 주는 "지금 쓰는 계획과의 차이" (새 계획은 오늘 SQL 활용 60분).
+  Json comparison() {
+    final before = active == null
+        ? 0
+        : (active!['tasks'] as List).fold<int>(
+            0,
+            (n, t) => n + ((t as Map)['minutes'] as int),
+          );
+    return {
+      'planId': active?['planId'],
+      'versionNo': active?['versionNo'],
+      'token': token(),
+      'beforeMinutes': before,
+      'afterMinutes': 60,
+      'added': before == 0 ? 1 : 0,
+      'removed': 0,
+      'adjusted': before == 0 || before == 60 ? 0 : 1,
+      'changes': [
+        if (before != 60)
+          {
+            'date': isoDay(today),
+            'certificationName': 'SQLD',
+            'subjectName': 'SQL 활용',
+            'before': before,
+            'after': 60,
+          },
+      ],
+    };
+  }
+
   Json plan(int id, int version, int minutes) => {
     'planId': id,
     'versionNo': version,
@@ -221,8 +272,8 @@ void main() {
     final subjects = f.request!['goals'][0]['subjects'] as List;
     expect(subjects[0]['familiarity'], 3);
     for (final subject in subjects) {
-      expect(subject['progressPercent'], 0);
-      expect(subject['actualMinutes'], 0);
+      // 기학습 값·기준시간은 아예 보내지 않는다 (서버가 0 과 자기 기준시간으로 채운다).
+      expect(subject.keys.toSet(), {'name', 'familiarity'});
     }
     expect(f.saves, 0);
     await tap(t, find.byType(BackButton));

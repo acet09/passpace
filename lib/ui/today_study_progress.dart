@@ -287,12 +287,21 @@ class _TodayStudyProgressState extends State<TodayStudyProgress> {
         );
       }
       final live = liveTime(links);
+      // [12-05] 할 일마다 센 시간 = 그 할 일에 연결한 기록(날짜와 상관없이, 서버가 합한 값)
+      //         + 같은 과목의 다른 분량에서 넘쳐 넘어온 시간 + 지금 재는 시간.
+      //   - 밀린 분량을 오늘로 가져왔으면 예전에 한 기록도 들어간다 (오늘 기록만 세면 진행률이 멈춘다)
+      //   - 방금 저장한 기록이 계획에 아직 반영되지 않았을 수 있어, 오늘 기록의 합과 비교해 큰 쪽을 쓴다
+      int savedFor(StudyTask task, int id) {
+        final today = saved.byTask[id] ?? 0;
+        return (today > task.done ? today : task.done) + task.carriedIn;
+      }
+
       final byTask = <StudyTask, TaskProgress>{
         for (final link in links.entries)
           link.key: (
             taskId: link.value,
             time:
-                Duration(minutes: saved.byTask[link.value] ?? 0) +
+                Duration(minutes: savedFor(link.key, link.value)) +
                 (widget.timer?.task?.id == link.value ? live : Duration.zero),
           ),
       };
@@ -314,7 +323,8 @@ class _TodayStudyProgressState extends State<TodayStudyProgress> {
       if (completeAttribution) {
         for (final task in today) {
           final time = byTask[task]!.time;
-          recorded += time;
+          // [12-06 동건] 넘어온 시간은 진행률에만 친다 (실제 기록은 앞 분량에 이미 들어 있다).
+          recorded += time - Duration(minutes: task.carriedIn);
           final cap = Duration(minutes: task.minutes);
           counted += time > cap ? cap : time;
         }
@@ -353,6 +363,9 @@ class _TodayStudyProgressState extends State<TodayStudyProgress> {
       totalStudied: totalStudied,
       includesLiveTime: includesLiveTime,
       unlinkedMinutes: unlinked,
+      includesCarried: (widget.plan?.on(widget.day) ?? const <StudyTask>[]).any(
+        (t) => !t.pulledAhead && t.carriedIn > 0,
+      ),
       // 조기 완료한 오늘 할 일(미리 당겨 온 분량 제외)의 남은 시간을 진행률에 친다.
       credit: Duration(
         minutes: (widget.plan?.on(widget.day) ?? const <StudyTask>[])

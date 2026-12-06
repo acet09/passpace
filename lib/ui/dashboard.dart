@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 
 import '../data/api.dart';
@@ -16,6 +17,7 @@ import 'home_week_schedule.dart';
 import 'pace_colors.dart';
 import 'planner.dart';
 import 'plan_list.dart';
+import 'plan_preview.dart';
 import 'plan_month_calendar.dart';
 import 'replan.dart';
 import 'schedule_editor.dart';
@@ -68,7 +70,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     scheduleDayBoundary();
   }
 
+  DateTime loadedAt = DateTime.now();
+
   void _load() {
+    loadedAt = DateTime.now();
     saved = api.saved();
     target = api.goal();
     // 추천은 부가 기능이라 읽지 못해도 홈을 막지 않는다.
@@ -164,8 +169,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Future<void> laterReplan() async {
     setState(() => adviceHidden = true);
     try {
-      await api.dismissReplan();
-      if (mounted) toast(context, '7일간 다시 묻지 않음');
+      final days = await api.dismissReplan();
+      if (mounted) {
+        toast(context, days == null ? '당분간 다시 묻지 않음' : '$days일간 다시 묻지 않음');
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => adviceHidden = false);
@@ -257,6 +264,22 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       tab = i;
       homeDay = null;
     });
+    if (i == 0 || i == 1) quietReload();
+  }
+
+  /// [12-06 동건] 홈·학습계획 탭에 들어올 때 계획을 조용히 다시 읽는다 (로딩 화면 없이, 실패하면 보던 화면 유지).
+  /// 다른 기기·상담에서 바뀐 계획이나 서버가 새로 계산한 진행률이 탭 이동만으로 보이게 한다.
+  void quietReload() {
+    if (DateTime.now().difference(loadedAt) < const Duration(seconds: 10)) return;
+    loadedAt = DateTime.now();
+    final account = api;
+    final before = saved;
+    account.saved().then((plan) {
+      if (!mounted || !identical(account, widget.session.account)) return;
+      // 그사이 새로 불러왔으면(미리 하기·가져오기 뒤의 refresh 등) 늦게 온 예전 계획으로 덮지 않는다.
+      if (!identical(saved, before)) return;
+      setState(() => saved = SynchronousFuture(plan));
+    }, onError: (Object _) {});
   }
 
   /// [12-02] 배정 시간보다 일찍 끝낸 할 일을 완료로 표시한다: 배정 시간을 실제 공부한 시간으로 줄여
@@ -323,6 +346,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     final planned = tasks.fold<int>(0, (sum, t) => sum + t.minutes);
     // 공부 시간은 실제 기록, 진행률은 조기 완료한 분량까지 친다.
     final done = tasks.fold<int>(0, (sum, t) => sum + t.done);
+    // [12-06 동건] 진행률은 할 일마다 배정 시간까지만 센다 (서버의 creditedMinutes 와 같은 값).
+    //   진행한 시간 = 기록 + 같은 과목 앞 분량에서 넘어온 시간 (할 일마다 배정 시간까지).
+    //   그날 기록을 합쳐 배정 합계까지만 자르면, 한 과목을 몰아서 했을 때 다른 과목까지 100%로 보인다.
+    int progressed(StudyTask t) {
+      final time = t.done + t.carriedIn;
+      return time > t.minutes ? t.minutes : time;
+    }
+
+    final counted = tasks.fold<int>(0, (sum, t) => sum + progressed(t));
     final credited = tasks.fold<int>(0, (sum, t) => sum + t.credited);
     final actual = _homeWeekActual?[day];
     final past = day.isBefore(today);
@@ -336,10 +368,13 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           child: TodayProgressSummary(
             heading: '${shortDay(day)} 공부한 시간',
             plannedMinutes: planned,
-            studied: Duration(minutes: done > planned ? planned : done),
+            studied: Duration(minutes: counted),
             recorded: Duration(minutes: done),
             totalStudied: actual == null ? null : Duration(minutes: actual),
-            credit: Duration(minutes: credited > done ? credited - done : 0),
+            credit: Duration(
+              minutes: credited > counted ? credited - counted : 0,
+            ),
+            includesCarried: tasks.any((t) => t.carriedIn > 0),
           ),
         ),
         const SizedBox(height: 24),
@@ -498,9 +533,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       builder: (c) => AlertDialog(
         title: Text('다음 분량 오늘로 당기기'),
         content: Text(
-          '${shortDay(task.date)} ${task.subject} ${durationLabel(task.minutes)} '
+          '${shortDay(task.date)} ${task.subject} ${durationLabel(task.minutes)}'
+          // [12-06 동건] 넘어온 시간으로 일부 채운 분량은 남은 시간도 적는다 (버튼 문구와 같게).
+          '${task.credited > 0 && task.credited < task.minutes ? '(남은 ${durationLabel(task.minutes - task.credited)})' : ''} '
           // 원래 날짜가 오늘보다 앞이면(미뤄 둔 밀린 분량) 오늘 할 학습으로 들어온다.
-          '${task.carriedFrom != null && task.carriedFrom!.isBefore(today) ? '오늘 학습 · 원래 ${shortDay(task.carriedFrom!)} 분량이라 오늘 진행률에 포함' : '오늘 미리 학습 · 오늘 진행률에서 제외\n다 못 끝내면 한 만큼만 기록 후 원래 날짜로 복귀'}',
+          '${task.carriedFrom != null && !task.carriedFrom!.isAfter(today) ? '오늘 학습 · 원래 ${shortDay(task.carriedFrom!)} 분량이라 오늘 진행률에 포함' : '오늘 미리 학습 · 오늘 진행률에서 제외\n다 못 끝내면 한 만큼만 기록 후 원래 날짜로 복귀'}',
         ),
         actions: [
           TextButton(
@@ -577,12 +614,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   ///  - 밀린 지 이틀까지: 오늘 분량 전에 먼저 하도록 권한다 ("먼저 하기"가 주 버튼).
   ///  - 사흘 넘게 밀림: 하루에 몰아서 하기 어려우므로 남은 날에 다시 나누기를 권한다.
   Widget? _overdueCard(SavedPlan plan, PaceColors colors) {
-    final late = plan.overdue(today);
+    final late = plan.overdue;
     if (plan.id == null || late.isEmpty) return null;
     final oldest = late.first;
-    final total = late.fold<int>(0, (n, t) => n + t.minutes - t.credited);
-    final days = today.difference(oldest.date).inDays;
-    final stale = days >= 3;
+    final total = plan.overdueMinutes;
+    final days = plan.overdueDays;
+    final stale = plan.overdueStale;
     final bring = completingTask ? null : () => bringOverdueTask(plan, oldest);
     final again = completingTask ? null : replanOverdue;
     final bringLabel = Text('먼저 하기 · ${oldest.subject}');
@@ -1257,7 +1294,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       valueListenable: studyTimer,
       builder: (context, timer, _) => TodayStudyProgress(
         api: api,
-        plan: plan?.id != null && plannedMinutes > 0 ? plan : null,
+        // [12-06 동건] 쉬는 날에 미리 당겨 온 분량만 있어도 그 분량의 진행률은 계산한다.
+        plan: plan?.id != null && plan!.on(today).isNotEmpty ? plan : null,
         day: today,
         plannedMinutes: plannedMinutes,
         showUnplanned:
@@ -1312,6 +1350,38 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           return _dayReview(context, plan, viewDay, automaticColors);
         }
         final overdueCard = _overdueCard(plan, colors);
+        // [12-02] 오늘 분량(미리 하는 분량 포함)을 다 했거나 오늘 할 일이 없으면 다음 분량을 당겨 올 수 있다.
+        // [12-05 동건] 쉬는 날(오늘 할 일 없음)에도 같은 버튼을 보여 준다.
+        Widget? pullButton() {
+          if (plan.id == null || overdueCard != null) return null;
+          // 쉬는 날은 오늘 진행률을 계산하지 않는다(studied == null) → 할 일이 없으면 바로 보여 준다.
+          if (tasks.isNotEmpty && studied == null) return null;
+          if (!tasks.every(
+            (t) =>
+                t.completed || (studied?[t]?.time.inMinutes ?? 0) >= t.minutes,
+          )) {
+            return null;
+          }
+          final upcoming = _nextUpcoming(plan);
+          if (upcoming == null) return null;
+          return Padding(
+            padding: EdgeInsets.only(top: 10),
+            child: OutlinedButton.icon(
+              key: ValueKey('home-pull-next-task'),
+              onPressed: completingTask
+                  ? null
+                  : () => pullNextTask(plan, upcoming),
+              icon: Icon(Icons.fast_forward_rounded, size: 18),
+              label: Text(
+                // [12-06 동건] 넘어온 시간으로 이미 일부 채운 분량은 남은 시간만 보여 준다.
+                upcoming.credited > 0 && upcoming.credited < upcoming.minutes
+                    ? '다음 분량 미리 하기 · ${upcoming.subject} 남은 ${durationLabel(upcoming.minutes - upcoming.credited)}'
+                    : '다음 분량 미리 하기 · ${upcoming.subject} ${durationLabel(upcoming.minutes)}',
+              ),
+            ),
+          );
+        }
+
         if (tasks.isEmpty) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1324,6 +1394,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 '계획된 학습 없음',
                 '다른 날짜의 과목은 이번 주 학습에서 확인',
               ),
+              ?pullButton(),
             ],
           );
         }
@@ -1371,7 +1442,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             onColor: () => _editSubjectColor(task, automatic),
             subjectColor: SubjectColorChoice.fromName(_subjectColors[key]),
             automaticColor: automatic,
-            onMove: plan.id != null && task.id != null
+            // [12-05 동건] 다 채운 분량은 옮길 수 없다 (서버가 막는다) → 메뉴에서도 뺀다.
+            onMove:
+                plan.id != null &&
+                    task.id != null &&
+                    !task.completed &&
+                    task.credited < task.minutes
                 ? () => editSchedule(plan, task: task, moveOnly: true)
                 : null,
             // 기록을 읽은 뒤(studied != null), 공부한 기록이 있고 배정 시간을 아직 다 채우지 않은 할 일에만 보인다.
@@ -1380,6 +1456,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     task.id != null &&
                     studied != null &&
                     !task.completed &&
+                    // [12-05 동건] 재는 중인(아직 저장하지 않은) 시간만으로는 완료 표시를 할 수 없다.
+                    !(clock?.task?.id == task.id &&
+                        clock!.elapsed > Duration.zero) &&
                     (studied[task]?.time.inMinutes ?? 0) >= 1 &&
                     (studied[task]?.time.inMinutes ?? 0) < task.minutes
                 ? () => completeTask(
@@ -1414,7 +1493,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             hero,
             const SizedBox(height: 20),
             ?overdueCard,
-            _taskHeading('오늘 할 학습'),
+            // [12-06 동건] 쉬는 날에 미리 당겨 온 분량만 있으면 빈 "오늘 할 학습"은 보이지 않는다.
+            if (main.isNotEmpty) _taskHeading('오늘 할 학습'),
             if (hasCarriedWork) ...[
               const SizedBox(height: 5),
               HelpText('밀린 분량 맨 앞 배치 · 오늘 진행률에 포함'),
@@ -1425,7 +1505,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             ],
             // [12-02] 미리 당겨 온 분량: 오늘 전체 진행률에는 넣지 않고 따로 진행률을 보여 준다.
             if (tasks.any((t) => t.pulledAhead)) ...[
-              _cardLine(),
+              if (main.isNotEmpty) _cardLine(),
               const SizedBox(height: 12),
               _taskHeading('미리 하는 분량'),
               HelpText('오늘 진행률에서 제외'),
@@ -1443,29 +1523,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   ),
                 ],
             ],
-            // [12-02] 오늘 분량(미리 하는 분량 포함)을 다 했거나 오늘 할 일이 없으면 다음 분량을 당겨 올 수 있다.
-            if (plan.id != null &&
-                studied != null &&
-                tasks.every(
-                  (t) =>
-                      t.completed ||
-                      (studied[t]?.time.inMinutes ?? 0) >= t.minutes,
-                ))
-              if (overdueCard == null)
-                if (_nextUpcoming(plan) case final upcoming?)
-                  Padding(
-                    padding: EdgeInsets.only(top: 10),
-                    child: OutlinedButton.icon(
-                      key: ValueKey('home-pull-next-task'),
-                      onPressed: completingTask
-                          ? null
-                          : () => pullNextTask(plan, upcoming),
-                      icon: Icon(Icons.fast_forward_rounded, size: 18),
-                      label: Text(
-                        '다음 분량 미리 하기 · ${upcoming.subject} ${durationLabel(upcoming.minutes)}',
-                      ),
-                    ),
-                  ),
+            ?pullButton(),
           ],
         );
       }
@@ -2049,6 +2107,12 @@ class TaskTile extends StatelessWidget {
                       ),
                       style: TextStyle(color: secondary, fontSize: 12),
                     ),
+                    if (task.carriedIn > 0)
+                      // [12-06 동건] 같은 과목 앞 분량에서 넘친 시간이 섞여 있으면 알려 준다.
+                      Text(
+                        '${durationLabel(task.carriedIn)} 넘어옴 포함',
+                        style: TextStyle(color: secondary, fontSize: 12),
+                      ),
                   ],
                 ),
                 if (showBar) ...[
@@ -2528,16 +2592,21 @@ class _PlanPageState extends State<_PlanPage> {
       final live = current ? (widget.todayProgress?[task]) : null;
       if (live != null) return live;
       final id = task.id;
-      return id == null || (task.done == 0 && !task.completed)
+      // [12-06 동건] 같은 과목 앞 분량에서 넘어온 시간도 진행률에 친다.
+      final time = task.done + task.carriedIn;
+      return id == null || (time == 0 && !task.completed)
           ? null
-          : (taskId: id, time: Duration(minutes: task.done));
+          : (taskId: id, time: Duration(minutes: time));
     }
 
     final assigned = tasks.fold(0, (total, task) => total + task.minutes);
+    // 실제 기록 합계에는 넘어온 시간을 넣지 않는다 (앞 분량의 기록에 이미 들어 있다).
     final actual = tasks.fold(
       Duration.zero,
       (total, task) =>
-          total + (progress(task)?.time ?? Duration(minutes: task.done)),
+          total +
+          (progress(task)?.time ?? Duration(minutes: task.done)) -
+          Duration(minutes: task.carriedIn),
     );
     final credited = tasks.fold(Duration.zero, (total, task) {
       final limit = Duration(minutes: task.minutes);

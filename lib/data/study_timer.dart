@@ -172,6 +172,25 @@ class StudyTimer extends ChangeNotifier {
             }
           }
         }
+        // [12-05] 지난 날짜에 멈춘 1분 미만 측정은 저장도 이어 재기도 할 수 없다 (초기화만 가능).
+        //         그대로 두면 과목을 바꾸지 못하고 새 계획의 "바로 사용"까지 막으므로 지운다.
+        if (phase == StudyTimerPhase.paused &&
+            date != null &&
+            date != _day(now()) &&
+            _milliseconds < 60000) {
+          phase = StudyTimerPhase.idle;
+          date = null;
+          task = null;
+          _anchor = null;
+          _milliseconds = 0;
+          dayEnded = false;
+          notice = '지난 날짜의 1분 미만 측정은 저장할 수 없어 지웠어요.';
+          try {
+            await storage.write(key, null);
+          } catch (_) {
+            // 지우지 못했으면 다음에 불러올 때 다시 지운다.
+          }
+        }
       }
     } catch (_) {
       loadFailed = true;

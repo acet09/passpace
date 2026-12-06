@@ -37,6 +37,16 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
   void initState() {
     super.initState();
     load(0);
+    if (adminCertificates.length <= 1) loadCertificates();
+  }
+
+  /// 관리자 홈을 거치지 않고 열렸으면 자격증 필터 목록을 직접 받는다. 못 받아도 "전체 자격증"으로 조회는 된다.
+  Future<void> loadCertificates() async {
+    try {
+      final home = adminObject(await widget.api.get('/overview/home'));
+      setAdminCertificates(home['certificates']);
+      if (mounted) setState(() {});
+    } catch (_) {}
   }
 
   @override
@@ -124,7 +134,7 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
               tilePadding: EdgeInsets.zero,
               title: const Text('조회 조건'),
               subtitle: Text(
-                '${adminSources[applied['source']]} · ${adminCertificates[applied['cert']]}',
+                '${adminSources[applied['source']]} · ${adminCertificates[applied['cert']] ?? applied['cert']}',
                 style: TextStyle(color: muted, fontSize: 12),
               ),
               children: [

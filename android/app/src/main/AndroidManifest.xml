@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- [12-03] 집중 잠금: 측정 중 다른 앱으로 나가면 측정 화면으로 돌아오라는 안내를 덮어 띄운다 (사용자가 설정에서 허용해야 동작) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- [12-05] 화면을 꺼도 배정 시간 도달 알림이 제때 울리도록, 목표 시각까지만 기기를 깨워 둔다 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application
         android:label="PASS PACE"
         android:allowBackup="false"

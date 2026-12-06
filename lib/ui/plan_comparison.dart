@@ -16,11 +16,11 @@ class PlanComparisonSummary extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            c.previous == null ? '첫 학습계획' : '지금 쓰는 계획과 비교',
+            !c.hasPrevious ? '첫 학습계획' : '지금 쓰는 계획과 비교',
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
           ),
           SizedBox(height: 9),
-          if (c.previous == null)
+          if (!c.hasPrevious)
             HelpText('저장하면 총 ${durationLabel(c.afterMinutes)}의 일정이 시작돼요.')
           else ...[
             LayoutBuilder(

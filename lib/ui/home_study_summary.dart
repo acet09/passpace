@@ -14,6 +14,7 @@ class TodayProgressSummary extends StatelessWidget {
     this.heading,
     this.credit = Duration.zero,
     this.unlinkedMinutes = 0,
+    this.includesCarried = false,
   });
 
   final int plannedMinutes, unlinkedMinutes;
@@ -23,6 +24,9 @@ class TodayProgressSummary extends StatelessWidget {
   final Duration? totalStudied;
   final Duration credit;
   final bool includesLiveTime;
+
+  /// [12-06 동건] 진행한 시간에 같은 과목 앞 분량에서 넘어온 시간이 들어 있는가 (안내 문구만 바뀐다).
+  final bool includesCarried;
   final String? heading;
 
   @override
@@ -50,6 +54,7 @@ class TodayProgressSummary extends StatelessWidget {
         : '계획에 반영되지 않은 기록 ${durationLabel(excluded)} · 달성률 제외';
     final timeNotes = [
       if (credit > Duration.zero) '조기 완료한 분량 포함',
+      if (includesCarried) '넘어온 시간 포함',
       if (includesLiveTime) '측정 시간 포함',
     ];
     final goalLabel = plannedMinutes > 0

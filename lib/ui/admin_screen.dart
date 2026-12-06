@@ -70,6 +70,7 @@ class _AdminScreenState extends State<AdminScreen> {
     // 홈 묶음이 실패해도 실행 상태·LLM 요약은 따로 읽고, 탭·메뉴는 그대로 쓸 수 있게 둔다
     try {
       final value = adminObject(await widget.api.get('/overview/home'));
+      setAdminCertificates(value['certificates']);
       if (mounted) setState(() => home = value);
     } catch (e) {
       if (mounted) setState(() => error = e);

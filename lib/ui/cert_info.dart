@@ -9,7 +9,6 @@ import '../data/certification_info.dart';
 import 'design.dart';
 import 'pace_colors.dart';
 
-final _categories = ['전체', 'IT', '데이터', '사무·회계', '안전'];
 final _checkOfficial = '공식 사이트에서 확인';
 
 /// 공식 사이트를 기기 브라우저로 연다. 실패하면 안내만 띄운다.
@@ -233,7 +232,11 @@ class _CertListScreenState extends State<CertListScreen> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final c in _categories)
+                  // 분야 목록은 서버가 보낸 자격증의 분야에서 뽑는다 (앱에 적어 두지 않는다).
+                  for (final c in [
+                    '전체',
+                    ...{for (final cert in snap.data!) ?cert.category},
+                  ])
                     ChoiceChip(
                       label: Text(c),
                       selected: category == c,
@@ -272,10 +275,10 @@ class _CertListScreenState extends State<CertListScreen> {
                               ),
                             ),
                           ),
-                          if (c.certType != null) ...[
+                          if (c.certTypeLabel != null) ...[
                             SizedBox(width: 6),
                             StatusTag(
-                              c.certType!.contains('민간') ? '국가공인' : '국가기술',
+                              c.certTypeLabel!,
                               color: muted,
                               background: paper,
                             ),

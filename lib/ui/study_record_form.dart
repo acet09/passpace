@@ -77,7 +77,7 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
     if (!mounted || next == null || blocked || next == date) return;
     setState(() {
       date = next;
-      // [12-03] 과목은 그 날짜에 배정된 것만 연결한다 → 날짜를 바꾸면 이번에 고른 과목은 다시 고르게 한다.
+      // 날짜에 따라 연결되는 분량이 달라진다 → 날짜를 바꾸면 이번에 고른 과목은 다시 고르게 한다.
       if (selectedTask != null) {
         selectedTask = null;
         taskChanged = widget.record?.taskId != null;
@@ -100,8 +100,8 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
           widget.session,
           date: date,
           selectedId: taskChanged ? selectedTask?.id : widget.record?.taskId,
-          // [12-03] 공부한 날짜에 배정된 과목만 연결할 수 있다.
-          assignedOnly: true,
+          // [12-05] 과목 없이 기록했다가 나중에 연결할 수 있게 계획의 모든 과목을 고를 수 있다
+          //         (그 날짜에 배정된 과목이 먼저 나온다).
           onForbidden: forbidden,
           colorForSubject: widget.colorForSubject,
         ),
@@ -194,7 +194,11 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
                     style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
                   ),
                   SizedBox(height: 10),
-                  HelpText('계획에 배정된 시간과 별도로 기록돼요.'),
+                  HelpText(
+                    taskLabel == '과목 연결 없음'
+                        ? '과목을 연결하지 않은 기록은 진행률에 들어가지 않아요. 나중에 기록 수정에서 연결할 수 있어요.'
+                        : '연결한 과목의 진행률에 반영돼요. 배정 시간을 넘긴 만큼은 같은 과목의 다음 분량으로 넘어가요.',
+                  ),
                   if (widget.record case final original?) ...[
                     SizedBox(height: 10),
                     HelpText(

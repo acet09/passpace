@@ -20,19 +20,23 @@ class CertNextEvent {
       label = j['label'] as String? ?? '',
       date = _d(j['date']),
       dDay = _i(j['dDay']) ?? 0,
+      urgent = j['urgent'] == true,
       projected = j['projected'] == true;
 
   /// "D-3", 오늘이면 "D-day"
   String get dDayText => dDay == 0 ? 'D-day' : 'D-$dDay';
 
-  /// 접수 마감·접수 시작이 일주일 안이면 강조
-  bool get urgent => (kind == 'REG_OPEN' || kind == 'REG_START') && dDay <= 7;
+  /// 접수 마감·접수 시작이 임박해 강조할 일정인가 (기준은 서버가 정한다)
+  final bool urgent;
 }
 
 class CertSummary {
   final int id;
   final String name;
   final String? certType, grade, category, issuingOrg, summary;
+
+  /// 목록에 붙이는 짧은 종류 표시 ("국가기술"·"국가공인"·"국제"·"민간", 서버가 정한다)
+  final String? certTypeLabel;
   final List<String> examTypes;
   final bool alwaysOpen;
   final CertNextEvent? next;
@@ -40,6 +44,7 @@ class CertSummary {
     : id = _i(j['certificationId'])!,
       name = j['name'] as String,
       certType = _s(j['certType']),
+      certTypeLabel = _s(j['certTypeLabel']),
       grade = _s(j['grade']),
       category = _s(j['category']),
       issuingOrg = _s(j['issuingOrg']),
@@ -191,7 +196,3 @@ String span(DateTime? a, DateTime? b) {
     return dot(a);
   return '${dot(a)} ~ ${b.month.toString().padLeft(2, '0')}.${b.day.toString().padLeft(2, '0')}';
 }
-
-/// 플래너 카탈로그 key("db-3-WRITTEN") → 자격증 번호 3
-int? certIdFromKey(String key) =>
-    int.tryParse(RegExp(r'^db-(\d+)-').firstMatch(key)?.group(1) ?? '');
