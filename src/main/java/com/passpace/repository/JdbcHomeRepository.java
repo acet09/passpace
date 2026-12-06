@@ -26,7 +26,7 @@ public class JdbcHomeRepository implements HomeRepository {
         if (limit <= 0) {
             return List.of();
         }
-        LocalDate today = LocalDate.now();
+        LocalDate today = com.passpace.util.KoreaClock.today();
 
         String sql = """
                 SELECT exam_year,

@@ -115,4 +115,30 @@ class StudyHoursEvidenceTest {
             assertTrue(e.warning().contains("50명"));
         }
     }
+
+    /** [12-05] IT 자격증 11종: 과목 시간의 합이 총 시간과 같고, 배점이 다른 시험은 그 비율대로 나뉜다. */
+    @org.junit.jupiter.api.Test
+    void added1205EstimatesSplitTheMedianByOfficialWeights() {
+        java.util.List<StudyHoursEvidence.CertificateEstimate> all = java.util.List.of(
+                StudyHoursEvidence.infoSecurityWritten(), StudyHoursEvidence.infoSecurityPractical(),
+                StudyHoursEvidence.infoProcessingIndustrialWritten(), StudyHoursEvidence.infoProcessingIndustrialPractical(),
+                StudyHoursEvidence.officeAutomationWritten(), StudyHoursEvidence.officeAutomationPractical(),
+                StudyHoursEvidence.webDesignWritten(), StudyHoursEvidence.webDesignPractical(),
+                StudyHoursEvidence.computerGraphicsWritten(), StudyHoursEvidence.computerGraphicsPractical(),
+                StudyHoursEvidence.networkAdmin2Written(), StudyHoursEvidence.networkAdmin2Practical(),
+                StudyHoursEvidence.linuxMaster2(), StudyHoursEvidence.sqlp(), StudyHoursEvidence.adpWritten(),
+                StudyHoursEvidence.adpPractical(), StudyHoursEvidence.dasp(), StudyHoursEvidence.awsSaa());
+        for (StudyHoursEvidence.CertificateEstimate e : all) {
+            double sum = e.subjects().stream().mapToDouble(StudyHoursEvidence.SubjectEstimate::hours).sum();
+            org.junit.jupiter.api.Assertions.assertEquals(e.referenceTotalHours(), sum, 0.05, e.version());
+            org.junit.jupiter.api.Assertions.assertTrue(StudyHoursEvidence.usesOfficialWeights(e), e.version());
+            org.junit.jupiter.api.Assertions.assertTrue(e.observations().get(0).title().contains("2026-12-05"), e.version());
+        }
+        // SQLP 10 : 20 : 70, ADP 필기는 데이터분석이 60%
+        org.junit.jupiter.api.Assertions.assertEquals(57.75, StudyHoursEvidence.sqlp().subjects().get(2).hours(), 0.001);
+        org.junit.jupiter.api.Assertions.assertEquals(81.0, StudyHoursEvidence.adpWritten().subjects().get(3).hours(), 0.001);
+        // 예전 자격증의 근거 문구는 그대로 2026-12-02 기준
+        org.junit.jupiter.api.Assertions.assertTrue(
+                StudyHoursEvidence.accounting1().observations().get(0).title().contains("2026-12-02"));
+    }
 }

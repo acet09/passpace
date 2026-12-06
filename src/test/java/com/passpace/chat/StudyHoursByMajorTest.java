@@ -108,12 +108,22 @@ class StudyHoursByMajorTest {
                         // [12-02] 산업안전기사·컴활 2급·빅데이터분석기사
                         "demo-SAFETY-WRITTEN", "demo-SAFETY-PRACTICAL", "demo-CA2-WRITTEN", "demo-CA2-PRACTICAL",
                         "demo-BIGDATA-WRITTEN", "demo-BIGDATA-PRACTICAL",
-                        "demo-ACC1-WRITTEN", "demo-ACC2-WRITTEN"),
+                        "demo-ACC1-WRITTEN", "demo-ACC2-WRITTEN",
+                        // [12-05] IT 자격증 11종
+                        "demo-SECENG-WRITTEN", "demo-SECENG-PRACTICAL", "demo-INFOIND-WRITTEN", "demo-INFOIND-PRACTICAL",
+                        "demo-OFFICEIND-WRITTEN", "demo-OFFICEIND-PRACTICAL", "demo-WEBDESIGN-WRITTEN",
+                        "demo-WEBDESIGN-PRACTICAL", "demo-CGRAPHIC-WRITTEN", "demo-CGRAPHIC-PRACTICAL",
+                        "demo-NETADMIN2-WRITTEN", "demo-NETADMIN2-PRACTICAL", "demo-LINUX2-WRITTEN", "demo-SQLP-WRITTEN",
+                        "demo-ADP-WRITTEN", "demo-ADP-PRACTICAL", "demo-DASP-WRITTEN", "demo-AWSSAA-WRITTEN"),
                 catalog.goals().stream().map(MultiGoalPlannerController.GoalCatalog::key).toList());
         assertEquals(List.of("SQLD", "정보처리기사 필기 (2027~)", "정보처리기사 실기",
                         "ADsP", "컴퓨터활용능력 1급 필기", "컴퓨터활용능력 1급 실기",
                         "산업안전기사 필기", "산업안전기사 실기", "컴퓨터활용능력 2급 필기", "컴퓨터활용능력 2급 실기",
-                        "빅데이터분석기사 필기", "빅데이터분석기사 실기", "전산회계 1급", "전산회계 2급"),
+                        "빅데이터분석기사 필기", "빅데이터분석기사 실기", "전산회계 1급", "전산회계 2급",
+                        "정보보안기사 필기", "정보보안기사 실기", "정보처리산업기사 필기", "정보처리산업기사 실기",
+                        "사무자동화산업기사 필기", "사무자동화산업기사 실기", "웹디자인개발기능사 필기", "웹디자인개발기능사 실기",
+                        "컴퓨터그래픽기능사 필기", "컴퓨터그래픽기능사 실기", "네트워크관리사 2급 필기", "네트워크관리사 2급 실기",
+                        "리눅스마스터 2급", "SQLP", "ADP 필기", "ADP 실기", "DAsP", "AWS SAA"),
                 catalog.goals().stream().map(MultiGoalPlannerController.GoalCatalog::certificationName).toList());
         for (var goal : catalog.goals()) {
             assertFalse(goal.subjects().isEmpty());

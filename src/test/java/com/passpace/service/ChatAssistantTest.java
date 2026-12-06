@@ -282,6 +282,13 @@ class ChatAssistantTest {
         String facts = ChatAssistant.facts(TODAY, null);
         assertThat(facts).contains("- 산업안전기사 필기: 산업재해 예방 및 안전보건교육(7.6시간)");
         assertThat(facts).contains("- 컴퓨터활용능력 2급 필기: 컴퓨터 일반(12.5시간), 스프레드시트 일반(12.5시간)");
+        // [12-05] IT 자격증 11종 (시험 18개 추가 → 모두 32개)
+        assertThat(ChatAssistant.GOAL_NAMES).hasSize(32).contains("정보보안기사 필기", "정보처리산업기사 실기",
+                "리눅스마스터 2급", "SQLP", "ADP 필기", "ADP 실기", "DAsP", "AWS SAA");
+        assertThat(facts).contains("- SQLP: 데이터 모델링의 이해(8.3시간), SQL 기본 및 활용(16.5시간), "
+                + "SQL 고급 활용 및 튜닝(57.8시간) / 임시 목표일 2027-03-06");
+        assertThat(facts).contains("- AWS SAA: 보안 아키텍처 설계(13.1시간)");
+        assertThat(facts).contains("AWS SAA는 원하는 날짜에 예약해 보는 시험");
         assertThat(facts).contains("- 빅데이터분석기사 실기: 빅데이터 분석 실무(58시간) / 임시 목표일 2027-06-20");
         assertThat(facts).contains("- 컴퓨터활용능력 2급 실기: 스프레드시트 실무(36시간) / 컴퓨터활용능력은 상시시험");
     }

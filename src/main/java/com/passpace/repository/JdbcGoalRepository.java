@@ -83,7 +83,7 @@ public class JdbcGoalRepository implements GoalRepository {
                     );
                 },
                 certificationId,
-                LocalDate.now()
+                com.passpace.util.KoreaClock.today()
         );
     }
 

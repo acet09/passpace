@@ -128,7 +128,8 @@ public class CollectAdminController {
      *   rejudge-targets 재판정 대상 수 {"NAVER_BLOG": n, "NO_TIME": n}             (예전 /rejudge/targets)
      *   all             위 다섯 가지를 한 번에 (키: db, summary, byCert, recovery, rejudgeTargets)
      *   home            [12-04] 관리자 홈 화면이 한 번에 받는 묶음: db, summary, jobs(작업 4종 상태),
-     *                   rejudgeTargets, validByCert(자격증별 유효 합격 후기), recentRuns(최근 실행 기록)
+     *                   rejudgeTargets, validByCert(자격증별 유효 합격 후기), recentRuns(최근 실행 기록),
+     *                   [12-05] certificates(자격증 코드·이름 [{code, name}], 앱의 자격증 필터가 쓴다)
      */
     @Operation(summary = "수집 현황", description = "part = home | all | db | summary | by-cert | recovery | rejudge-targets")
     @GetMapping("/overview/{part}")
@@ -167,6 +168,7 @@ public class CollectAdminController {
         m.put("rejudgeTargets", rejudgeService.targetCounts());
         m.put("validByCert", collectDataQuery.validByCert());
         m.put("recentRuns", collectDataQuery.recentRuns());
+        m.put("certificates", collectDataQuery.certificates());
         return m;
     }
 

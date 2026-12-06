@@ -109,7 +109,9 @@ public final class PlanReplanner {
                 subjects.add(new SubjectInput(subject.getKey(), remaining / 60.0, 2, 0, 0));
             }
             if (!subjects.isEmpty())
-                goals.add(new GoalInput(goalKey(cert.getKey()), cert.getKey(), end, List.copyOf(subjects), start));
+                // 마지막 공부일은 이미 시험 전 여유를 뺀 날짜다 → 여유를 또 빼지 않는다 (noBuffer).
+                goals.add(new GoalInput(goalKey(cert.getKey()), cert.getKey(), end, List.copyOf(subjects), start,
+                        null, true));
         }
         if (goals.isEmpty() || dayCaps == null || dayCaps.isEmpty()) return null;
         return new PlanRequest(null, List.copyOf(goals), null, new TreeMap<>(dayCaps));

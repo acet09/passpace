@@ -80,6 +80,24 @@ public class JdbcCollectDataQuery {
                 });
     }
 
+    /**
+     * [12-05] 수집 대상 자격증의 코드와 이름 (관리자 화면의 자격증 필터·표시 이름).
+     * 앱에 목록을 따로 적어 두지 않도록 DB 값을 그대로 내려준다. 지원 목록에서 뺀 자격증도 후기가 남아 있어 포함한다.
+     */
+    public List<Map<String, Object>> certificates() {
+        return jdbc.query("""
+                        SELECT source_exam_code AS code, cert_name AS name
+                          FROM CERTIFICATIONS
+                         WHERE active_yn = 'Y' AND COALESCE(source_exam_code, '') <> ''
+                         ORDER BY certification_id""",
+                (rs, i) -> {
+                    Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("code", rs.getString("code"));
+                    m.put("name", rs.getString("name"));
+                    return m;
+                });
+    }
+
     /** [12-04] 관리자 홈 "최근 실행": DATA_SYNC_JOBS 에서 출처·대상별 마지막 실행 1건씩, 최근 순 8건 */
     public List<Map<String, Object>> recentRuns() {
         return jdbc.query("""

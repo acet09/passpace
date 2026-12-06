@@ -140,7 +140,7 @@ public final class StudyHoursEvidence {
     /**
      * ADsP 3과목 (객관식 50문항: 데이터 이해 10 · 데이터분석 기획 10 · 데이터분석 30).
      * 총 시간은 패스페이스가 수집한 합격 후기 42건의 평균을 2026-11-15에 옮겨 적은 값이다.
-     * DB에 후기 실측 평균(VERIFIED)이 있으면 ReviewBasedPlannerController가 그 값으로 바꾼다.
+     * DB에 후기 실측 평균(VERIFIED)이 있으면 PlanCatalogService가 그 값으로 바꾼다.
      * 여기 값은 후기가 없는 DB에서도 계획을 계산할 수 있게 하는 대체값이다.
      */
     public static CertificateEstimate adsp() {
@@ -225,7 +225,7 @@ public final class StudyHoursEvidence {
     //            개인차가 커서 평균 대신 중앙값을 쓴다.
     //   과목별: 과목별로 잰 기록이 없어 공식 문항 수·배점 비율로 나눈다
     //            (산업안전기사·컴활 2급·빅분기 필기는 과목당 20문항, 전산회계는 이론 30점 : 실무 70점).
-    //   서버가 보는 DB 에 확정 행이 있으면 ReviewBasedPlannerController 가 그 DB 의 값으로 바꾼다.
+    //   서버가 보는 DB 에 확정 행이 있으면 PlanCatalogService 가 그 DB 의 값으로 바꾼다.
     //   여기 값은 DB 에 확정 행이 없을 때(로컬 DB 등) 쓰는 기본값이다.
     // ------------------------------------------------------------------
 
@@ -282,6 +282,149 @@ public final class StudyHoursEvidence {
                 "공식 배점: 이론 30점(객관식 15문항), 실무 70점(KcLep 프로그램).");
     }
 
+    // ------------------------------------------------------------------
+    // [12-05] IT 자격증 11종 (용성 수집 추가분: 정보보안기사 · 정보처리산업기사 · 사무자동화산업기사 ·
+    //         웹디자인개발기능사 · 컴퓨터그래픽기능사 · 네트워크관리사 2급 · 리눅스마스터 2급 · SQLP · ADP · DAsP · AWS SAA)
+    //   총 시간: 2026-12-05 팀 공용 DB 의 STUDY_REFERENCE_STATS 확정(VERIFIED) 행 (작성자당 1건, 2024년 이후 합격 후기의 중앙값).
+    //   과목별: 과목별로 잰 기록이 없어 공식 문항 수·배점 비율로 나눈다.
+    //   서버가 보는 DB 에 확정 행이 있으면 PlanCatalogService 가 그 DB 의 총 시간으로 바꾼다 (비율은 여기 값).
+    //   과목 이름은 CERTIFICATION_SUBJECTS(수기 자료 manual_certs.json)와 같아야 한다 — 다르면 과목 ID 를 찾지 못한다.
+    // ------------------------------------------------------------------
+
+    /** 정보보안기사 필기 5과목 (과목당 20문항). 합격 후기 20건: 3~720시간, 중앙값 55시간. */
+    public static CertificateEstimate infoSecurityWritten() {
+        return collectedMedian1205("정보보안기사 필기 — 5과목 (과목당 20문항)", "정보보안기사 필기", 20, 55.0, "3~720시간",
+                List.of("시스템 보안", "네트워크 보안", "어플리케이션 보안", "정보보안 일반", "정보보안 관리 및 법규"),
+                null, "공식 문항 수: 과목당 20문항 (총 100문항).");
+    }
+
+    /** 정보보안기사 실기 1과목 (필답형). 합격 후기 12건: 11~1260시간, 중앙값 330시간. */
+    public static CertificateEstimate infoSecurityPractical() {
+        return collectedMedian1205("정보보안기사 실기 — 1과목 (필답형)", "정보보안기사 실기", 12, 330.0, "11~1260시간",
+                List.of("정보보안 실무"), null, "실기는 1과목이라 총 시간을 그대로 씁니다.");
+    }
+
+    /** 정보처리산업기사 필기 3과목 (과목당 20문항). 합격 후기 16건: 7~1080시간, 중앙값 59.5시간. */
+    public static CertificateEstimate infoProcessingIndustrialWritten() {
+        return collectedMedian1205("정보처리산업기사 필기 — 3과목 (과목당 20문항)", "정보처리산업기사 필기", 16, 59.5,
+                "7~1080시간", List.of("정보시스템 기반 기술", "프로그래밍 언어 활용", "데이터베이스 활용"),
+                null, "공식 문항 수: 과목당 20문항 (총 60문항).");
+    }
+
+    /** 정보처리산업기사 실기 1과목 (필답형). 합격 후기 24건: 9~840시간, 중앙값 270시간. */
+    public static CertificateEstimate infoProcessingIndustrialPractical() {
+        return collectedMedian1205("정보처리산업기사 실기 — 1과목 (필답형)", "정보처리산업기사 실기", 24, 270.0, "9~840시간",
+                List.of("정보처리 실무"), null, "실기는 1과목이라 총 시간을 그대로 씁니다.");
+    }
+
+    /** 사무자동화산업기사 필기 3과목 (과목당 20문항). 합격 후기 37건: 2.57~2160시간, 중앙값 38.5시간. */
+    public static CertificateEstimate officeAutomationWritten() {
+        return collectedMedian1205("사무자동화산업기사 필기 — 3과목 (과목당 20문항)", "사무자동화산업기사 필기", 37, 38.5,
+                "2.57~2160시간", List.of("사무자동화 시스템", "사무경영관리 개론", "프로그래밍 일반"),
+                null, "공식 문항 수: 과목당 20문항 (총 60문항).");
+    }
+
+    /** 사무자동화산업기사 실기 1과목 (작업형). 합격 후기 19건: 5~270시간, 중앙값 21시간. */
+    public static CertificateEstimate officeAutomationPractical() {
+        return collectedMedian1205("사무자동화산업기사 실기 — 1과목 (작업형)", "사무자동화산업기사 실기", 19, 21.0, "5~270시간",
+                List.of("사무자동화 실무"), null, "실기는 1과목이라 총 시간을 그대로 씁니다.");
+    }
+
+    /** 웹디자인개발기능사 필기 (통합 1과목, 60문항). 합격 후기 16건: 3~75시간, 중앙값 10시간. */
+    public static CertificateEstimate webDesignWritten() {
+        return collectedMedian1205("웹디자인개발기능사 필기 — 통합 1과목 (60문항)", "웹디자인개발기능사 필기", 16, 10.0, "3~75시간",
+                List.of("웹디자인 필기 (통합 1과목)"), null, "필기는 통합 1과목이라 총 시간을 그대로 씁니다.");
+    }
+
+    /** 웹디자인개발기능사 실기 1과목 (작업형). 합격 후기 13건: 35~1350시간, 중앙값 70시간. */
+    public static CertificateEstimate webDesignPractical() {
+        return collectedMedian1205("웹디자인개발기능사 실기 — 1과목 (작업형)", "웹디자인개발기능사 실기", 13, 70.0, "35~1350시간",
+                List.of("웹디자인 실무"), null, "실기는 1과목이라 총 시간을 그대로 씁니다.");
+    }
+
+    /** 컴퓨터그래픽기능사 필기 (통합 1과목, 60문항). 합격 후기 25건: 5~171.5시간, 중앙값 21시간. */
+    public static CertificateEstimate computerGraphicsWritten() {
+        return collectedMedian1205("컴퓨터그래픽기능사 필기 — 통합 1과목 (60문항)", "컴퓨터그래픽기능사 필기", 25, 21.0,
+                "5~171.5시간", List.of("컴퓨터그래픽 필기 (통합 1과목)"), null, "필기는 통합 1과목이라 총 시간을 그대로 씁니다.");
+    }
+
+    /** 컴퓨터그래픽기능사 실기 1과목 (작업형). 합격 후기 15건: 1.83~270시간, 중앙값 90시간. */
+    public static CertificateEstimate computerGraphicsPractical() {
+        return collectedMedian1205("컴퓨터그래픽기능사 실기 — 1과목 (작업형)", "컴퓨터그래픽기능사 실기", 15, 90.0, "1.83~270시간",
+                List.of("컴퓨터그래픽 실무"), null, "실기는 1과목이라 총 시간을 그대로 씁니다.");
+    }
+
+    /** 네트워크관리사 2급 필기 4과목 (50문항: 10·17·18·5). 합격 후기 18건: 3.5~180시간, 중앙값 11.25시간. */
+    public static CertificateEstimate networkAdmin2Written() {
+        return collectedMedian1205("네트워크관리사 2급 필기 — 4과목 (50문항)", "네트워크관리사 2급 필기", 18, 11.25, "3.5~180시간",
+                List.of("네트워크 일반", "TCP/IP", "NOS", "네트워크 운용기기"), new int[]{10, 17, 18, 5},
+                "문항 수: 네트워크 일반 10 · TCP/IP 17 · NOS 18 · 네트워크 운용기기 5 (총 50문항, 기출 답안표 기준).");
+    }
+
+    /** 네트워크관리사 2급 실기 1과목. 합격 후기 15건: 3.5~225시간, 중앙값 14시간. */
+    public static CertificateEstimate networkAdmin2Practical() {
+        return collectedMedian1205("네트워크관리사 2급 실기 — 1과목", "네트워크관리사 2급 실기", 15, 14.0, "3.5~225시간",
+                List.of("네트워크 실무"), null, "실기는 1과목이라 총 시간을 그대로 씁니다.");
+    }
+
+    /**
+     * 리눅스마스터 2급 3과목 (1차 리눅스 일반 50문항, 2차 80문항). 합격 후기 64건: 4~910시간, 중앙값 38.5시간.
+     * 2차 두 과목의 문항 수는 공식 안내에 없어 80문항을 반씩(40·40) 본다.
+     */
+    public static CertificateEstimate linuxMaster2() {
+        return collectedMedian1205("리눅스마스터 2급 — 3과목 (1차 50문항 + 2차 80문항)", "리눅스마스터 2급", 64, 38.5, "4~910시간",
+                List.of("리눅스 일반", "리눅스 운영 및 관리", "리눅스 활용"), new int[]{50, 40, 40},
+                "문항 수: 1차 리눅스 일반 50문항, 2차 80문항 (2차 두 과목의 문항 수는 공식 안내에 없어 40문항씩으로 봄).");
+    }
+
+    /** SQLP 3과목 (모델링 10점 · SQL 기본 20점 · 고급 활용 및 튜닝 70점). 합격 후기 18건: 7~240시간, 중앙값 82.5시간. */
+    public static CertificateEstimate sqlp() {
+        return collectedMedian1205("SQLP — 3과목 (객관식 70문항 + 서술형 2문항)", "SQLP", 18, 82.5, "7~240시간",
+                List.of("데이터 모델링의 이해", "SQL 기본 및 활용", "SQL 고급 활용 및 튜닝"), new int[]{10, 20, 70},
+                "공식 배점: 데이터 모델링의 이해 10점 · SQL 기본 및 활용 20점 · SQL 고급 활용 및 튜닝 70점 (객관식 40점 + 서술형 30점).");
+    }
+
+    /** ADP 필기 5과목 (10·10·10·60·10점). 합격 후기 18건: 21~540시간, 중앙값 135시간. */
+    public static CertificateEstimate adpWritten() {
+        return collectedMedian1205("ADP 필기 — 5과목 (객관식 80문항 + 서술형 1문항)", "ADP 필기", 18, 135.0, "21~540시간",
+                List.of("데이터 이해", "데이터 처리 기술 이해", "데이터분석 기획", "데이터분석", "데이터 시각화"),
+                new int[]{10, 10, 10, 60, 10},
+                "공식 배점: 데이터 이해 10 · 데이터 처리 기술 이해 10 · 데이터분석 기획 10 · 데이터분석 60(객관식 40 + 서술형 20) · 데이터 시각화 10점.");
+    }
+
+    /** ADP 실기 1과목 (작업형). 합격 후기 17건: 7.5~900시간, 중앙값 75시간. */
+    public static CertificateEstimate adpPractical() {
+        return collectedMedian1205("ADP 실기 — 1과목 (작업형)", "ADP 실기", 17, 75.0, "7.5~900시간",
+                List.of("데이터분석 실무"), null, "실기는 1과목이라 총 시간을 그대로 씁니다.");
+    }
+
+    /** DAsP 4과목 (50문항: 10·10·10·20). 합격 후기 16건: 6.08~798시간, 중앙값 24.75시간. */
+    public static CertificateEstimate dasp() {
+        return collectedMedian1205("DAsP — 4과목 (50문항)", "DAsP", 16, 24.75, "6.08~798시간",
+                List.of("전사아키텍처 이해", "데이터 요건 분석", "데이터 표준화", "데이터 모델링"), new int[]{10, 10, 10, 20},
+                "공식 문항 수: 전사아키텍처 이해 10 · 데이터 요건 분석 10 · 데이터 표준화 10 · 데이터 모델링 20 (총 50문항).");
+    }
+
+    /** AWS SAA 4영역 (출제 비중 30·26·24·20%). 합격 후기 20건: 2.1~2610시간, 중앙값 43.5시간. */
+    public static CertificateEstimate awsSaa() {
+        return collectedMedian1205("AWS SAA — 4영역 (65문항)", "AWS SAA", 20, 43.5, "2.1~2610시간",
+                List.of("보안 아키텍처 설계", "복원력 있는 아키텍처 설계", "고성능 아키텍처 설계", "비용 최적화 아키텍처 설계"),
+                new int[]{30, 26, 24, 20},
+                "공식 출제 비중(SAA-C03 시험 안내서): 보안 30% · 복원력 26% · 고성능 24% · 비용 최적화 20%.");
+    }
+
+    /** [12-05] 2026-12-05 집계 기준. weights 가 null 이면 과목 수대로 똑같이 나눈다. */
+    private static CertificateEstimate collectedMedian1205(String version, String name, int count, double median,
+                                                           String range, List<String> subjects, int[] weights,
+                                                           String weightBasis) {
+        int[] w = weights;
+        if (w == null) {
+            w = new int[subjects.size()];
+            java.util.Arrays.fill(w, 20);
+        }
+        return collectedMedian(version, name, count, median, range, subjects, w, weightBasis, "2026-12-05");
+    }
+
     /** 합격 후기 n건의 중앙값을 과목 수대로 똑같이 나눈 값 (과목당 문항 수가 같은 시험). */
     private static CertificateEstimate collectedMedian(String version, String name, int count, double median,
                                                        String range, List<String> subjects, String weightBasis) {
@@ -294,6 +437,13 @@ public final class StudyHoursEvidence {
     private static CertificateEstimate collectedMedian(String version, String name, int count, double median,
                                                        String range, List<String> subjects, int[] weights,
                                                        String weightBasis) {
+        return collectedMedian(version, name, count, median, range, subjects, weights, weightBasis, "2026-12-02");
+    }
+
+    /** @param baseDate 집계한 날 (근거 문구에 적는다) */
+    private static CertificateEstimate collectedMedian(String version, String name, int count, double median,
+                                                       String range, List<String> subjects, int[] weights,
+                                                       String weightBasis, String baseDate) {
         boolean even = java.util.Arrays.stream(weights).distinct().count() == 1;
         String split = subjects.size() == 1 ? "1과목이라 그대로 사용."
                 : even ? "과목당 문항 수가 같아 과목 수대로 균등 배분." : "공식 배점 비율대로 배분.";
@@ -302,7 +452,7 @@ public final class StudyHoursEvidence {
                 "합격 후기 " + count + "건의 중앙값이며 대표 평균이 아닙니다 (" + range + "으로 개인차 큼). "
                         + "과목별 학습시간을 직접 잰 값도 아닙니다. 과목당 50명 기준 미충족입니다.",
                 median, count, count, OFFICIAL_WEIGHT_STATUS,
-                List.of(new Observation("패스페이스 수집 " + name + " 합격 후기 " + count + "건 집계 (2026-12-02 기준)", 2026,
+                List.of(new Observation("패스페이스 수집 " + name + " 합격 후기 " + count + "건 집계 (" + baseDate + " 기준)", 2026,
                         median, "검증된 최근 3년 합격 후기 " + count + "건의 총 학습시간 중앙값. "
                         + "총 시간을 적지 않은 글은 준비기간×하루시간으로 환산", true, "", true)),
                 officialWeightEstimate(subjects, weights, median,

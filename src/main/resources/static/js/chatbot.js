@@ -71,7 +71,7 @@
             if (typeof data.conId === 'number') conId = data.conId;
             renderAnswer(data);
             if (data.notice === 'AUTO_PLAN_SETUP' && multiGoalPlanner) {
-                await multiGoalPlanner.startChatPlan(message, addMessage,
+                await multiGoalPlanner.startChatPlan(data.planSetup, addMessage,
                     () => conId);
             }
         } catch (error) {
@@ -341,7 +341,7 @@ function initializeMultiGoalPlanner(root) {
     if (tabWeekdays) addWeekdayChoices(tabWeekdays);
     daily.addEventListener('input', () => setDailyPreference(daily.value));
 
-    // 서버가 크롤링 합격 후기의 실측 평균을 적용한 자격증인가 (ReviewBasedPlannerController)
+    // 서버가 크롤링 합격 후기의 실측 평균을 적용한 자격증인가 (PlanCatalogService)
     function fromReviews(cert) {
         return cert?.evidence?.status === 'REVIEW_VERIFIED';
     }
@@ -366,16 +366,7 @@ function initializeMultiGoalPlanner(root) {
             status.textContent = e.message || '카탈로그 요청 실패';
         }
     }
-    // 한 번에 묶는 자격증 수 (서버 MultiGoalPlannerController.MAX_CERTIFICATIONS 와 같은 값).
-    // 목표 키에서 시험구분을 뗀 값이 같으면 같은 자격증 → 필기+실기는 1개로 센다.
-    const MAX_CERTS = 3;
-    const tooManyMessage = '자격증은 한 번에 ' + MAX_CERTS + '개까지 묶을 수 있습니다 (같은 자격증의 필기·실기는 1개로 셉니다).';
-    function certGroups(keys) {
-        return new Set(keys.map(key => String(key).replace(/-(WRITTEN|PRACTICAL)$/, '')));
-    }
-    function selectedKeys() {
-        return (catalog || []).filter(cert => state.goals[cert.key]?.selected).map(cert => cert.key);
-    }
+    // [12-06] 묶는 자격증 수는 제한하지 않는다. 시간이 모자라면 서버가 계산해서 알려 준다.
     function renderCatalog() {
         choiceBox.replaceChildren();
         for (const cert of catalog) {
@@ -384,11 +375,6 @@ function initializeMultiGoalPlanner(root) {
             checked.type = 'checkbox';
             checked.checked = !!state.goals[cert.key]?.selected;
             checked.addEventListener('change', () => {
-                if (checked.checked && certGroups([cert.key, ...selectedKeys()]).size > MAX_CERTS) {
-                    checked.checked = false;
-                    showError(tooManyMessage);
-                    return;
-                }
                 showError('');
                 const g = state.goals[cert.key] || {startDate:localDate(), examDate:'', subjects:{}};
                 if (!g.examDate && cert.suggestedExamDate) g.examDate = cert.suggestedExamDate;
@@ -543,7 +529,6 @@ function initializeMultiGoalPlanner(root) {
                 startDate:g.startDate, examDate:g.examDate, subjects});
         }
         if (!goals.length) throw new Error('최소 한 개의 자격증을 선택해 주세요.');
-        if (certGroups(goals.map(g => g.key)).size > MAX_CERTS) throw new Error(tooManyMessage);
         if (!hasBrowserDailyPreference || !validDailyInput(daily.value))
             throw new Error('하루 공부 가능시간을 먼저 선택하거나 30~960분으로 직접 입력해 주세요.');
         if (!state.studyWeekdays.length)
@@ -661,84 +646,19 @@ function initializeMultiGoalPlanner(root) {
         parent.appendChild(line);
     }
 
-    /**
-     * 질문 속 공부 기간: "11월 20일부터", "2027-01-10까지", "1/10 까지" → {start, end} (YYYY-MM-DD, 없으면 null).
-     * 연도가 없으면 올해, 이미 지난 날짜면 내년으로 본다. "부터"·"까지"·"시험"이 붙은 날짜만 읽는다 ("3월 20일 시험" → 끝낼 날짜).
-     */
-    function datesInMessage(message) {
-        const today = localDate();
-        const found = {start: null, end: null};
-        const pattern = /(?:(20\d{2})\s*[년.\-\/]\s*)?(\d{1,2})\s*(?:월|[.\-\/])\s*(\d{1,2})\s*일?\s*(부터|까지|시험)/g;
-        for (const m of String(message || '').matchAll(pattern)) {
-            const month = Number(m[2]), day = Number(m[3]);
-            if (month < 1 || month > 12 || day < 1 || day > 31) continue;
-            const make = y => y + '-' + String(month).padStart(2,'0') + '-' + String(day).padStart(2,'0');
-            let text = make(m[1] ? Number(m[1]) : Number(today.slice(0,4)));
-            if (!m[1] && text < today) text = make(Number(today.slice(0,4)) + 1);
-            const d = new Date(text + 'T12:00:00');
-            if (Number.isNaN(d.getTime()) || d.getDate() !== day) continue;      // 2월 30일 같은 날짜
-            if (m[4] === '부터') found.start = text; else found.end = text;
-        }
-        if (found.start && found.end && found.start >= found.end) return {start: null, end: null};
-        return found;
-    }
-
-    /**
-     * 채팅 질문에서 찾을 자격증 표현. 서버 ChatServiceImpl 의 규칙과 같아야 한다.
-     * written / practical: 카탈로그의 certificationName 중 어느 항목인가 (실기가 없는 자격증은 practical 없음).
-     */
-    const CERT_WORDS = [
-        {id: 'IPE', pattern: /정처기|정보\s*처리\s*기사/g,
-            written: name => name.startsWith('정보처리기사 필기'), practical: name => name === '정보처리기사 실기'},
-        {id: 'SQLD', pattern: /SQLD|SQL\s*개발자/gi, written: name => name === 'SQLD'},
-        {id: 'ADSP', pattern: /ADsP|데이터\s*분석\s*준\s*전문가/gi, written: name => name === 'ADsP'},
-        // "컴활 2급"만 말한 경우는 제외. 급수를 말하지 않으면 1급으로 본다.
-        {id: 'CA1', pattern: /(?:컴활|컴퓨터\s*활용\s*능력)(?!\s*2\s*급)/g,
-            written: name => name === '컴퓨터활용능력 1급 필기', practical: name => name === '컴퓨터활용능력 1급 실기'}
-    ];
-    /**
-     * 질문에 나온 자격증과 시험구분: [{word, written, practical}] (나온 순서).
-     * 시험구분은 그 자격증 이름부터 다음 자격증 이름 전까지의 글에서 찾는다.
-     *   "정처기 필기랑 컴활 실기, ADsP" → 정처기 필기 / 컴활 실기 / ADsP
-     *   "정처기 필기 실기 둘 다" → 정처기 필기 + 실기
-     * 붙여 말하지 않은 자격증은 질문 전체에 "실기"만 있으면 실기, 아니면 필기.
-     */
-    function certsInMessage(message) {
-        const text = String(message || '');
-        const mentions = [];
-        for (const word of CERT_WORDS)
-            for (const m of text.matchAll(word.pattern)) mentions.push({word, index: m.index});
-        mentions.sort((a, b) => a.index - b.index);
-        const onlyPractical = /실기/.test(text) && !/필기/.test(text);
-        const wanted = new Map();
-        mentions.forEach((mention, i) => {
-            const part = text.slice(i === 0 ? 0 : mention.index,
-                i + 1 < mentions.length ? mentions[i + 1].index : text.length);
-            const entry = wanted.get(mention.word.id) || {word: mention.word, written: false, practical: false};
-            if (/필기/.test(part)) entry.written = true;
-            if (/실기/.test(part) && mention.word.practical) entry.practical = true;
-            wanted.set(mention.word.id, entry);
-        });
-        for (const entry of wanted.values()) {
-            if (entry.written || entry.practical) continue;
-            if (onlyPractical && entry.word.practical) entry.practical = true;
-            else entry.written = true;
-        }
-        return [...wanted.values()];
-    }
-
     /** 채팅 입력 -> 종목 자동 선택 -> 과목별 이해도 버튼 -> 같은 채팅창에서 계획 제안. */
-    async function startChatPlan(message, addMessage, currentConversationId) {
+    /**
+     * [12-05] 질문 글은 서버(ChatPlanQuestion)만 읽는다. asked = POST /api/chat 응답의 planSetup
+     * (exams: 카드를 열 시험 이름, startDate·endDate: 질문에 적은 공부 기간). 자격증이 늘어도 이 파일은 고치지 않는다.
+     */
+    async function startChatPlan(asked, addMessage, currentConversationId) {
         if (!catalog) await loadCatalog();
         if (!catalog) throw new Error('과목 목록을 불러오지 못했습니다. MariaDB 연결을 확인해 주세요.');
-        const asking = certsInMessage(message);
-        if (asking.length > MAX_CERTS)
-            throw new Error(tooManyMessage + ' 질문의 자격증을 ' + MAX_CERTS + '개 이하로 줄여 다시 말씀해 주세요.');
-        const active = catalog.filter(cert => asking.some(entry =>
-            entry.written && entry.word.written(cert.certificationName) ||
-            entry.practical && entry.word.practical && entry.word.practical(cert.certificationName)));
+        asked = asked || {};
+        const exams = Array.isArray(asked.exams) ? asked.exams : [];
+        const active = catalog.filter(cert => exams.includes(cert.certificationName));
         if (!active.length)
-            throw new Error('현재 지원하는 자격증(정처기 필기·실기, SQLD, ADsP, 컴활 1급 필기·실기)을 찾지 못했습니다.');
+            throw new Error('말씀하신 자격증을 과목 목록에서 찾지 못했습니다.');
         for (const cert of catalog) {
             const goal = state.goals[cert.key] ||= {selected:false, startDate:localDate(), examDate:'', subjects:{}};
             goal.selected = active.some(c => c.key === cert.key);
@@ -748,10 +668,9 @@ function initializeMultiGoalPlanner(root) {
             if (!goal.subjects) goal.subjects = {};
         }
         // 질문에 "11월 20일부터 1월 10일까지"처럼 날짜가 있으면 그 날짜를 공부 기간으로 쓴다
-        const asked = datesInMessage(message);
         for (const cert of active) {
-            if (asked.start) state.goals[cert.key].startDate = asked.start;
-            if (asked.end) state.goals[cert.key].examDate = asked.end;
+            if (asked.startDate) state.goals[cert.key].startDate = asked.startDate;
+            if (asked.endDate) state.goals[cert.key].examDate = asked.endDate;
         }
         save();
         const messageItem = addMessage('', 'pp-chat-bot');
@@ -812,10 +731,9 @@ function initializeMultiGoalPlanner(root) {
                 adjust.appendChild(node('p','pp-chat-schedule-warning', cert.scheduleNotice));
         }
         bubble.appendChild(adjust);
-        const totalBudgetMatch = /총\s*(\d{1,4})\s*시간/.exec(message);
-        if (totalBudgetMatch) {
+        if (asked.budgetHours) {
             bubble.appendChild(node('p','pp-chat-quick-description',
-                '총 '+totalBudgetMatch[1]+'시간은 전체 학습 예산이고, 하루 가능시간과 다릅니다. 현재는 필수 예상학습량부터 배정합니다. 남는 시간은 기출·복습에 활용할 수 있습니다.'));
+                '총 '+asked.budgetHours+'시간은 전체 학습 예산이고, 하루 가능시간과 다릅니다. 현재는 필수 예상학습량부터 배정합니다. 남는 시간은 기출·복습에 활용할 수 있습니다.'));
         }
         const missing = [];
         for (const cert of active) {
@@ -892,13 +810,13 @@ function initializeMultiGoalPlanner(root) {
                 messageArea.appendChild(node('p','pp-chat-quick-description',
                     '선택 학습 요일: ' + state.studyWeekdays.map(d => '월화수목금토일'[d-1]).join('·') +
                     ' · 선택하지 않은 요일에는 공부를 배정하지 않습니다.'));
-                if (totalBudgetMatch) {
-                    const budgetMinutes=Number(totalBudgetMatch[1])*60;
+                if (asked.budgetHours) {
+                    const budgetMinutes=Number(asked.budgetHours)*60;
                     const difference=budgetMinutes-plan.totalRemainingMinutes;
                     messageArea.appendChild(node('p','pp-chat-quick-description',
                         difference>=0
-                        ? '전체 '+totalBudgetMatch[1]+'시간 중 기본 학습 추정 '+(plan.totalRemainingMinutes/60).toFixed(1)+'시간을 배정했습니다. 남은 '+(difference/60).toFixed(1)+'시간은 복습 예산이며 아직 날짜별 계획에는 배정하지 않았습니다.'
-                        : '전체 '+totalBudgetMatch[1]+'시간 예산보다 추정 학습량이 '+(-difference/60).toFixed(1)+'시간 많습니다. 시험일까지 추가 시간이 필요합니다.'));
+                        ? '전체 '+asked.budgetHours+'시간 중 기본 학습 추정 '+(plan.totalRemainingMinutes/60).toFixed(1)+'시간을 배정했습니다. 남은 '+(difference/60).toFixed(1)+'시간은 복습 예산이며 아직 날짜별 계획에는 배정하지 않았습니다.'
+                        : '전체 '+asked.budgetHours+'시간 예산보다 추정 학습량이 '+(-difference/60).toFixed(1)+'시간 많습니다. 시험일까지 추가 시간이 필요합니다.'));
                 }
                 for (const g of plan.goals) {
                     messageArea.appendChild(node('p','pp-chat-quick-goal',

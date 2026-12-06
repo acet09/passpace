@@ -38,6 +38,12 @@ public interface StudyRepository {
     /** 개인 시간은 교체된 계획·계획 미연결 기록도 포함한다. */
     List<DayTotal> findDailyTotals(long userId, LocalDate startDate, LocalDate endDate);
 
+    /** [12-05] 날짜·과목별 합계 (최근 날짜부터). 과목은 기록에 연결한 할 일의 과목이다. */
+    default List<StudyDtos.SubjectDayTotal> findSubjectDayTotals(long userId, LocalDate startDate,
+                                                                 LocalDate endDate) {
+        return List.of();
+    }
+
     /**
      * [동건 · 12-02] 완료율 계산용 (기획안 미구현 #3). 지금 쓰는 계획에서 기간 안에 배정된 할 일 수와,
      * 그 할 일에 연결해 기록한 시간이 배정 시간 이상인 할 일 수. {전체, 완료}
