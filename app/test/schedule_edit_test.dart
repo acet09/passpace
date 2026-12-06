@@ -87,12 +87,12 @@ void main() {
     expect(find.text(isoDay(plusDays(today, 1))), findsOneWidget);
     await tapStudy(t, find.text('취소'));
     await nav(t, '학습계획');
-    await tapStudy(t, find.byTooltip('학습계획 메뉴'));
-    await tapStudy(t, find.text('계획 기간 수정'));
+    await tapStudy(t, find.byTooltip('학습계획 관리'));
+    await tapStudy(t, find.byKey(const ValueKey('plan-menu-period')));
     expect(find.byKey(const ValueKey('schedule-start-date')), findsOneWidget);
     expect(find.byKey(const ValueKey('schedule-end-date')), findsOneWidget);
     await tapStudy(t, find.text('취소'));
-    await tapStudy(t, find.byTooltip('학습계획 메뉴'));
+    await tapStudy(t, find.byTooltip('학습계획 관리'));
     await tapStudy(t, find.byKey(const ValueKey('plan-menu-saved')));
     await tapStudy(t, find.byType(ListTile).first);
     expect(find.text('계획 일정'), findsOneWidget);
@@ -150,9 +150,11 @@ void main() {
       findsNothing,
     );
     await nav(t, '학습계획');
-    await tapStudy(t, find.byTooltip('학습계획 메뉴'));
-    expect(find.text('계획 기간 수정'), findsNothing);
-    expect(find.text('전체 계획 수정'), findsNothing);
+    await tapStudy(t, find.byTooltip('학습계획 관리'));
+    for (final id in ['whole', 'period']) {
+      final control = find.byKey(ValueKey('plan-menu-$id'));
+      expect(t.widget<PopupMenuItem<String>>(control).enabled, isFalse);
+    }
   });
 
   test('날짜 이동은 선택 날짜와 현재 계획 버전만 전송한다', () async {

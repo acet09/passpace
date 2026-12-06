@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/api.dart';
 import '../data/certification_info.dart';
 import 'design.dart';
+import 'pace_colors.dart';
 
 final _categories = ['전체', 'IT', '데이터', '사무·회계', '안전'];
 final _checkOfficial = '공식 사이트에서 확인';
@@ -96,13 +97,14 @@ class _CertChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final urgent = cert.next?.urgent == true;
+    final colors = PaceColors.of(context);
     return SizedBox(
       width: 150,
       child: Material(
-        color: urgent ? pale : surface,
+        color: urgent ? colors.warningSurface : colors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: urgent ? acid : pal.cardBorder),
+          side: BorderSide(color: colors.divider),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -126,11 +128,15 @@ class _CertChip extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: urgent ? amber : green,
+                          color: urgent ? colors.warning : colors.success,
                         ),
                       ),
                     ),
-                    Icon(Icons.chevron_right_rounded, size: 15, color: muted),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 15,
+                      color: colors.textSecondary,
+                    ),
                   ],
                 ),
                 SizedBox(height: 6),
@@ -147,7 +153,7 @@ class _CertChip extends StatelessWidget {
                 Spacer(),
                 Text(
                   cert.partsText,
-                  style: TextStyle(fontSize: 11, color: muted),
+                  style: TextStyle(fontSize: 11, color: colors.textSecondary),
                 ),
               ],
             ),

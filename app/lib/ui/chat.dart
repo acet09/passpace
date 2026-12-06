@@ -6,6 +6,7 @@ import '../data/chat_plan.dart';
 import '../data/models.dart';
 import 'chat_plan.dart';
 import 'design.dart';
+import 'pace_colors.dart';
 
 class ChatScreen extends StatefulWidget {
   final PassApi api;
@@ -406,7 +407,6 @@ class ChatScreenState extends State<ChatScreen> {
                     key: turn.key,
                     alignment: Alignment.centerRight,
                     child: Container(
-                      // [12-03] 시안: 내 질문은 옅은 보라 말풍선, 답변은 로고 옆 흰 말풍선
                       margin: EdgeInsets.only(left: 40, top: 14, bottom: 18),
                       padding: EdgeInsets.symmetric(
                         horizontal: 14,
@@ -440,10 +440,12 @@ class ChatScreenState extends State<ChatScreen> {
                         height: 30,
                         margin: EdgeInsets.only(top: 4),
                         decoration: BoxDecoration(
-                          color: Color(0xff5145ee),
+                          color: PaceColors.of(context).brand,
                           borderRadius: BorderRadius.circular(9),
                         ),
-                        child: CustomPaint(painter: MarkPainter(Colors.white)),
+                        child: CustomPaint(
+                          painter: MarkPainter(PaceColors.of(context).onBrand),
+                        ),
                       ),
                       SizedBox(width: 9),
                       Expanded(
@@ -665,8 +667,8 @@ class ChatScreenState extends State<ChatScreen> {
                         : () => send(),
                     style: IconButton.styleFrom(
                       minimumSize: Size(48, 50),
-                      backgroundColor: blue,
-                      foregroundColor: pal.onBlue,
+                      backgroundColor: PaceColors.of(context).brand,
+                      foregroundColor: PaceColors.of(context).onBrand,
                       disabledBackgroundColor: rail,
                       disabledForegroundColor: muted,
                       shape: RoundedRectangleBorder(

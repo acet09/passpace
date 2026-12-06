@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -8,21 +9,15 @@ import '../data/session.dart';
 import '../data/study_timer.dart';
 import '../data/study_models.dart';
 import 'design.dart';
+import 'home_study_summary.dart';
+import 'pace_colors.dart';
+import 'pace_dial.dart';
 import 'study_task_picker.dart';
 import 'subject_color_picker.dart';
 import 'study_timer_progress.dart';
 
 /// 배정 시간을 다 채우기 전에 저장할 때의 선택.
 enum _EarlyChoice { finish, stop, cancel }
-
-String studyTimerStatus(StudyTimer timer) => switch (timer.phase) {
-  StudyTimerPhase.idle => '시작 준비 완료',
-  StudyTimerPhase.running => '측정 중',
-  StudyTimerPhase.paused => '일시정지',
-  StudyTimerPhase.saving => '저장 중',
-  StudyTimerPhase.uncertain => '저장 결과 확인 필요',
-  StudyTimerPhase.saved => '저장 완료',
-};
 
 /// Reuses the confirmed save's choice without changing explicit reset behavior.
 Future<void> restoreSavedTimerSubject(
@@ -55,6 +50,7 @@ class StudyTimerScreen extends StatefulWidget {
   final bool active;
   final bool Function()? canSave;
   final StudySubjectColor? colorForSubject;
+  final TodayProgressSummary? dailySummary;
 
   /// [12-03] 배정 시간까지 남은 분·배정 분 (알림용), 측정을 시작했을 때(집중 잠금 안내용)
   final void Function(int? remainingMinutes, int allocatedMinutes)? onGoal;
@@ -73,6 +69,7 @@ class StudyTimerScreen extends StatefulWidget {
     this.active = true,
     this.canSave,
     this.colorForSubject,
+    this.dailySummary,
     this.onGoal,
     this.onMeasurementStarted,
   });
@@ -84,9 +81,10 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
   late final PassApi account;
   bool blocked = false;
   String? error;
+  StudyTaskChoice? confirmedSaveSubject;
   StudyTimer get timer => widget.timer;
   Color? get taskColor {
-    final task = timer.task;
+    final task = timer.task ?? confirmedSaveSubject;
     return task == null ? null : widget.colorForSubject?.call(task);
   }
 
@@ -133,16 +131,20 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
     final result = await Navigator.push<StudyTaskSelection>(
       context,
       MaterialPageRoute(
-        builder: (_) => StudyTaskPicker(
-          widget.session,
-          date: timer.date ?? dayInSeoul(),
-          selectedId: timer.task?.id,
-          assignedOnly: true,
-          colorForSubject: widget.colorForSubject,
-          onForbidden: () {
-            widget.onForbidden();
-            if (mounted) setState(() => blocked = true);
-          },
+        builder: (_) => Theme(
+          data: athleticWhiteTheme(Theme.of(context)),
+          child: StudyTaskPicker(
+            widget.session,
+            date: timer.date ?? dayInSeoul(),
+            selectedId: timer.task?.id,
+            assignedOnly: true,
+            forTimer: true,
+            colorForSubject: widget.colorForSubject,
+            onForbidden: () {
+              widget.onForbidden();
+              if (mounted) setState(() => blocked = true);
+            },
+          ),
         ),
       ),
     );
@@ -177,9 +179,12 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
           record.taskId != task?.id) {
         throw StudySaveUncertain();
       }
-      await clock.complete();
       final returning =
           early == _EarlyChoice.stop && _pulled != null && _earlyRemaining < 0;
+      if (!returning && task != null && date == dayInSeoul() && current) {
+        setState(() => confirmedSaveSubject = task);
+      }
+      await clock.complete();
       if (returning) {
         // 타이머가 저장을 끝낸 뒤라야 계획을 바꿀 수 있다. 되돌린 과목은 오늘 할 일이 아니므로 선택을 남기지 않는다.
         final back = _pulled!;
@@ -233,6 +238,10 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
       } else {
         await clock.uncertain();
         if (current) widget.onUncertain(date, minutes);
+      }
+    } finally {
+      if (mounted && confirmedSaveSubject != null) {
+        setState(() => confirmedSaveSubject = null);
       }
     }
   }
@@ -373,87 +382,214 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
     }
   }
 
-  List<Widget> measurementActions() {
+  List<Widget> measurementActions(BuildContext context, PaceColors colors) {
     final phase = timer.phase;
     final paused = phase == StudyTimerPhase.paused;
     final saving = phase == StudyTimerPhase.saving;
     final readyToSave = paused && timer.available && timer.minutes > 0;
-    final showMeasurementAction = !readyToSave && !saving && !timer.dayEnded;
+    final showMeasurementAction = !saving && !timer.dayEnded;
     final remainingSeconds = timer.elapsed.inSeconds % 60;
-    // 이미 100%인 과목은 새로 재지 않는다 (과목 연결 없이 재는 것은 그대로 가능).
     final doneToday =
         phase == StudyTimerPhase.idle && timer.task != null && _subjectDone;
-
+    final main = FilledButton.icon(
+      onPressed: timer.available && !doneToday ? toggleMeasurement : null,
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 52),
+        backgroundColor: colors.brand,
+        foregroundColor: colors.onBrand,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+      ),
+      icon: Icon(
+        phase == StudyTimerPhase.running
+            ? Icons.pause_rounded
+            : Icons.play_arrow_rounded,
+        size: 22,
+      ),
+      label: Text(switch (phase) {
+        StudyTimerPhase.running => '일시정지',
+        StudyTimerPhase.idle => '측정 시작',
+        _ => '계속 측정',
+      }, textAlign: TextAlign.center),
+    );
+    final saveButton = OutlinedButton(
+      onPressed: readyToSave ? save : null,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: colors.text,
+        disabledForegroundColor: colors.textSecondary.withValues(alpha: .72),
+        side: BorderSide(color: readyToSave ? colors.outline : colors.divider),
+        minimumSize: const Size(48, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+      ),
+      child: Text(saving ? '저장 중…' : '기록 저장', textAlign: TextAlign.center),
+    );
+    final split =
+        paused &&
+        showMeasurementAction &&
+        MediaQuery.textScalerOf(context).scale(15) <= 21;
     return [
-      if (showMeasurementAction)
-        PrimaryAction(switch (phase) {
-          StudyTimerPhase.running => '일시정지',
-          StudyTimerPhase.idle => '측정 시작',
-          _ => '계속 측정',
-        }, timer.available && !doneToday ? toggleMeasurement : null),
+      if (split)
+        Row(
+          children: [
+            Expanded(child: main),
+            const SizedBox(width: 9),
+            Expanded(child: saveButton),
+          ],
+        )
+      else ...[
+        if (showMeasurementAction) main,
+        if ((paused || saving) && showMeasurementAction)
+          const SizedBox(height: 8),
+        if (paused || saving) saveButton,
+      ],
       if (showMeasurementAction && doneToday)
         Padding(
-          padding: EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.only(top: 8),
           child: Text(
             '오늘 분량 완료 · 더 하려면 홈의 "다음 분량 미리 하기" 이용',
-            key: ValueKey('timer-subject-done'),
+            key: const ValueKey('timer-subject-done'),
             textAlign: TextAlign.center,
-            style: TextStyle(color: muted, fontSize: 13),
+            style: TextStyle(color: colors.textSecondary, fontSize: 13),
           ),
         ),
-      if (paused || saving) ...[
-        if (showMeasurementAction) SizedBox(height: 8),
-        OutlinedButton(
-          onPressed: readyToSave ? save : null,
-          style: readyToSave
-              ? OutlinedButton.styleFrom(
-                  backgroundColor: blue,
-                  foregroundColor: pal.onBlue,
-                  side: BorderSide(color: blue),
-                  textStyle: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                )
-              : null,
-          child: Text(saving ? '저장 중…' : '기록 저장'),
+      if (paused && (timer.minutes == 0 || remainingSeconds != 0)) ...[
+        const SizedBox(height: 6),
+        HelpText(
+          timer.minutes == 0
+              ? '1분 이상 측정 시 기록 저장 가능'
+              : '${durationLabel(timer.minutes)} 저장 · 남은 $remainingSeconds초 제외',
         ),
-        if (paused && (timer.minutes == 0 || remainingSeconds != 0)) ...[
-          SizedBox(height: 8),
-          HelpText(
-            timer.minutes == 0
-                ? '1분 이상 측정 시 기록 저장 가능'
-                : '${durationLabel(timer.minutes)} 저장 · 남은 $remainingSeconds초 제외',
-          ),
-        ],
       ],
-      if (!saving)
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          children: [
-            if (readyToSave && !timer.dayEnded)
-              TextButton(onPressed: toggleMeasurement, child: Text('계속 측정')),
-            if (phase != StudyTimerPhase.idle || timer.task != null)
-              TextButton(
-                onPressed: timer.available ? reset : null,
-                child: Text(
-                  phase == StudyTimerPhase.idle ? '과목 연결 해제' : '측정 초기화',
-                ),
-              ),
-          ],
+      if (!saving && phase != StudyTimerPhase.idle)
+        Center(
+          child: TextButton.icon(
+            onPressed: timer.available ? reset : null,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              foregroundColor: colors.textSecondary,
+            ),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('측정 초기화'),
+          ),
         ),
     ];
   }
 
+  Widget _subjectSelector(BuildContext context, PaceColors colors) {
+    final task = timer.task ?? confirmedSaveSubject;
+    final accent = taskColor ?? colors.brand;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 400);
+    final symbolSurface = Color.alphaBlend(
+      accent.withValues(alpha: .16),
+      colors.canvas,
+    );
+    return TextButton(
+      onPressed: timer.available && !timer.locked ? choose : null,
+      style: TextButton.styleFrom(
+        alignment: AlignmentDirectional.centerStart,
+        foregroundColor: colors.text,
+        minimumSize: const Size(48, 54),
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 7),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      child: Row(
+        children: [
+          AnimatedContainer(
+            duration: duration,
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: symbolSurface,
+              shape: BoxShape.circle,
+            ),
+            child: TweenAnimationBuilder<Color?>(
+              tween: ColorTween(end: dialInk(accent, colors, symbolSurface)),
+              duration: duration,
+              builder: (context, color, _) => Icon(
+                task == null
+                    ? Icons.timer_outlined
+                    : Icons.auto_stories_outlined,
+                size: 19,
+                color: color,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (task?.certificationName?.trim().isNotEmpty ?? false)
+                  Text(
+                    task!.certificationName!,
+                    style: TextStyle(color: colors.textSecondary, fontSize: 11),
+                  )
+                else if (task == null)
+                  Text(
+                    '과목 연결 없음',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 11),
+                  ),
+                Text(
+                  task?.name ?? '자유 학습',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: colors.text,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.textScalerOf(context).scale(12) * 4.5 + 19,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    '과목 선택',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: colors.textSecondary,
+                  size: 19,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => Theme(
+    data: athleticWhiteTheme(Theme.of(context)),
+    child: Builder(builder: _timerView),
+  );
+
+  Widget _timerView(BuildContext context) => ListenableBuilder(
     listenable: timer,
     builder: (context, _) => PopScope(
       canPop:
           !widget.active ||
           timer.phase != StudyTimerPhase.saving && !timer.storing,
       child: Scaffold(
+        backgroundColor: PaceColors.of(context).canvas,
         appBar: widget.embedded ? null : AppBar(title: Text('집중 타이머')),
         body: SafeArea(
           child: LayoutBuilder(
@@ -462,89 +598,10 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                     children: [AlertText('로그인 상태 변경 · 이전 화면에서 다시 확인 필요')],
                   )
                 : ScrollBody(
+                    topPadding: 6,
                     children: [
-                      TextButton(
-                        onPressed: timer.available && !timer.locked
-                            ? choose
-                            : null,
-                        style: TextButton.styleFrom(
-                          alignment: AlignmentDirectional.centerStart,
-                          foregroundColor: ink,
-                          backgroundColor: surface,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                            side: BorderSide(color: pal.cardBorder),
-                          ),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 13,
-                            vertical: 9,
-                          ),
-                        ),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: pale,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Icon(
-                                  Icons.menu_book_outlined,
-                                  color: blue,
-                                  size: 20,
-                                ),
-                              ),
-                              SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '과목 선택',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: muted,
-                                      ),
-                                    ),
-                                    Row(
-                                      children: [
-                                        if (taskColor case final color?) ...[
-                                          SubjectColorDot(color),
-                                          SizedBox(width: 8),
-                                        ],
-                                        Expanded(
-                                          child: Text(
-                                            timer.task?.name ?? '과목 연결 없음',
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Icon(Icons.chevron_right, size: 20, color: muted),
-                            ],
-                          ),
-                        ),
-                      ),
-                      SizedBox(height: 12),
-                      if (timer.phase == StudyTimerPhase.running ||
-                          timer.phase == StudyTimerPhase.paused)
-                        Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            studyTimerStatus(timer),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: muted),
-                          ),
-                        ),
+                      _subjectSelector(context, PaceColors.of(context)),
+                      const SizedBox(height: 8),
                       if (timer.phase == StudyTimerPhase.saved) ...[
                         HelpText('학습기록 저장 완료'),
                         SizedBox(height: 8),
@@ -554,40 +611,37 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                         ),
                         SizedBox(height: 14),
                       ],
-                      // [12-03] 시안: 원형 타이머와 누적 시간을 한 카드에 담는다.
-                      Pane(
-                        padding: 12,
-                        child: StudyTimerProgress(
-                          api: account,
-                          task: timer.task,
-                          subjectColor: taskColor,
-                          date: timer.date ?? dayInSeoul(),
-                          elapsed: timer.elapsed,
-                          label: timer.label,
-                          active: widget.active,
-                          maxDiameter: (constraints.maxHeight * .43).clamp(
-                            200.0,
-                            288.0,
-                          ),
-                          phase: timer.phase,
-                          canRead: () =>
-                              current &&
-                              timer.phase != StudyTimerPhase.saving &&
-                              timer.phase != StudyTimerPhase.uncertain,
-                          onGoal: widget.onGoal,
-                          onDone: (done) {
-                            if (mounted && done != _subjectDone) {
-                              setState(() => _subjectDone = done);
-                            }
-                          },
-                          onForbidden: () {
-                            if (!current) return;
-                            widget.onForbidden();
-                            setState(() => blocked = true);
-                          },
+                      StudyTimerProgress(
+                        api: account,
+                        task: timer.task ?? confirmedSaveSubject,
+                        subjectColor: taskColor,
+                        dailySummary: widget.dailySummary,
+                        date: timer.date ?? dayInSeoul(),
+                        elapsed: timer.elapsed,
+                        label: timer.label,
+                        active: widget.active,
+                        maxDiameter: math.min(
+                          math.max(0.0, (constraints.maxWidth - 40) * .86),
+                          (constraints.maxHeight - 225).clamp(176.0, 328.0),
                         ),
+                        phase: timer.phase,
+                        canRead: () =>
+                            current &&
+                            timer.phase != StudyTimerPhase.saving &&
+                            timer.phase != StudyTimerPhase.uncertain,
+                        onGoal: widget.onGoal,
+                        onDone: (done) {
+                          if (mounted && done != _subjectDone) {
+                            setState(() => _subjectDone = done);
+                          }
+                        },
+                        onForbidden: () {
+                          if (!current) return;
+                          widget.onForbidden();
+                          setState(() => blocked = true);
+                        },
                       ),
-                      SizedBox(height: 13),
+                      const SizedBox(height: 15),
                       if (timer.error != null) AlertText(timer.error!),
                       if (error != null) AlertText(error!),
                       if (timer.notice != null) AlertText(timer.notice!),
@@ -611,7 +665,7 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                           widget.onHistory ?? () => Navigator.pop(context),
                         ),
                       ] else if (timer.phase != StudyTimerPhase.saved)
-                        ...measurementActions(),
+                        ...measurementActions(context, PaceColors.of(context)),
                       if (widget.notificationNotice != null) ...[
                         AlertText(widget.notificationNotice!),
                         TextButton(
@@ -625,11 +679,12 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
                         Padding(
                           padding: EdgeInsets.only(top: 9, left: 3, right: 3),
                           child: Text(
-                            '다른 앱을 열어도 측정 유지, 자정에 중지 · 일시정지 시간은 공부시간에서 제외',
+                            '다른 앱에서도 측정이 이어지고 자정에 멈춰요.\n'
+                            '일시정지 시간은 제외돼요. 1분부터 저장할 수 있어요.',
                             style: TextStyle(
-                              color: muted,
+                              color: PaceColors.of(context).textSecondary,
                               fontSize: 11,
-                              height: 1.65,
+                              height: 1.5,
                             ),
                           ),
                         ),

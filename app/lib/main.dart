@@ -22,8 +22,6 @@ final darkModeKey = 'passpace.darkMode';
 /// 다크 모드를 바꾸고 기기에 저장한다.
 Future<void> setDarkMode(bool on) async {
   darkMode.value = on;
-  // 색을 화면마다 직접 읽어 쓰므로, 열려 있는 화면을 모두 다시 그린다 (입력하던 내용은 그대로 남는다).
-  await WidgetsBinding.instance.reassembleApplication();
   try {
     await FlutterSecureStorage().write(key: darkModeKey, value: on ? '1' : '0');
   } catch (_) {
