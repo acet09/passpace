@@ -266,6 +266,7 @@ public class StudyServiceImpl implements StudyService {
             boolean mixedCertification;
             long minutes;
             final java.util.TreeMap<LocalDate, Long> days = new java.util.TreeMap<>();
+            final java.util.Map<LocalDate, Long> onPlan = new HashMap<>();
         }
         var groups = new java.util.LinkedHashMap<String, Group>();
         for (StudyDtos.SubjectDayTotal row : rows) {
@@ -289,11 +290,13 @@ public class StudyServiceImpl implements StudyService {
             }
             g.minutes = Math.addExact(g.minutes, row.durationMinutes());
             g.days.merge(row.studyDate(), row.durationMinutes(), Long::sum);
+            g.onPlan.merge(row.studyDate(), Math.max(0, row.onPlanMinutes()), Long::sum);
         }
         List<StudyDtos.SubjectStudyMinutes> result = new ArrayList<>();
         for (Group g : groups.values()) {
             List<DailyStudyMinutes> days = new ArrayList<>();
-            g.days.forEach((date, minutes) -> days.add(new DailyStudyMinutes(date, minutes)));
+            g.days.forEach((date, minutes) ->
+                    days.add(new DailyStudyMinutes(date, minutes, g.onPlan.getOrDefault(date, 0L))));
             result.add(new StudyDtos.SubjectStudyMinutes(g.subjectId, g.name, g.linked,
                     g.mixedCertification ? null : g.certification, g.minutes, days));
         }

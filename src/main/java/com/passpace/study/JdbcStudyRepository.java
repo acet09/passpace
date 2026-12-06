@@ -195,15 +195,20 @@ public class JdbcStudyRepository implements StudyRepository {
                 SELECT s.study_date, CASE WHEN s.task_id IS NULL THEN 0 ELSE 1 END AS task_linked,
                        t.certification_subject_id, NULLIF(TRIM(t.subject_name), '') AS subject_name,
                        NULLIF(TRIM(t.study_category), '') AS certification_name,
-                       COALESCE(SUM(s.actual_minutes), 0) AS duration_minutes
+                       COALESCE(SUM(s.actual_minutes), 0) AS duration_minutes,
+                       -- [12-06 병합] 그날 배정된 할 일(진행 중인 계획, 배정 시간 있음)에 연결한 기록만
+                       COALESCE(SUM(CASE WHEN t.scheduled_date = s.study_date AND t.estimated_minutes > 0
+                                          AND p.status = 'ACTIVE' THEN s.actual_minutes ELSE 0 END), 0) AS on_plan_minutes
                 FROM STUDY_SESSIONS s
                 LEFT JOIN STUDY_PLAN_DETAILS t ON t.task_id = s.task_id AND t.user_id = s.user_id
+                LEFT JOIN STUDY_PLANS p ON p.plan_id = t.plan_id AND p.user_id = s.user_id
                 WHERE s.user_id = ? AND s.study_date >= ? AND s.study_date <= ?
                 GROUP BY s.study_date, task_linked, t.certification_subject_id, subject_name, certification_name
                 ORDER BY s.study_date DESC
                 """, (rs, n) -> new StudyDtos.SubjectDayTotal(rs.getObject("study_date", LocalDate.class),
                 rs.getInt("task_linked") == 1, rs.getObject("certification_subject_id", Long.class),
-                rs.getString("subject_name"), rs.getString("certification_name"), rs.getLong("duration_minutes")),
+                rs.getString("subject_name"), rs.getString("certification_name"), rs.getLong("duration_minutes"),
+                rs.getLong("on_plan_minutes")),
                 userId, startDate, endDate);
     }
 

@@ -57,4 +57,25 @@ class SubjectStudyMinutesTest {
         assertNull(result.get(0).certificationName());
         assertEquals(0, StudyServiceImpl.bySubject(List.of()).size());
     }
+
+    @Test
+    void 계획한_날_그날_할_일에_쓴_시간을_날짜별로_더한다() {
+        // [12-06 병합] 통계 화면의 "계획 연결 시간": 그날 배정된 할 일에 연결한 기록만 센다
+        List<SubjectStudyMinutes> result = StudyServiceImpl.bySubject(List.of(
+                new SubjectDayTotal(D5, true, 12L, "데이터베이스", "SQLD", 30, 20),
+                new SubjectDayTotal(D5, true, 12L, "데이터베이스", "SQLD 예전 이름", 15, 15),
+                new SubjectDayTotal(D4, true, 12L, "데이터베이스", "SQLD", 45, 0)));
+        var days = result.get(0).dailyStudyMinutes();
+        assertEquals(D4, days.get(0).studyDate());
+        assertEquals(0L, days.get(0).onPlanMinutes());
+        assertEquals(45, days.get(1).durationMinutes());
+        assertEquals(35L, days.get(1).onPlanMinutes());
+    }
+
+    @Test
+    void 전체_날짜별_합계에는_계획_연결_시간이_없다() throws Exception {
+        String json = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()
+                .writeValueAsString(new StudyDtos.DailyStudyMinutes(D5, 30));
+        assertFalse(json.contains("onPlanMinutes"), json);
+    }
 }

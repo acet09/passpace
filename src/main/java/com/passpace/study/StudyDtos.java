@@ -2,6 +2,7 @@ package com.passpace.study;
 
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
@@ -135,9 +136,19 @@ public final class StudyDtos {
         }
     }
 
+    /**
+     * 날짜별 공부시간.
+     *  onPlanMinutes [12-06 병합] 과목별 날짜 조각에만 있다: 그날 배정된 할 일(진행 중인 계획)에 연결한 기록의 시간.
+     *                앱 통계 화면의 "계획 연결 시간"에 쓴다. 전체 날짜별 합계에는 없다(null → 응답에서 빠진다).
+     */
     public record DailyStudyMinutes(
             @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd") LocalDate studyDate,
-            long durationMinutes) { }
+            long durationMinutes,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Long onPlanMinutes) {
+        public DailyStudyMinutes(LocalDate studyDate, long durationMinutes) {
+            this(studyDate, durationMinutes, null);
+        }
+    }
 
     public record StudyStatsResponse(String period,
                                      @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
@@ -170,9 +181,17 @@ public final class StudyDtos {
         }
     }
 
-    /** 저장소 조회 결과: 날짜·과목별 합계 (taskLinked = 할 일에 연결한 기록) */
+    /**
+     * 저장소 조회 결과: 날짜·과목별 합계 (taskLinked = 할 일에 연결한 기록)
+     *  onPlanMinutes [12-06 병합] 그중 그날 배정된 할 일(진행 중인 계획)에 연결한 기록의 시간
+     */
     public record SubjectDayTotal(LocalDate studyDate, boolean taskLinked, Long subjectId, String subjectName,
-                                  String certificationName, long durationMinutes) { }
+                                  String certificationName, long durationMinutes, long onPlanMinutes) {
+        public SubjectDayTotal(LocalDate studyDate, boolean taskLinked, Long subjectId, String subjectName,
+                               String certificationName, long durationMinutes) {
+            this(studyDate, taskLinked, subjectId, subjectName, certificationName, durationMinutes, 0);
+        }
+    }
 
     // 저장소 내부 조회 결과. API에 사용자/권한 확인용 내부 값을 노출하지 않는다.
     public record UserState(String majorCode) { }
