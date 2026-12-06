@@ -5,13 +5,14 @@ import 'package:flutter/services.dart';
 
 import '../data/api.dart';
 import '../data/models.dart';
+import 'pace_colors.dart';
 
 /// [12-02] 화면 색. 밝은 화면과 어두운 화면의 색을 따로 정해 두고, 설정에 따라 골라 쓴다.
 /// (예전에는 색이 상수 하나씩이라 다크 모드를 만들 수 없었다.)
 class Palette {
   final bool dark;
 
-  /// 글자, 흐린 글자, 포인트(버튼·링크), 포인트의 옅은 배경
+  /// 글자, 흐린 글자, 링크·아이콘, 포인트의 옅은 배경
   final Color ink, muted, blue, pale;
 
   /// 화면 바탕, 카드 바탕, 구분선, 입력칸·버튼 테두리
@@ -47,22 +48,25 @@ class Palette {
   });
 }
 
-// [12-03] 디자인 시안(PASS_PACE_전체_앱.html)의 색을 그대로 옮겼다.
+// 기존 화면의 표면과 상태색을 유지하면서 강조색은 공통 토큰을 사용한다.
 final lightPalette = Palette(
   dark: false,
   ink: Color(0xff182134),
   muted: Color(0xff69768a),
-  blue: Color(0xff5145ee),
-  pale: Color(0xffefedff),
+  blue: PaceColors.light.actionText,
+  pale: Color.alphaBlend(
+    PaceColors.light.brand.withValues(alpha: .27),
+    PaceColors.light.surface,
+  ),
   paper: Color(0xfff3f5f9),
   surface: Color(0xffffffff),
   line: Color(0xffe7eaf1),
   outline: Color(0xffcfd5e2),
-  acid: Color(0xffc7d2fe),
+  acid: PaceColors.light.brand,
   green: Color(0xff258d78),
   amber: Color(0xffb45309),
   warm: Color(0xfffff4e5),
-  onBlue: Color(0xffffffff),
+  onBlue: PaceColors.light.onBrand,
   rail: Color(0xffececf4),
   purple: Color(0xff8965d6),
   cardBorder: Color(0x70dbe1eb),
@@ -73,17 +77,17 @@ final darkPalette = Palette(
   dark: true,
   ink: Color(0xfff2f3fa),
   muted: Color(0xffa6afc2),
-  blue: Color(0xffa295ff),
-  pale: Color(0xff393353),
+  blue: PaceColors.dark.actionText,
+  pale: PaceColors.dark.surfaceSecondary,
   paper: Color(0xff151923),
   surface: Color(0xff202632),
   line: Color(0xff343b4b),
   outline: Color(0xff4a5266),
-  acid: Color(0xff3730a3),
+  acid: PaceColors.dark.brand,
   green: Color(0xff69cbb1),
   amber: Color(0xfffbbf24),
   warm: Color(0xff2a2114),
-  onBlue: Color(0xff171328),
+  onBlue: PaceColors.dark.onBrand,
   rail: Color(0xff363d4d),
   purple: Color(0xffb69aee),
   cardBorder: Color(0xff343b4b),
@@ -109,17 +113,20 @@ Color get purple => pal.purple;
 
 ThemeData paceTheme() {
   final p = pal;
+  final c = p.dark ? PaceColors.dark : PaceColors.light;
   final base = ThemeData(
     useMaterial3: true,
     brightness: p.dark ? Brightness.dark : Brightness.light,
     materialTapTargetSize: MaterialTapTargetSize.padded,
     colorScheme:
         ColorScheme.fromSeed(
-          seedColor: p.blue,
+          seedColor: c.brand,
           brightness: p.dark ? Brightness.dark : Brightness.light,
         ).copyWith(
-          primary: p.blue,
-          onPrimary: p.onBlue,
+          primary: c.brand,
+          onPrimary: c.onBrand,
+          primaryContainer: p.pale,
+          onPrimaryContainer: p.ink,
           secondaryContainer: p.pale,
           onSecondaryContainer: p.ink,
           surface: p.surface,
@@ -206,12 +213,19 @@ ThemeData paceTheme() {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
       side: BorderSide(color: p.line),
       backgroundColor: p.surface,
-      selectedColor: p.pale,
-      checkmarkColor: p.blue,
-      labelStyle: TextStyle(
-        fontSize: 13,
-        fontWeight: FontWeight.w700,
-        color: p.ink,
+      selectedColor: c.brand,
+      secondarySelectedColor: c.brand,
+      checkmarkColor: c.onBrand,
+      labelStyle: WidgetStateTextStyle.resolveWith(
+        (states) => TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color:
+              states.contains(WidgetState.selected) &&
+                  !states.contains(WidgetState.disabled)
+              ? c.onBrand
+              : p.ink,
+        ),
       ),
       padding: EdgeInsets.symmetric(horizontal: 9, vertical: 9),
     ),
@@ -228,10 +242,22 @@ ThemeData paceTheme() {
       disabledBorder: field(p.line),
       focusedBorder: field(p.blue, 1.8),
     ),
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: c.actionText,
+      selectionColor: c.brand.withValues(alpha: .35),
+      selectionHandleColor: c.actionText,
+    ),
+    datePickerTheme: DatePickerThemeData(
+      todayForegroundColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.selected) ? c.onBrand : c.actionText,
+      ),
+      todayBorder: BorderSide(color: c.actionText),
+    ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: p.surface,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: p.pale,
+      indicatorColor: c.brand,
       indicatorShape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(11),
       ),
@@ -244,12 +270,12 @@ ThemeData paceTheme() {
           fontWeight: s.contains(WidgetState.selected)
               ? FontWeight.w800
               : FontWeight.w500,
-          color: s.contains(WidgetState.selected) ? p.blue : p.muted,
+          color: s.contains(WidgetState.selected) ? p.ink : p.muted,
         ),
       ),
       iconTheme: WidgetStateProperty.resolveWith(
         (s) => IconThemeData(
-          color: s.contains(WidgetState.selected) ? p.blue : p.muted,
+          color: s.contains(WidgetState.selected) ? c.onBrand : p.muted,
           size: 22,
         ),
       ),
@@ -292,12 +318,14 @@ ThemeData paceTheme() {
     switchTheme: SwitchThemeData(
       trackOutlineColor: WidgetStatePropertyAll(Colors.transparent),
       trackColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? Color(0xff5145ee) : p.rail,
+        (s) => s.contains(WidgetState.selected) ? c.brand : p.rail,
       ),
-      thumbColor: WidgetStatePropertyAll(Colors.white),
+      thumbColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? c.onBrand : Colors.white,
+      ),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-      color: p.blue,
+      color: c.goalRingFill,
       linearTrackColor: p.rail,
       circularTrackColor: p.rail,
     ),
@@ -309,50 +337,164 @@ ThemeData paceTheme() {
   );
 }
 
+ThemeData athleticWhiteTheme(ThemeData base) {
+  final c = base.brightness == Brightness.dark
+      ? PaceColors.dark
+      : PaceColors.homeLight;
+  return base.copyWith(
+    extensions: [...base.extensions.values, c],
+    scaffoldBackgroundColor: c.canvas,
+    canvasColor: c.canvas,
+    colorScheme: base.colorScheme.copyWith(
+      primary: c.brand,
+      onPrimary: c.onBrand,
+      primaryContainer: c.surfaceSecondary,
+      onPrimaryContainer: c.text,
+      secondary: c.actionText,
+      onSecondary: base.brightness == Brightness.dark ? c.onBrand : c.surface,
+      secondaryContainer: c.surfaceSecondary,
+      onSecondaryContainer: c.text,
+      surface: c.surface,
+      onSurface: c.text,
+      onSurfaceVariant: c.textSecondary,
+      surfaceContainerLow: c.surface,
+      surfaceContainer: c.surface,
+      surfaceContainerHigh: c.surfaceSecondary,
+      surfaceContainerHighest: c.divider,
+      surfaceTint: Colors.transparent,
+      outline: c.outline,
+      outlineVariant: c.divider,
+      error: c.error,
+    ),
+    textTheme: base.textTheme.apply(bodyColor: c.text, displayColor: c.text),
+    appBarTheme: base.appBarTheme.copyWith(
+      backgroundColor: c.canvas,
+      foregroundColor: c.text,
+      titleTextStyle: base.appBarTheme.titleTextStyle?.copyWith(color: c.text),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: base.iconButtonTheme.style?.copyWith(
+        foregroundColor: WidgetStatePropertyAll(c.textSecondary),
+      ),
+    ),
+    dividerTheme: base.dividerTheme.copyWith(color: c.divider),
+    textButtonTheme: TextButtonThemeData(
+      style: base.textButtonTheme.style?.copyWith(
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? c.textSecondary
+              : c.actionText,
+        ),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: base.outlinedButtonTheme.style?.copyWith(
+        foregroundColor: WidgetStatePropertyAll(c.text),
+        backgroundColor: WidgetStatePropertyAll(c.surface),
+        side: WidgetStatePropertyAll(BorderSide(color: c.outline)),
+      ),
+    ),
+    navigationBarTheme: athleticNavigationTheme(base.navigationBarTheme, c),
+    bottomSheetTheme: base.bottomSheetTheme.copyWith(
+      backgroundColor: c.surface,
+      dragHandleColor: c.outline,
+    ),
+    dialogTheme: base.dialogTheme.copyWith(
+      backgroundColor: c.surface,
+      titleTextStyle: base.dialogTheme.titleTextStyle?.copyWith(color: c.text),
+      contentTextStyle: base.dialogTheme.contentTextStyle?.copyWith(
+        color: c.textSecondary,
+      ),
+    ),
+    popupMenuTheme: base.popupMenuTheme.copyWith(
+      color: c.surface,
+      surfaceTintColor: Colors.transparent,
+    ),
+    progressIndicatorTheme: base.progressIndicatorTheme.copyWith(
+      color: c.goalRingFill,
+      linearTrackColor: c.progressTrack,
+      circularTrackColor: c.progressTrack,
+    ),
+  );
+}
+
+NavigationBarThemeData athleticNavigationTheme(
+  NavigationBarThemeData base,
+  PaceColors colors,
+) => base.copyWith(
+  backgroundColor: colors.surface,
+  indicatorColor: colors.brand,
+  iconTheme: WidgetStateProperty.resolveWith(
+    (states) => IconThemeData(
+      color: states.contains(WidgetState.selected)
+          ? colors.onBrand
+          : colors.textSecondary,
+      size: 22,
+    ),
+  ),
+  labelTextStyle: WidgetStateProperty.resolveWith((states) {
+    final selected = states.contains(WidgetState.selected);
+    return TextStyle(
+      color: selected ? colors.text : colors.textSecondary,
+      fontSize: 11,
+      letterSpacing: -.3,
+      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+    );
+  }),
+);
+
 class Brand extends StatelessWidget {
   final bool light;
   final bool useLauncherIcon;
   Brand({super.key, this.light = false, this.useLauncherIcon = false});
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: '패스페이스',
-    child: ExcludeSemantics(
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (useLauncherIcon)
-            Image.asset('assets/passpace_launcher.png', width: 28, height: 28)
-          else
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                color: light ? Colors.white : blue,
-                borderRadius: BorderRadius.circular(9),
+  Widget build(BuildContext context) {
+    final colors = PaceColors.maybeOf(context);
+    final accent = PaceColors.of(context);
+    return Semantics(
+      label: '패스페이스',
+      child: ExcludeSemantics(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (useLauncherIcon && colors == null)
+              Image.asset('assets/passpace_launcher.png', width: 28, height: 28)
+            else
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: colors == null
+                      ? (light ? Colors.white : accent.brand)
+                      : Theme.of(context).brightness == Brightness.dark
+                      ? colors.surfaceSecondary
+                      : colors.text,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: CustomPaint(
+                  painter: MarkPainter(colors?.brand ?? accent.onBrand),
+                ),
               ),
-              child: CustomPaint(
-                painter: MarkPainter(light ? blue : Colors.white),
-              ),
-            ),
-          SizedBox(width: 8),
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                'PASS PACE',
-                style: TextStyle(
-                  color: light ? Colors.white : ink,
-                  fontSize: 19,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -.9,
+            SizedBox(width: 8),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'PASS PACE',
+                  style: TextStyle(
+                    color: colors?.text ?? (light ? Colors.white : ink),
+                    fontSize: 19,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -.9,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class MarkPainter extends CustomPainter {
@@ -431,7 +573,10 @@ class PaceBanner extends StatelessWidget {
     child: DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xff354fbb), Color(0xff5274f2)],
+          colors: [
+            PaceColors.of(context).brand,
+            PaceColors.of(context).goalRingFill,
+          ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -449,7 +594,7 @@ class PaceBanner extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    color: Color(0xffe7edff),
+                    color: PaceColors.of(context).onBrand,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),
@@ -458,7 +603,7 @@ class PaceBanner extends StatelessWidget {
                 Text(
                   headline,
                   style: TextStyle(
-                    color: Colors.white,
+                    color: PaceColors.of(context).onBrand,
                     fontSize: 29,
                     height: 1.3,
                     fontWeight: FontWeight.w800,
@@ -470,7 +615,7 @@ class PaceBanner extends StatelessWidget {
                   Text(
                     detail,
                     style: TextStyle(
-                      color: Color(0xffe7edff),
+                      color: PaceColors.of(context).onBrand,
                       height: 1.5,
                       fontSize: 13,
                     ),
@@ -495,6 +640,7 @@ class Pane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = pal;
+    final colors = PaceColors.maybeOf(context);
     final plain = color == null;
     final radius = BorderRadius.circular(18);
     return SizedBox(
@@ -502,7 +648,7 @@ class Pane extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: radius,
-          boxShadow: plain
+          boxShadow: plain && colors == null
               ? [
                   BoxShadow(
                     color: p.shadow,
@@ -513,10 +659,14 @@ class Pane extends StatelessWidget {
               : null,
         ),
         child: Material(
-          color: color ?? p.surface,
+          color: color ?? colors?.surface ?? p.surface,
           shape: RoundedRectangleBorder(
             borderRadius: radius,
-            side: BorderSide(color: plain ? p.cardBorder : Colors.transparent),
+            side: BorderSide(
+              color: plain
+                  ? colors?.divider ?? p.cardBorder
+                  : Colors.transparent,
+            ),
           ),
           clipBehavior: Clip.antiAlias,
           child: Padding(padding: EdgeInsets.all(padding), child: child),
@@ -543,18 +693,20 @@ class ScrollBody extends StatelessWidget {
   final List<Widget> children;
   final Future<void> Function()? refresh;
   final ScrollController? controller;
+  final double topPadding;
   ScrollBody({
     super.key,
     required this.children,
     this.refresh,
     this.controller,
+    this.topPadding = 12,
   });
   @override
   Widget build(BuildContext context) {
     final body = SingleChildScrollView(
       controller: controller,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 28),
+      padding: EdgeInsets.fromLTRB(20, topPadding, 20, 28),
       physics: AlwaysScrollableScrollPhysics(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -570,12 +722,16 @@ class ScrollBody extends StatelessWidget {
 }
 
 class HorizontalChoices extends StatefulWidget {
+  static const minimumItemWidth = 52.0;
+
   final int selectedIndex;
   final List<Widget> children;
+  final CrossAxisAlignment crossAxisAlignment;
   HorizontalChoices({
     super.key,
     required this.selectedIndex,
     required this.children,
+    this.crossAxisAlignment = CrossAxisAlignment.center,
   });
   @override
   State<HorizontalChoices> createState() => _HorizontalChoicesState();
@@ -600,7 +756,10 @@ class _HorizontalChoicesState extends State<HorizontalChoices> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final width = math.max(52.0, box.maxWidth / widget.children.length);
+      final width = math.max(
+        HorizontalChoices.minimumItemWidth,
+        box.maxWidth / widget.children.length,
+      );
       if (previousWidth != box.maxWidth) {
         previousWidth = box.maxWidth;
         reveal = true;
@@ -624,6 +783,7 @@ class _HorizontalChoicesState extends State<HorizontalChoices> {
         controller: controller,
         scrollDirection: Axis.horizontal,
         child: Row(
+          crossAxisAlignment: widget.crossAxisAlignment,
           children: [
             for (final child in widget.children)
               SizedBox(width: width, child: child),
@@ -752,8 +912,14 @@ class HelpText extends StatelessWidget {
   final String text;
   HelpText(this.text, {super.key});
   @override
-  Widget build(BuildContext context) =>
-      Text(text, style: TextStyle(color: muted, fontSize: 13, height: 1.5));
+  Widget build(BuildContext context) => Text(
+    text,
+    style: TextStyle(
+      color: PaceColors.maybeOf(context)?.textSecondary ?? muted,
+      fontSize: 13,
+      height: 1.5,
+    ),
+  );
 }
 
 class StatusTag extends StatelessWidget {
@@ -785,12 +951,13 @@ class ExamIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sql = name.toUpperCase().contains('SQL');
-    final color = sql ? blue : const Color(0xff526780);
+    final colors = PaceColors.maybeOf(context);
+    final color = colors?.text ?? (sql ? blue : const Color(0xff526780));
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: .09),
+        color: colors?.surfaceSecondary ?? color.withValues(alpha: .09),
         borderRadius: BorderRadius.circular(size * .29),
       ),
       child: Icon(
@@ -806,31 +973,35 @@ class AlertText extends StatelessWidget {
   final String text;
   const AlertText(this.text, {super.key});
   @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
-    child: Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        color: pal.warm,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline_rounded, color: amber, size: 18),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(color: amber, fontSize: 13, height: 1.5),
+  Widget build(BuildContext context) {
+    final colors = PaceColors.maybeOf(context);
+    final foreground = colors?.warning ?? amber;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: colors?.warningSurface ?? pal.warm,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.info_outline_rounded, color: foreground, size: 18),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(color: foreground, fontSize: 13, height: 1.5),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class EmptyPanel extends StatelessWidget {
@@ -847,38 +1018,45 @@ class EmptyPanel extends StatelessWidget {
     this.onTap,
   });
   @override
-  Widget build(BuildContext context) => Pane(
-    padding: 24,
-    child: Column(
-      children: [
-        Container(
-          width: 52,
-          height: 52,
-          decoration: BoxDecoration(
-            color: pale,
-            borderRadius: BorderRadius.circular(17),
+  Widget build(BuildContext context) {
+    final colors = PaceColors.maybeOf(context);
+    return Pane(
+      padding: 24,
+      child: Column(
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: colors?.surfaceSecondary ?? pale,
+              borderRadius: BorderRadius.circular(17),
+            ),
+            child: Icon(icon, color: colors?.text ?? blue, size: 25),
           ),
-          child: Icon(icon, color: blue, size: 25),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 7),
-        Text(
-          body,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: muted, fontSize: 13, height: 1.6),
-        ),
-        if (action != null) ...[
-          const SizedBox(height: 18),
-          PrimaryAction(action!, onTap),
+          const SizedBox(height: 16),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            body,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: colors?.textSecondary ?? muted,
+              fontSize: 13,
+              height: 1.6,
+            ),
+          ),
+          if (action != null) ...[
+            const SizedBox(height: 18),
+            PrimaryAction(action!, onTap),
+          ],
         ],
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 class PrimaryAction extends StatelessWidget {
@@ -897,7 +1075,7 @@ class PrimaryAction extends StatelessWidget {
               child: CircularProgressIndicator(
                 strokeWidth: 2,
                 semanticsLabel: '처리 중',
-                color: blue,
+                color: PaceColors.maybeOf(context)?.actionText ?? blue,
               ),
             )
           : Text(label, textAlign: TextAlign.center),
@@ -1009,7 +1187,9 @@ class StepHeader extends StatelessWidget {
               child: Container(
                 height: 4,
                 decoration: BoxDecoration(
-                  color: i <= current ? blue : line,
+                  color: i <= current
+                      ? PaceColors.of(context).goalRingFill
+                      : line,
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),

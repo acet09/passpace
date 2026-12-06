@@ -6,11 +6,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:passpace_mobile/data/models.dart';
 import 'package:passpace_mobile/main.dart';
-import 'package:passpace_mobile/ui/study_chart.dart';
+import 'package:passpace_mobile/ui/focus_fluid.dart';
+import 'package:passpace_mobile/ui/pace_colors.dart';
+import 'package:passpace_mobile/ui/pace_insights.dart';
 import 'package:passpace_mobile/ui/study_records.dart';
 import 'package:passpace_mobile/ui/design.dart';
 
 import 'support/study_fixture.dart';
+
+Future<void> settleStudyUi(WidgetTester t) async {
+  final surface = find.byKey(const ValueKey('focus-fluid-surface'));
+  for (var frame = 0; frame < 60; frame++) {
+    await t.pump(const Duration(milliseconds: 100));
+    final waves = t
+        .widgetList<CustomPaint>(surface)
+        .map((widget) => widget.painter)
+        .whereType<FocusFluidPainter>();
+    if (waves.any((painter) {
+      final motion = painter.phase;
+      return motion is AnimationController && motion.isAnimating;
+    })) {
+      // Let finite UI transitions settle without waiting on an ambient loop.
+      await t.pump(const Duration(milliseconds: 430));
+      return;
+    }
+    if (!t.binding.hasScheduledFrame) return;
+  }
+  throw StateError('Study UI did not settle');
+}
 
 Future<void> tapStudy(WidgetTester t, Finder finder) async {
   if (finder.evaluate().isEmpty) {
@@ -21,15 +44,15 @@ Future<void> tapStudy(WidgetTester t, Finder finder) async {
     );
   }
   await t.ensureVisible(finder);
-  await t.pumpAndSettle();
+  await settleStudyUi(t);
   await t.tap(finder);
-  await t.pumpAndSettle();
+  await settleStudyUi(t);
   // [12-02] 배정 시간을 다 채우기 전에 저장하면 "조기 학습 종료 / 그만하기"를 묻는다.
   // 기존 테스트는 잰 시간만 저장하는 흐름이므로 "그만하기"를 고른다.
   final stop = find.widgetWithText(TextButton, '그만하기');
   if (stop.evaluate().isNotEmpty) {
     await t.tap(stop);
-    await t.pumpAndSettle();
+    await settleStudyUi(t);
   }
 }
 
@@ -64,9 +87,11 @@ Future<void> selectStudyRecordAction(
 Future<void> openStudyDay(WidgetTester t, DateTime day) async {
   final header = find.byKey(ValueKey('history-day-${isoDay(day)}'));
   await revealStudyRow(t, header);
-  final closed = find.descendant(
+  final closed = find.ancestor(
     of: header,
-    matching: find.byIcon(Icons.expand_more),
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && w.properties.expanded == false,
+    ),
   );
   if (closed.evaluate().isNotEmpty) await tapStudy(t, header);
 }
@@ -85,6 +110,116 @@ Future<void> openStudy(WidgetTester t, StudyFixture fixture) async {
 void main() {
   setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
   tearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+
+  testWidgets('통계가 지연되어도 학습기록 목록과 관리 동작을 먼저 제공한다', (t) async {
+    final pending = Completer<http.Response>();
+    final today = dayInSeoul();
+    final start = plusDays(today, -6);
+    final fixture = StudyFixture(
+      override: (request) async {
+        if (request.url.path == '/dashboard/study-stats' &&
+            request.url.queryParameters['startDate'] == isoDay(start) &&
+            request.url.queryParameters['endDate'] == isoDay(today)) {
+          return pending.future;
+        }
+        return null;
+      },
+    );
+    addTearDown(fixture.dispose);
+    await fixture.session.restore();
+    await t.pumpWidget(PassPaceApp(fixture.session));
+    await t.pumpAndSettle();
+    await tapStudy(
+      t,
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('기록'),
+      ),
+    );
+    await t.tap(find.byKey(const ValueKey('open-study-history')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    final summary = find.byKey(const ValueKey('history-summary'));
+    Finder time(String label) => find.descendant(
+      of: summary,
+      matching: find.text(label, findRichText: true),
+    );
+    try {
+      expect(
+        fixture.requests.any(
+          (request) =>
+              request.url.path == '/dashboard/study-stats' &&
+              request.url.queryParameters['startDate'] == isoDay(start),
+        ),
+        isTrue,
+      );
+      expect(find.byKey(const ValueKey('study-record-1')), findsOneWidget);
+      expect(time('1시간 30분'), findsOneWidget);
+      expect(
+        t
+            .widget<TextButton>(find.byKey(const ValueKey('history-add')))
+            .onPressed,
+        isNotNull,
+      );
+    } finally {
+      pending.complete(
+        studyEnvelope({
+          'startDate': isoDay(start),
+          'endDate': isoDay(today),
+          'timezone': 'Asia/Seoul',
+          'totalMinutes': 115,
+          'dailyStudyMinutes': [
+            for (var offset = 0; offset <= 6; offset++)
+              {
+                'studyDate': isoDay(plusDays(today, -offset)),
+                'durationMinutes': offset == 0
+                    ? 80
+                    : offset == 1
+                    ? 35
+                    : 0,
+              },
+          ].reversed.toList(),
+        }),
+      );
+    }
+    await t.pumpAndSettle();
+    expect(time('1시간 55분'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('과목 ID 없는 날짜별 항목도 기존처럼 이름이 같은 과목으로 합산한다', (t) async {
+    final fixture = StudyFixture(empty: true);
+    addTearDown(fixture.dispose);
+    fixture.history.addAll([
+      for (final (id, task, offset, minutes) in [
+        (1, 501, 0, 20),
+        (2, 510, 1, 30),
+      ])
+        {
+          'sessionId': id,
+          'studyDate': isoDay(plusDays(fixture.today, -offset)),
+          'durationMinutes': minutes,
+          'taskId': task,
+          'planId': 5,
+          'subjectName': '자료 구조',
+          'inputMethod': 'MANUAL',
+        },
+    ]);
+    await openStudy(t, fixture);
+    await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
+    final first = find.byKey(const ValueKey('insights-subject-0'));
+    expect(
+      find.descendant(of: first, matching: find.text('자료 구조')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: first, matching: find.text('50분')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('insights-subject-1')), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('기록 탭에서 기존 계정의 실제 공부시간 목록을 연다', (t) async {
     final fixture = StudyFixture();
     addTearDown(fixture.dispose);
@@ -100,12 +235,26 @@ void main() {
     await t.pumpAndSettle();
     await tapStudy(t, find.byKey(const ValueKey('open-study-history')));
     expect(find.byKey(const ValueKey('history-add')), findsOneWidget);
-    expect(find.text('총 1시간'), findsOneWidget);
-    expect(find.text('총 30분'), findsOneWidget);
+    expect(find.text('기록 추가'), findsOneWidget);
+    expect(find.text('누적 공부시간'), findsOneWidget);
+    expect(find.text('학습한 날'), findsOneWidget);
+    expect(find.text('2일'), findsOneWidget);
+    expect(find.text('2개'), findsOneWidget);
     final latest = find.byKey(ValueKey('history-day-${isoDay(fixture.today)}'));
+    expect(
+      find.descendant(of: latest, matching: find.text('오늘 · 1개 기록')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: latest, matching: find.text('1시간')),
+      findsOneWidget,
+    );
+    expect(find.text('총 1시간'), findsNothing);
     expect(find.text('SAMPLE 정보처리기사의 긴 과목 이름'), findsOneWidget);
     await tapStudy(t, latest);
     expect(find.text('SAMPLE 정보처리기사의 긴 과목 이름'), findsNothing);
+    await openStudyDay(t, plusDays(fixture.today, -1));
+    expect(find.text('자유 학습'), findsOneWidget);
     await tapStudy(t, find.byKey(const ValueKey('history-period')));
     await tapStudy(t, find.byKey(const ValueKey('history-days-30')));
     expect(find.text('SAMPLE 정보처리기사의 긴 과목 이름'), findsOneWidget);
@@ -144,6 +293,46 @@ void main() {
     expect(secondEntry, findsNothing);
   });
 
+  testWidgets('같은 기간을 갱신할 때 통계보다 먼저 도착한 기록을 표시한다', (t) async {
+    final pendingStats = Completer<void>();
+    var blockStats = false;
+    final fixture = StudyFixture(
+      override: (request) async {
+        if (blockStats && request.url.path == '/dashboard/study-stats') {
+          await pendingStats.future;
+        }
+        return null;
+      },
+    );
+    addTearDown(fixture.dispose);
+    await openStudy(t, fixture);
+    expect(find.text('2일'), findsOneWidget);
+    expect(find.text('2개'), findsOneWidget);
+    fixture.history.add({
+      ...fixture.history.first,
+      'sessionId': 3,
+      'durationMinutes': 15,
+    });
+    blockStats = true;
+    final refresh = find.ancestor(
+      of: find.byKey(const ValueKey('study-view-0')),
+      matching: find.byType(RefreshIndicator),
+    );
+    final update = t.widget<RefreshIndicator>(refresh).onRefresh();
+    await t.pump();
+    expect(find.text('2일'), findsOneWidget);
+    expect(find.text('3개'), findsOneWidget);
+    expect(find.byKey(const ValueKey('study-record-3')), findsOneWidget);
+    expect(find.text('1시간 15분'), findsOneWidget);
+    pendingStats.complete();
+    await update;
+    await t.pumpAndSettle();
+    expect(find.text('2일'), findsOneWidget);
+    expect(find.text('3개'), findsOneWidget);
+    expect(find.byKey(const ValueKey('study-record-3')), findsOneWidget);
+    expect(find.text('1시간 15분'), findsOneWidget);
+  });
+
   testWidgets('공부시간을 한 번만 저장하고 목록과 서버 통계를 갱신한다', (t) async {
     final response = Completer<http.Response>();
     late StudyFixture fixture;
@@ -171,16 +360,16 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('45분'), findsOneWidget);
     await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
-    expect(find.byType(StudyChart), findsOneWidget);
+    expect(find.byType(PaceInsights), findsOneWidget);
     expect(
-      t.widget<Text>(find.byKey(const ValueKey('study-total'))).data,
+      t
+          .widget<Text>(find.byKey(const ValueKey('study-total')))
+          .textSpan!
+          .toPlainText(),
       '2시간 15분',
     );
-    await tapStudy(t, find.widgetWithText(ChoiceChip, '막대'));
-    expect(
-      t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '막대')).selected,
-      true,
-    );
+    await tapStudy(t, find.byKey(const ValueKey('insights-mode-actual')));
+    expect(find.byKey(const ValueKey('insights-trend-scroll')), findsOneWidget);
     expect(find.textContaining('완료율'), findsNothing);
     expect(t.takeException(), isNull);
   });
@@ -254,7 +443,8 @@ void main() {
       });
     }
     await openStudy(t, fixture);
-    expect(find.text('총 25분'), findsOneWidget);
+    expect(find.text('25분'), findsWidgets);
+    expect(find.text('오늘 · 20개 이상 기록'), findsOneWidget);
     await t.scrollUntilVisible(
       find.text('이전 기록 더 보기'),
       400,
@@ -342,7 +532,7 @@ void main() {
     );
     await t.pumpAndSettle();
     expect(find.text('기록을 확인할 수 없어요'), findsOneWidget);
-    expect(find.byType(StudyChart), findsNothing);
+    expect(find.byType(PaceInsights), findsNothing);
     expect(find.textContaining('SAMPLE 정보처리'), findsNothing);
     expect(t.takeException(), isNull);
   });
@@ -364,7 +554,7 @@ void main() {
         await openStudy(t, fixture);
         expect(t.takeException(), isNull);
         await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
-        await tapStudy(t, find.widgetWithText(ChoiceChip, '막대'));
+        await tapStudy(t, find.byKey(const ValueKey('insights-mode-actual')));
         expect(t.takeException(), isNull);
         await t.fling(
           find.byKey(const ValueKey('study-view-1')),
@@ -392,7 +582,10 @@ void main() {
     expect(find.text('이 기간에 저장한 기록이 없어요'), findsOneWidget);
     await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
     expect(
-      t.widget<Text>(find.byKey(const ValueKey('study-total'))).data,
+      t
+          .widget<Text>(find.byKey(const ValueKey('study-total')))
+          .textSpan!
+          .toPlainText(),
       '0분',
     );
     await t.pumpWidget(const SizedBox());
@@ -487,25 +680,32 @@ void main() {
         .length;
     final before = reads();
 
-    await tapStudy(t, find.text('기간 선택'));
+    await tapStudy(t, find.byKey(const ValueKey('history-period')));
+    await tapStudy(t, find.byKey(const ValueKey('history-days-0')));
     expect(find.byType(BottomSheet), findsOneWidget);
     await tapStudy(t, date);
     expect(t.widget<FilledButton>(apply).onPressed, isNull);
     expect(reads(), before);
     await tapStudy(t, find.text('취소'));
     expect(reads(), before);
-    expect(t.widget<Text>(total).data, '1시간 30분');
+    expect(t.widget<Text>(total).textSpan!.toPlainText(), '1시간 30분');
 
-    await tapStudy(t, find.text('기간 선택'));
+    await tapStudy(t, find.byKey(const ValueKey('history-period')));
+    await tapStudy(t, find.byKey(const ValueKey('history-days-0')));
     await tapStudy(t, date);
     await tapStudy(t, date);
     expect(find.text('1일'), findsOneWidget);
     expect(reads(), before);
     await tapStudy(t, apply);
-    expect(t.widget<Text>(total).data, '1시간');
+    expect(t.widget<Text>(total).textSpan!.toPlainText(), '1시간');
     expect(
       fixture.requests
-          .lastWhere((r) => r.url.path == '/dashboard/study-stats')
+          .firstWhere(
+            (r) =>
+                r.url.path == '/dashboard/study-stats' &&
+                r.url.queryParameters['endDate'] == end &&
+                r.url.queryParameters['startDate'] == end,
+          )
           .url
           .queryParameters,
       allOf(containsPair('startDate', end), containsPair('endDate', end)),
@@ -582,18 +782,24 @@ void main() {
     await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
     final total = find.byKey(const ValueKey('study-total'));
     expect(find.text('총 공부 시간'), findsOneWidget);
-    expect(t.widget<Text>(total).data, '1시간 30분');
-    await tapStudy(t, find.text('최근 30일'));
-    expect(t.widget<Text>(total).data, '2시간 15분');
+    expect(t.widget<Text>(total).textSpan!.toPlainText(), '1시간 30분');
+    await tapStudy(t, find.byKey(const ValueKey('history-period')));
+    await tapStudy(t, find.byKey(const ValueKey('history-days-30')));
+    expect(t.widget<Text>(total).textSpan!.toPlainText(), '2시간 15분');
     expect(
       fixture.requests
-          .lastWhere((r) => r.url.path == '/dashboard/study-stats')
+          .lastWhere(
+            (r) =>
+                r.url.path == '/dashboard/study-stats' &&
+                r.url.queryParameters['endDate'] == isoDay(fixture.today),
+          )
           .url
           .queryParameters,
       containsPair('startDate', isoDay(plusDays(fixture.today, -29))),
     );
-    await tapStudy(t, find.text('최근 7일'));
-    expect(t.widget<Text>(total).data, '1시간 30분');
+    await tapStudy(t, find.byKey(const ValueKey('history-period')));
+    await tapStudy(t, find.byKey(const ValueKey('history-days-7')));
+    expect(t.widget<Text>(total).textSpan!.toPlainText(), '1시간 30분');
   });
 
   testWidgets('기간을 바꾼 뒤 이전 기간 응답이 도착해도 새 기록을 덮지 않는다', (t) async {
@@ -640,7 +846,10 @@ void main() {
     expect(find.text('이 기간에 저장한 기록이 없어요'), findsNothing);
     await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
     expect(
-      t.widget<Text>(find.byKey(const ValueKey('study-total'))).data,
+      t
+          .widget<Text>(find.byKey(const ValueKey('study-total')))
+          .textSpan!
+          .toPlainText(),
       '1시간 30분',
     );
     expect(t.takeException(), isNull);
@@ -784,8 +993,18 @@ void main() {
     final fixture = StudyFixture(empty: true);
     addTearDown(fixture.dispose);
     fixture.history.addAll([
-      {'sessionId': 1, 'studyDate': '2026-12-31', 'durationMinutes': 15},
-      {'sessionId': 2, 'studyDate': '2027-01-01', 'durationMinutes': 15},
+      {
+        'sessionId': 1,
+        'studyDate': '2026-12-31',
+        'durationMinutes': 15,
+        'inputMethod': 'MANUAL',
+      },
+      {
+        'sessionId': 2,
+        'studyDate': '2027-01-01',
+        'durationMinutes': 15,
+        'inputMethod': 'MANUAL',
+      },
     ]);
     await fixture.session.restore();
     await t.pumpWidget(
@@ -802,8 +1021,69 @@ void main() {
     );
     await t.pumpAndSettle();
     await tapStudy(t, find.byKey(const ValueKey('open-study-history')));
-    expect(find.text('2026년 12월 31일 · 목'), findsOneWidget);
-    expect(find.text('2027년 1월 1일 · 금'), findsOneWidget);
+    for (final (iso, month, day, weekday) in [
+      ('2026-12-31', '2026년 12월', '31', '목요일'),
+      ('2027-01-01', '2027년 1월', '1', '금요일'),
+    ]) {
+      final header = find.byKey(ValueKey('history-day-$iso'));
+      final title = find.text(month);
+      expect(title, findsOneWidget);
+      final section = find
+          .ancestor(of: title, matching: find.byType(Row))
+          .first;
+      expect(section, findsOneWidget);
+      final rule = find.descendant(of: section, matching: find.byType(Divider));
+      expect(rule, findsOneWidget);
+      expect(t.getTopLeft(title).dx, t.getTopLeft(header).dx);
+      expect(t.getTopLeft(rule).dx, greaterThan(t.getTopRight(title).dx));
+      expect(t.getTopRight(rule).dx, t.getTopRight(header).dx);
+      expect(t.getCenter(rule).dy, t.getCenter(title).dy);
+      expect(
+        t.widget<Text>(title).style?.color,
+        PaceColors.homeLight.textSecondary,
+      );
+      expect(t.widget<Divider>(rule).color, const Color(0xffdfe5ed));
+      expect(t.getTopLeft(title).dy, lessThan(t.getTopLeft(header).dy));
+      for (final text in [day, weekday]) {
+        expect(
+          find.descendant(of: header, matching: find.text(text)),
+          findsOneWidget,
+        );
+      }
+    }
+    await openStudyDay(t, DateTime(2026, 12, 31));
+    await selectStudyRecordAction(t, 1, 'delete');
+    await tapStudy(t, find.widgetWithText(FilledButton, '삭제'));
+    expect(find.text('2026년 12월'), findsNothing);
+    expect(find.text('2027년 1월'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('기간 빈 상태에서 중앙 버튼을 강조하고 저장 뒤 상단 버튼을 복원한다', (t) async {
+    final fixture = StudyFixture(empty: true);
+    addTearDown(fixture.dispose);
+    await openStudy(t, fixture);
+    final upper = find.byKey(const ValueKey('history-add'));
+    final center = find.byKey(const ValueKey('history-empty-add'));
+    final colors = Theme.of(t.element(upper)).brightness == Brightness.dark
+        ? PaceColors.dark
+        : PaceColors.homeLight;
+    ButtonStyle style(Finder finder) => t.widget<TextButton>(finder).style!;
+    expect(find.text('이 기간에 저장한 기록이 없어요'), findsOneWidget);
+    expect(style(upper).backgroundColor?.resolve({}), colors.surfaceSecondary);
+    expect(style(upper).foregroundColor?.resolve({}), colors.text);
+    expect(style(center).backgroundColor?.resolve({}), colors.brand);
+
+    await tapStudy(t, upper);
+    final input = find.byKey(const ValueKey('study-minutes'));
+    expect(input, findsOneWidget);
+    Navigator.of(t.element(input)).pop();
+    await settleStudyUi(t);
+    await tapStudy(t, center);
+    await t.enterText(input, '15');
+    await tapStudy(t, find.text('공부시간 저장'));
+    expect(center, findsNothing);
+    expect(style(upper).backgroundColor?.resolve({}), colors.brand);
+    expect(style(upper).foregroundColor?.resolve({}), colors.onBrand);
   });
 }

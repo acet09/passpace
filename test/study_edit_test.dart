@@ -71,7 +71,10 @@ void main() {
     expect(fixture.history.first['taskId'], 501);
     await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
     expect(
-      t.widget<Text>(find.byKey(const ValueKey('study-total'))).data,
+      t
+          .widget<Text>(find.byKey(const ValueKey('study-total')))
+          .textSpan!
+          .toPlainText(),
       '1시간 15분',
     );
     expect(t.takeException(), isNull);
@@ -211,7 +214,10 @@ void main() {
     expect(query.url.queryParameters['endDate'], isoDay(target));
     await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
     expect(
-      t.widget<Text>(find.byKey(const ValueKey('study-total'))).data,
+      t
+          .widget<Text>(find.byKey(const ValueKey('study-total')))
+          .textSpan!
+          .toPlainText(),
       '20분',
     );
     expect(t.takeException(), isNull);

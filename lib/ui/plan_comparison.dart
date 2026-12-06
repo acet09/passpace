@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/models.dart';
 import '../data/plan_comparison.dart';
 import 'design.dart';
+import 'pace_colors.dart';
 
 class PlanComparisonSummary extends StatelessWidget {
   final PlanComparison comparison;
@@ -78,7 +79,9 @@ class _Total extends StatelessWidget {
     decoration: BoxDecoration(
       color: emphasized ? pale : paper,
       borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: emphasized ? Color(0xffb7c8f4) : line),
+      border: Border.all(
+        color: emphasized ? PaceColors.of(context).brand : line,
+      ),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,

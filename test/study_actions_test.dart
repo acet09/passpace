@@ -36,7 +36,10 @@ void main() {
     expect(jsonDecode(request.body)['expectedDurationMinutes'], 30);
     await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
     expect(
-      t.widget<Text>(find.byKey(const ValueKey('study-total'))).data,
+      t
+          .widget<Text>(find.byKey(const ValueKey('study-total')))
+          .textSpan!
+          .toPlainText(),
       '1시간',
     );
     expect(t.takeException(), isNull);

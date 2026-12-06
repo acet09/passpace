@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../data/study_models.dart';
 import 'design.dart';
+import 'pace_colors.dart';
 
 typedef StudySubjectColor = Color? Function(StudyTaskChoice task);
 
@@ -22,16 +23,24 @@ class SubjectColorDot extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: label,
-    child: SizedBox.square(
-      dimension: size,
-      child: DecoratedBox(
-        key: markerKey,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  Widget build(BuildContext context) {
+    final colors = PaceColors.maybeOf(context);
+    final outline = colors?.graphicOutline(color, colors.surface);
+    return Semantics(
+      label: label,
+      child: SizedBox.square(
+        dimension: size,
+        child: DecoratedBox(
+          key: markerKey,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: outline == null ? null : Border.all(color: outline),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 enum SubjectColorChoice {
@@ -72,9 +81,12 @@ enum SubjectColorChoice {
 }
 
 // 어두운 화면에서는 카드 위에서도 보이도록 막대 바탕(rail)에 섞는다.
-Color subjectColorTrack(Color color) => pal.dark
-    ? Color.alphaBlend(color.withValues(alpha: .22), pal.rail)
-    : Color.alphaBlend(color.withValues(alpha: .12), paper);
+Color subjectColorTrack(Color color, {Palette? palette}) {
+  final p = palette ?? pal;
+  return p.dark
+      ? Color.alphaBlend(color.withValues(alpha: .22), p.rail)
+      : Color.alphaBlend(color.withValues(alpha: .12), p.paper);
+}
 
 Map<String, Color> automaticSubjectColors(
   Iterable<String> subjectKeys,
@@ -100,7 +112,11 @@ Map<String, Color> automaticSubjectColors(
       .42 + random.nextDouble() * .18,
     ).toColor();
     final luminance = color.computeLuminance();
-    final trackLuminance = subjectColorTrack(color).computeLuminance();
+    // 색 배정은 테마와 무관하다. 표시할 때만 각 표면에 맞춰 대비를 보완한다.
+    final trackLuminance = subjectColorTrack(
+      color,
+      palette: lightPalette,
+    ).computeLuminance();
     if (luminance >= .17 &&
         (trackLuminance + .05) / (luminance + .05) >= 3 &&
         used.add(color.toARGB32())) {

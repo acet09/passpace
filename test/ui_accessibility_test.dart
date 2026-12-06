@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -10,11 +12,14 @@ import 'package:passpace_mobile/main.dart';
 import 'package:passpace_mobile/data/models.dart';
 import 'package:passpace_mobile/ui/dashboard.dart';
 import 'package:passpace_mobile/ui/design.dart';
+import 'package:passpace_mobile/ui/pace_colors.dart';
 import 'package:passpace_mobile/ui/planner.dart';
 import 'package:passpace_mobile/ui/plan_comparison.dart';
 import 'package:passpace_mobile/data/plan_comparison.dart';
 
 import 'support/draft_storage.dart';
+import 'support/study_fixture.dart';
+import 'timer_navigation_test.dart' show boot, nav;
 
 Json samplePlanData() => {
   'planId': 1,
@@ -67,7 +72,104 @@ Future<void> screen(
 }
 
 void main() {
-  testWidgets('화면과 과목 상세의 배경은 흰색이며 파란 강조색을 유지한다', (t) async {
+  double contrast(Color a, Color b) {
+    final l1 = a.computeLuminance(), l2 = b.computeLuminance();
+    return l1 >= l2 ? (l1 + .05) / (l2 + .05) : (l2 + .05) / (l1 + .05);
+  }
+
+  test('Athletic White 작은 글자, 상태 및 진행 그래픽의 대비', () {
+    for (final colors in [
+      PaceColors.light,
+      PaceColors.homeLight,
+      PaceColors.dark,
+    ]) {
+      for (final (foreground, background) in [
+        (colors.text, colors.canvas),
+        (colors.textSecondary, colors.canvas),
+        (colors.textSecondary, colors.surface),
+        (colors.textSecondary, colors.surfaceSecondary),
+        (colors.textSecondary, colors.warningSurface),
+        (colors.onBrand, colors.brand),
+        (colors.actionText, colors.surface),
+        (colors.actionText, colors.surfaceSecondary),
+        (colors.success, colors.surface),
+        (colors.warning, colors.surface),
+        (colors.warning, colors.warningSurface),
+        (colors.error, colors.surface),
+      ]) {
+        expect(
+          contrast(foreground, background),
+          greaterThanOrEqualTo(4.5),
+          reason: '${foreground.toARGB32()} on ${background.toARGB32()}',
+        );
+      }
+      for (final fill in [
+        colors.progressFill,
+        colors.goalRingFill,
+        const Color(0xff8868d5),
+        const Color(0xff17846f),
+        const Color(0xffc66a2c),
+      ]) {
+        final edge = colors.graphicOutline(fill, colors.progressTrack) ?? fill;
+        expect(contrast(edge, colors.progressTrack), greaterThanOrEqualTo(3));
+        expect(contrast(edge, colors.surface), greaterThanOrEqualTo(3));
+      }
+    }
+  });
+
+  for (final (dark, canvas, brand) in [
+    (false, Color(0xfff7f8fa), Color(0xffd0ef76)),
+    (true, Color(0xff101722), Color(0xffc8e881)),
+  ]) {
+    testWidgets('홈에 Athletic White 적용 · 다크 모드 $dark', (t) async {
+      final fixture = StudyFixture();
+      darkMode.value = dark;
+      addTearDown(() => darkMode.value = false);
+      addTearDown(fixture.dispose);
+      await boot(t, fixture);
+
+      ThemeData screenTheme() =>
+          Theme.of(t.element(find.byType(NavigationBar)));
+
+      expect(screenTheme().scaffoldBackgroundColor, canvas);
+      expect(screenTheme().navigationBarTheme.indicatorColor, brand);
+      expect(find.text('오늘의 학습'), findsOneWidget);
+      await nav(t, '내 정보');
+      expect(screenTheme().scaffoldBackgroundColor, pal.paper);
+      expect(screenTheme().colorScheme.primary, brand);
+      await nav(t, '홈');
+      expect(screenTheme().scaffoldBackgroundColor, canvas);
+    });
+  }
+
+  testWidgets('다크 모드 전환 중에도 입력을 막지 않고 현재 탭을 유지한다', (t) async {
+    final fixture = StudyFixture();
+    FlutterSecureStorage.setMockInitialValues({});
+    addTearDown(() => darkMode.value = false);
+    addTearDown(fixture.dispose);
+    await boot(t, fixture);
+    await nav(t, '내 정보');
+
+    final change = setDarkMode(true);
+    Object? pointerError;
+    try {
+      GestureBinding.instance.handlePointerEvent(
+        const PointerHoverEvent(position: Offset(1, 1)),
+      );
+    } catch (error) {
+      pointerError = error;
+    }
+    await t.pumpAndSettle();
+    expect(pointerError, isNull);
+    await change;
+    expect(await FlutterSecureStorage().read(key: darkModeKey), '1');
+    expect(find.text('다크 모드'), findsOneWidget);
+    await nav(t, '홈');
+    final theme = Theme.of(t.element(find.byType(NavigationBar)));
+    expect(theme.scaffoldBackgroundColor, PaceColors.dark.canvas);
+  });
+
+  testWidgets('과목 상세는 기존 배경과 라임 강조색을 사용한다', (t) async {
     final task = samplePlan().byDay.values.single.single;
     await t.pumpWidget(
       MaterialApp(
@@ -87,8 +189,8 @@ void main() {
     expect(theme.scaffoldBackgroundColor, lightPalette.paper);
     expect(theme.appBarTheme.backgroundColor, lightPalette.paper);
     expect(theme.bottomSheetTheme.backgroundColor, Colors.white);
-    expect(theme.colorScheme.primary, lightPalette.blue);
-    expect(theme.navigationBarTheme.indicatorColor, lightPalette.pale);
+    expect(theme.colorScheme.primary, PaceColors.light.brand);
+    expect(theme.navigationBarTheme.indicatorColor, PaceColors.light.brand);
     await t.tap(find.text('과목 상세 열기'));
     await t.pumpAndSettle();
     final sheet = t.widget<BottomSheet>(find.byType(BottomSheet));
@@ -237,7 +339,8 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(planTab);
         await t.pumpAndSettle();
-        await t.tap(find.byTooltip('학습계획 메뉴'));
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('학습계획 관리'));
         await t.pumpAndSettle();
         final create = find.byKey(const ValueKey('plan-menu-create'));
         await t.tap(create);

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/api.dart';
 import '../data/models.dart';
 import 'design.dart';
+import 'pace_colors.dart';
 
 /// 홈에 뜨는 재편성 추천: 계획이 많이 밀렸을 때 남은 일정을 다시 짜 보라고 알린다.
 class ReplanCard extends StatelessWidget {
@@ -16,13 +17,17 @@ class ReplanCard extends StatelessWidget {
       container: true,
       label: '일정 재편성 추천',
       child: Pane(
-        color: pal.warm,
+        color: PaceColors.of(context).warningSurface,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                Icon(Icons.update_rounded, size: 19, color: amber),
+                Icon(
+                  Icons.update_rounded,
+                  size: 19,
+                  color: PaceColors.of(context).warning,
+                ),
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(

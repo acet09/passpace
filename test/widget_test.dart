@@ -9,6 +9,7 @@ import 'package:passpace_mobile/data/models.dart';
 import 'package:passpace_mobile/data/session.dart';
 import 'package:passpace_mobile/main.dart';
 import 'package:passpace_mobile/ui/design.dart';
+import 'package:passpace_mobile/ui/pace_colors.dart';
 import 'package:passpace_mobile/ui/planner.dart';
 import 'package:passpace_mobile/data/plan_draft.dart';
 
@@ -200,17 +201,19 @@ void main() {
     expect(find.text('D-35'), findsOneWidget);
     final mark = find.descendant(
       of: find.byType(AppBar),
-      matching: find.byType(Image),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is CustomPaint && widget.painter is MarkPainter,
+      ),
     );
     expect(
-      (t.widget<Image>(mark).image as AssetImage).assetName,
-      'assets/passpace_launcher.png',
+      (t.widget<CustomPaint>(mark).painter as MarkPainter).color,
+      PaceColors.light.brand,
     );
     expect(find.text(shortDay(plusDays(today, 35))), findsNothing);
     expect(find.text('SQL 활용'), findsOneWidget);
     expect(
       t.getTopLeft(find.text('D-35')).dy,
-      lessThan(t.getTopLeft(find.text('오늘 진행한 학습')).dy),
+      lessThan(t.getTopLeft(find.text('오늘 공부한 시간')).dy),
     );
     expect(
       t.getBottomLeft(find.text('SQL 활용')).dy,

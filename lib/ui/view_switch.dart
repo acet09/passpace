@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'design.dart';
+import 'pace_colors.dart';
 
 class ViewSwitchOption {
   final String label;
@@ -9,81 +9,94 @@ class ViewSwitchOption {
   const ViewSwitchOption(this.label, this.key, this.onSelected);
 }
 
-/// Keeps related views in one place without replacing their owning state.
+/// Keeps the records views in one place without replacing their owning state.
 class ViewSwitch extends StatelessWidget {
   final int selected;
   final List<ViewSwitchOption> options;
-  const ViewSwitch({super.key, required this.selected, required this.options});
+  final Color? selectedForeground, indicatorColor;
+  const ViewSwitch({
+    super.key,
+    required this.selected,
+    required this.options,
+    this.selectedForeground,
+    this.indicatorColor,
+  });
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: rail,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(4),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).brightness == Brightness.dark
+        ? PaceColors.dark
+        : PaceColors.homeLight;
+    final alignment = options.length == 1
+        ? Alignment.bottomCenter
+        : Alignment(-1 + 2 * selected / (options.length - 1), 1);
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedAlign(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              alignment: alignment,
+              child: FractionallySizedBox(
+                widthFactor: 1 / options.length,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Center(
+                    heightFactor: 1,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: indicatorColor ?? colors.brand,
+                        borderRadius: BorderRadius.circular(1),
+                      ),
+                      child: const SizedBox(width: 24, height: 2),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             for (var i = 0; i < options.length; i++)
               Expanded(
                 child: Semantics(
                   selected: selected == i,
                   inMutuallyExclusiveGroup: true,
-                  child: AnimatedContainer(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 160),
-                    decoration: BoxDecoration(
-                      color: selected == i ? surface : Colors.transparent,
-                      borderRadius: BorderRadius.circular(9),
-                      boxShadow: selected == i
-                          ? const [
-                              BoxShadow(
-                                color: Color(0x0e182134),
-                                blurRadius: 4,
-                                offset: Offset(0, 1),
-                              ),
-                            ]
-                          : null,
-                    ),
-                    child: TextButton(
-                      key: options[i].key,
-                      onPressed: options[i].onSelected == null
-                          ? null
-                          : selected == i
-                          ? () {}
-                          : options[i].onSelected,
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(48, 48),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 10,
-                        ),
-                        foregroundColor: selected == i ? blue : muted,
-                        textStyle: TextStyle(
-                          fontSize: 13,
-                          fontWeight: selected == i
-                              ? FontWeight.w800
-                              : FontWeight.w600,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
-                        ),
+                  child: TextButton(
+                    key: options[i].key,
+                    onPressed: options[i].onSelected == null
+                        ? null
+                        : selected == i
+                        ? () {}
+                        : options[i].onSelected,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 8,
                       ),
-                      child: Text(
-                        options[i].label,
-                        textAlign: TextAlign.center,
+                      foregroundColor: selected == i
+                          ? selectedForeground ?? colors.text
+                          : colors.textSecondary,
+                      textStyle: TextStyle(
+                        fontSize: 13,
+                        fontWeight: selected == i
+                            ? FontWeight.w800
+                            : FontWeight.w600,
                       ),
                     ),
+                    child: Text(options[i].label, textAlign: TextAlign.center),
                   ),
                 ),
               ),
           ],
         ),
-      ),
-    ),
-  );
+      ],
+    );
+  }
 }

@@ -5,6 +5,8 @@ import '../data/models.dart' show isoDay;
 import '../data/session.dart';
 import '../data/study_models.dart';
 import 'design.dart';
+import 'pace_colors.dart';
+import 'pace_dial.dart';
 import 'subject_color_picker.dart';
 
 class StudyTaskSelection {
@@ -22,6 +24,7 @@ class StudyTaskPicker extends StatefulWidget {
   /// [12-02] true = 그 날짜에 배정된 과목만 고를 수 있다 (타이머: 계획이 정한 순서대로 공부하도록).
   /// false = 계획의 모든 과목 (지난 날짜의 기록을 직접 입력·수정할 때).
   final bool assignedOnly;
+  final bool forTimer;
   StudyTaskPicker(
     this.session, {
     super.key,
@@ -30,6 +33,7 @@ class StudyTaskPicker extends StatefulWidget {
     required this.onForbidden,
     this.colorForSubject,
     this.assignedOnly = false,
+    this.forTimer = false,
   });
   @override
   State<StudyTaskPicker> createState() => _StudyTaskPickerState();
@@ -138,6 +142,52 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
     }
   }
 
+  Widget timerChoice(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required bool selected,
+    Color? color,
+    StudyTaskChoice? task,
+  }) {
+    final colors = PaceColors.of(context);
+    final accent = color ?? colors.brand;
+    final tint = Color.alphaBlend(accent.withValues(alpha: .15), colors.canvas);
+    return ListTile(
+      key: ValueKey(task == null ? 'study-task-free' : 'study-task-${task.id}'),
+      selected: selected,
+      minTileHeight: 56,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      selectedTileColor: colors.surfaceSecondary,
+      onTap: () => select(task),
+      leading: SizedBox.square(
+        dimension: 35,
+        child: DecoratedBox(
+          key: task == null ? null : ValueKey('study-task-color-${task.id}'),
+          decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
+          child: Icon(icon, size: 18, color: dialInk(accent, colors, tint)),
+        ),
+      ),
+      title: Text(
+        title,
+        style: TextStyle(color: colors.text, fontWeight: FontWeight.w800),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: TextStyle(color: colors.textSecondary, fontSize: 12),
+      ),
+      trailing: selected
+          ? Icon(Icons.check_rounded, size: 20, color: colors.text)
+          : Icon(
+              Icons.chevron_right_rounded,
+              size: 19,
+              color: colors.textSecondary,
+            ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text('과목 연결')),
@@ -154,7 +204,7 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          '공부한 과목 선택',
+                          widget.forTimer ? '학습할 과목 선택' : '공부한 과목 선택',
                           style: TextStyle(
                             fontSize: 23,
                             fontWeight: FontWeight.w800,
@@ -167,10 +217,19 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
                               : '현재 학습계획의 과목만 한 번씩 표시',
                         ),
                         const SizedBox(height: 16),
-                        OutlinedButton(
-                          onPressed: () => select(null),
-                          child: const Text('과목 연결 없음'),
-                        ),
+                        if (widget.forTimer)
+                          timerChoice(
+                            context,
+                            title: '자유 학습',
+                            subtitle: '과목 연결 없이 시간 측정',
+                            icon: Icons.timer_outlined,
+                            selected: widget.selectedId == null,
+                          )
+                        else
+                          OutlinedButton(
+                            onPressed: () => select(null),
+                            child: const Text('과목 연결 없음'),
+                          ),
                         const SizedBox(height: 12),
                         if (!loading && error == null)
                           Text(
@@ -183,6 +242,17 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
                   if (index <= items.length) {
                     final item = items[index - 1];
                     final color = widget.colorForSubject?.call(item);
+                    if (widget.forTimer) {
+                      return timerChoice(
+                        context,
+                        title: item.name,
+                        subtitle: item.certificationName ?? '',
+                        icon: Icons.auto_stories_outlined,
+                        selected: widget.selectedId == item.id,
+                        color: color,
+                        task: item,
+                      );
+                    }
                     return Column(
                       children: [
                         ListTile(

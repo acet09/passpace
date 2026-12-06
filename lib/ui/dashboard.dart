@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -11,6 +12,8 @@ import 'auth.dart';
 import 'cert_info.dart';
 import 'chat.dart';
 import 'design.dart';
+import 'home_week_schedule.dart';
+import 'pace_colors.dart';
 import 'planner.dart';
 import 'plan_list.dart';
 import 'plan_month_calendar.dart';
@@ -28,8 +31,7 @@ class Dashboard extends StatefulWidget {
   State<Dashboard> createState() => _DashboardState();
 }
 
-class _DashboardState extends State<Dashboard>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   int tab = 0;
   late Future<SavedPlan?> saved;
   late Future<GoalData> target;
@@ -37,11 +39,6 @@ class _DashboardState extends State<Dashboard>
   /// 계획이 많이 밀렸을 때 서버가 주는 재편성 추천 (없거나 읽지 못하면 null).
   late Future<ReplanAdvice?> advice;
   bool adviceHidden = false;
-  late final fade = AnimationController(
-    vsync: this,
-    duration: Duration(milliseconds: 200),
-    value: 1,
-  );
   final chatKey = GlobalKey<ChatScreenState>();
   final planKey = GlobalKey<_PlanPageState>();
   final recordsKey = GlobalKey<StudyRecordsScreenState>();
@@ -51,6 +48,7 @@ class _DashboardState extends State<Dashboard>
 
   /// [12-02] 홈에서 보고 있는 날짜 (null = 오늘). 주간 달력에서 날짜를 누르면 위쪽 진행률과 학습 목록이 그 날짜로 바뀐다.
   DateTime? homeDay;
+  Map<DateTime, int>? _homeWeekActual;
   bool openingPlannedTimer = false;
   DateTime today = dayInSeoul();
   Timer? dayBoundary;
@@ -180,6 +178,7 @@ class _DashboardState extends State<Dashboard>
     super.didUpdateWidget(old);
     if (!identical(planAccount, api)) {
       planAccount = api;
+      _homeWeekActual = null;
       _loadSubjectColors();
       _load();
     }
@@ -188,7 +187,6 @@ class _DashboardState extends State<Dashboard>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    fade.dispose();
     _watchedTimer?.removeListener(_timerPhaseChanged);
     studyTimer.dispose();
     dayBoundary?.cancel();
@@ -259,7 +257,6 @@ class _DashboardState extends State<Dashboard>
       tab = i;
       homeDay = null;
     });
-    if (!MediaQuery.disableAnimationsOf(context)) fade.forward(from: 0);
   }
 
   /// [12-02] 배정 시간보다 일찍 끝낸 할 일을 완료로 표시한다: 배정 시간을 실제 공부한 시간으로 줄여
@@ -317,6 +314,7 @@ class _DashboardState extends State<Dashboard>
   /// 전체 진행률은 시간 기준이다 — (과목마다 배정 시간까지만 센 기록의 합) ÷ (그날 배정 시간의 합).
   /// 자격증이 여러 개여도 배정 시간이 긴 과목이 그만큼 더 반영된다.
   Widget _dayReview(
+    BuildContext context,
     SavedPlan plan,
     DateTime day,
     Map<String, Color> automaticColors,
@@ -326,12 +324,25 @@ class _DashboardState extends State<Dashboard>
     // 공부 시간은 실제 기록, 진행률은 조기 완료한 분량까지 친다.
     final done = tasks.fold<int>(0, (sum, t) => sum + t.done);
     final credited = tasks.fold<int>(0, (sum, t) => sum + t.credited);
+    final actual = _homeWeekActual?[day];
     final past = day.isBefore(today);
     final multipleExams = tasks.map((t) => t.exam).toSet().length > 1;
     return Column(
       key: const ValueKey('home-week-selected-day'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Pane(
+          padding: 18,
+          child: TodayProgressSummary(
+            heading: '${shortDay(day)} 공부한 시간',
+            plannedMinutes: planned,
+            studied: Duration(minutes: done > planned ? planned : done),
+            recorded: Duration(minutes: done),
+            totalStudied: actual == null ? null : Duration(minutes: actual),
+            credit: Duration(minutes: credited > done ? credited - done : 0),
+          ),
+        ),
+        const SizedBox(height: 24),
         if (tasks.isEmpty)
           EmptyPanel(
             Icons.event_note_outlined,
@@ -339,55 +350,30 @@ class _DashboardState extends State<Dashboard>
             '${shortDay(day)} 배정된 학습 없음',
           )
         else ...[
-          Pane(
-            padding: 17,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TodayProgressSummary(
-                  heading: '${shortDay(day)} 공부한 시간',
-                  plannedMinutes: planned,
-                  studied: Duration(minutes: done > planned ? planned : done),
-                  credit: Duration(
-                    minutes: credited > done ? credited - done : 0,
-                  ),
-                ),
-                _cardLine(),
-                Semantics(
-                  header: true,
-                  child: Text(
-                    past
-                        ? '${shortDay(day)}에 했어야 한 학습'
-                        : '${shortDay(day)}에 할 학습',
-                    style: _cardEyebrow(),
-                  ),
-                ),
-                for (final (index, task) in tasks.indexed) ...[
-                  if (index > 0) _cardLine(),
-                  TaskTile(
-                    task,
-                    onDetails: () => showTaskDetails(context, task, onAsk: ask),
-                    subjectColor: SubjectColorChoice.fromName(
-                      _subjectColors[SubjectColorPreferences.subjectKey(task)],
-                    ),
-                    automaticColor:
-                        automaticColors[SubjectColorPreferences.subjectKey(
-                          task,
-                        )],
-                    progress: task.id == null
-                        ? null
-                        : (
-                            taskId: task.id!,
-                            time: Duration(minutes: task.done),
-                          ),
-                    creditCompleted: true,
-                    showProgress: true,
-                    showExam: multipleExams,
-                  ),
-                ],
-              ],
-            ),
+          _taskHeading(
+            past ? '${shortDay(day)}에 했어야 한 학습' : '${shortDay(day)}에 할 학습',
           ),
+          const SizedBox(height: 8),
+          for (final (index, task) in tasks.indexed) ...[
+            if (index > 0) _cardLine(),
+            TaskTile(
+              task,
+              key: task.id == null ? ObjectKey(task) : ValueKey(task.id),
+              onDetails: () => showTaskDetails(context, task, onAsk: ask),
+              subjectColor: SubjectColorChoice.fromName(
+                _subjectColors[SubjectColorPreferences.subjectKey(task)],
+              ),
+              automaticColor:
+                  automaticColors[SubjectColorPreferences.subjectKey(task)],
+              progress: task.id == null
+                  ? null
+                  : (taskId: task.id!, time: Duration(minutes: task.done)),
+              creditCompleted: true,
+              showProgress: true,
+              homeItem: true,
+              showExam: multipleExams,
+            ),
+          ],
         ],
         Align(
           alignment: Alignment.centerLeft,
@@ -437,8 +423,8 @@ class _DashboardState extends State<Dashboard>
       return value < 1 ? '1% 미만' : '${value.floor()}%';
     }
 
-    return '지금까지 · 과목의 ${percent(subjectDone, subjectTotal)}'
-        ' · ${task.exam} 전체의 ${percent(examDone, examTotal)}';
+    return '누적  과목 ${percent(subjectDone, subjectTotal)}'
+        '  ·  시험 ${percent(examDone, examTotal)}';
   }
 
   /// [12-03] 오늘의 달성률 (위쪽 카드와 같은 규칙). 주간 칸의 오늘도 이 값을 써서 두 숫자가 어긋나지 않게 한다.
@@ -458,13 +444,15 @@ class _DashboardState extends State<Dashboard>
     return planned <= 0 ? null : counted * 100 ~/ planned;
   }
 
-  /// [12-03] 진행률 카드 안의 구분선과 작은 머리말.
-  Widget _cardLine() => Padding(
-    padding: EdgeInsets.only(top: 15, bottom: 9),
-    child: Divider(height: 1, color: line),
+  Widget _cardLine() => const Divider(height: 1);
+
+  Widget _taskHeading(String label) => Semantics(
+    header: true,
+    child: Text(
+      label,
+      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+    ),
   );
-  TextStyle _cardEyebrow() =>
-      TextStyle(color: muted, fontSize: 12, fontWeight: FontWeight.w700);
 
   /// 오늘 이후에 배정된 할 일 중 가장 빠른 것 (없으면 null).
   StudyTask? _nextUpcoming(SavedPlan plan) {
@@ -588,7 +576,7 @@ class _DashboardState extends State<Dashboard>
   /// [12-02] 홈 맨 위의 "밀린 학습" 안내. 밀린 것이 없으면 null.
   ///  - 밀린 지 이틀까지: 오늘 분량 전에 먼저 하도록 권한다 ("먼저 하기"가 주 버튼).
   ///  - 사흘 넘게 밀림: 하루에 몰아서 하기 어려우므로 남은 날에 다시 나누기를 권한다.
-  Widget? _overdueCard(SavedPlan plan) {
+  Widget? _overdueCard(SavedPlan plan, PaceColors colors) {
     final late = plan.overdue(today);
     if (plan.id == null || late.isEmpty) return null;
     final oldest = late.first;
@@ -606,7 +594,7 @@ class _DashboardState extends State<Dashboard>
         label: '밀린 학습 안내',
         child: Pane(
           key: ValueKey('home-overdue-card'),
-          color: pal.warm,
+          color: colors.warningSurface,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -615,7 +603,7 @@ class _DashboardState extends State<Dashboard>
                   Icon(
                     Icons.history_toggle_off_rounded,
                     size: 19,
-                    color: amber,
+                    color: colors.warning,
                   ),
                   SizedBox(width: 8),
                   Expanded(
@@ -827,12 +815,31 @@ class _DashboardState extends State<Dashboard>
         toast(context, StudyRecordsScreenState.lockedMessage);
       }
     },
-    child: _scaffold(context),
+    child: Theme(
+      data: tab == 0
+          ? athleticWhiteTheme(Theme.of(context))
+          : Theme.of(context),
+      child: Builder(builder: _scaffold),
+    ),
   );
 
   Widget _scaffold(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: tab == 0 ? Brand(useLauncherIcon: true) : Text(names[tab]),
+      toolbarHeight: tab <= 1 ? 52 : null,
+      backgroundColor: tab == 1 || tab == 2
+          ? PaceColors.of(context).canvas
+          : null,
+      foregroundColor: tab == 1 || tab == 2
+          ? PaceColors.of(context).text
+          : null,
+      title: tab == 0
+          ? Brand(useLauncherIcon: true)
+          : Text(
+              names[tab],
+              style: tab == 1
+                  ? const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)
+                  : null,
+            ),
       actions: [
         // [12-03] 시안: 홈 오른쪽 위의 "오늘" — 다른 날짜를 보고 있으면 오늘로 돌아온다.
         if (tab == 0)
@@ -840,76 +847,13 @@ class _DashboardState extends State<Dashboard>
             key: ValueKey('home-today'),
             onPressed: () => setState(() => homeDay = null),
             style: TextButton.styleFrom(
-              foregroundColor: muted,
+              foregroundColor: PaceColors.of(context).textSecondary,
               textStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
             ),
             icon: Icon(Icons.calendar_today_outlined, size: 17),
             label: Text('오늘'),
           ),
-        // [12-03] 시안: 학습계획의 동작을 네모 4칸 메뉴 하나로 모았다.
-        if (tab == 1)
-          FutureBuilder<SavedPlan?>(
-            future: saved,
-            builder: (context, snapshot) {
-              final plan = snapshot.data;
-              final editable =
-                  snapshot.connectionState == ConnectionState.done &&
-                  !snapshot.hasError &&
-                  plan != null &&
-                  plan.canEditSchedule;
-              PopupMenuItem<_PlanMenu> item(
-                _PlanMenu value,
-                IconData icon,
-                String label,
-              ) => PopupMenuItem(
-                key: ValueKey('plan-menu-${value.name}'),
-                value: value,
-                child: Row(
-                  children: [
-                    Icon(icon, size: 19, color: blue),
-                    SizedBox(width: 11),
-                    Flexible(child: Text(label)),
-                  ],
-                ),
-              );
-              return PopupMenuButton<_PlanMenu>(
-                key: ValueKey('plan-menu'),
-                tooltip: '학습계획 메뉴',
-                position: PopupMenuPosition.under,
-                icon: Icon(Icons.grid_view_rounded, size: 21),
-                onSelected: (action) {
-                  switch (action) {
-                    case _PlanMenu.saved:
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              PlanListScreen(api, onChanged: refresh),
-                        ),
-                      );
-                    case _PlanMenu.create:
-                      create();
-                    case _PlanMenu.whole:
-                      if (plan != null) editWholePlan(plan);
-                    case _PlanMenu.period:
-                      if (plan != null) editSchedule(plan);
-                  }
-                },
-                itemBuilder: (_) => [
-                  item(_PlanMenu.saved, Icons.folder_outlined, '저장된 계획'),
-                  item(_PlanMenu.create, Icons.note_add_outlined, '새 계획'),
-                  if (editable) ...[
-                    item(_PlanMenu.whole, Icons.edit_outlined, '전체 계획 수정'),
-                    item(
-                      _PlanMenu.period,
-                      Icons.date_range_outlined,
-                      '계획 기간 수정',
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
+        if (tab == 1) _planManagement(context),
         if (tab == 3)
           IconButton(
             tooltip: '지난 대화',
@@ -926,54 +870,280 @@ class _DashboardState extends State<Dashboard>
       ],
     ),
     body: SafeArea(
-      child: FadeTransition(
-        opacity: fade,
-        child: FutureBuilder<SavedPlan?>(
-          future: saved,
-          builder: (context, snapshot) => _tabs(snapshot),
-        ),
+      child: FutureBuilder<SavedPlan?>(
+        key: ValueKey((widget.session.origin, widget.session.user?.id)),
+        future: saved,
+        builder: (context, snapshot) => _tabs(snapshot),
       ),
     ),
     bottomNavigationBar: DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: line)),
+        border: Border(top: BorderSide(color: PaceColors.of(context).divider)),
       ),
-      child: NavigationBar(
-        height: MediaQuery.textScalerOf(context).scale(12) > 16 ? 104 : 76,
-        selectedIndex: navigation.indexWhere((entry) => entry.tab == tab),
-        onDestinationSelected: (index) {
-          final i = navigation[index].tab;
-          if (measuring && i != 2) {
-            toast(context, StudyRecordsScreenState.lockedMessage);
-            return;
-          }
-          if (i == 1 && i == tab) planKey.currentState?.showOverview();
-          if (i == 2) recordsKey.currentState?.showTimer();
-          selectTab(i);
-        },
-        destinations: [for (final entry in navigation) entry.item],
+      child: NavigationBarTheme(
+        data: athleticNavigationTheme(
+          Theme.of(context).navigationBarTheme,
+          PaceColors.of(context),
+        ),
+        child: NavigationBar(
+          animationDuration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+          height: MediaQuery.textScalerOf(context).scale(12) > 16 ? 104 : 76,
+          selectedIndex: navigation.indexWhere((entry) => entry.tab == tab),
+          onDestinationSelected: (index) {
+            final i = navigation[index].tab;
+            if (measuring && i != 2) {
+              toast(context, StudyRecordsScreenState.lockedMessage);
+              return;
+            }
+            if (i == 1 && i == tab) planKey.currentState?.showOverview();
+            if (i == 2) recordsKey.currentState?.showTimer();
+            selectTab(i);
+          },
+          destinations: [for (final entry in navigation) entry.item],
+        ),
       ),
     ),
   );
+  Widget _planManagement(BuildContext context) => Theme(
+    data: athleticWhiteTheme(Theme.of(context)),
+    child: FutureBuilder<SavedPlan?>(
+      key: ValueKey((widget.session.origin, widget.session.user?.id)),
+      future: saved,
+      builder: (context, snapshot) {
+        final colors = PaceColors.of(context);
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        final hasLoaded =
+            snapshot.connectionState == ConnectionState.done &&
+            !snapshot.hasError;
+        final plan = hasLoaded ? snapshot.data : null;
+        final canEdit = plan?.canEditSchedule == true;
+        final manageColors =
+            plan?.byDay.values.any((tasks) => tasks.isNotEmpty) ?? false;
+        return SizedBox.square(
+          dimension: 48,
+          child: PopupMenuButton<String>(
+            tooltip: '학습계획 관리',
+            padding: EdgeInsets.zero,
+            position: PopupMenuPosition.under,
+            color: colors.surface,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            elevation: dark ? 4 : 2,
+            icon: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: colors.surfaceSecondary,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                Icons.grid_view_rounded,
+                size: 19,
+                color: dark ? colors.text : colors.actionText,
+              ),
+            ),
+            onSelected: (item) {
+              switch (item) {
+                case 'saved':
+                  Navigator.push<void>(
+                    this.context,
+                    MaterialPageRoute(
+                      builder: (_) => PlanListScreen(api, onChanged: refresh),
+                    ),
+                  );
+                case 'create':
+                  create();
+                case 'whole':
+                  if (canEdit) editWholePlan(plan!);
+                case 'period':
+                  if (canEdit) editSchedule(plan!);
+                case 'colors':
+                  if (manageColors) _showPlanSubjectColors(plan!);
+              }
+            },
+            itemBuilder: (context) => [
+              for (final (id, icon, label, enabled) in [
+                ('saved', Icons.folder_outlined, '저장된 계획', true),
+                ('create', Icons.note_add_outlined, '새 계획', true),
+                ('whole', Icons.edit_outlined, '계획 수정', canEdit),
+                ('period', Icons.date_range_outlined, '기간 수정', canEdit),
+                ('colors', Icons.palette_outlined, '과목 색상 관리', manageColors),
+              ])
+                PopupMenuItem(
+                  key: ValueKey('plan-menu-$id'),
+                  value: id,
+                  enabled: enabled,
+                  child: Row(
+                    children: [
+                      Icon(
+                        icon,
+                        size: 18,
+                        color: enabled ? colors.textSecondary : colors.outline,
+                      ),
+                      const SizedBox(width: 12),
+                      Flexible(child: Text(label)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+
+  Future<void> _showPlanSubjectColors(SavedPlan plan) async {
+    if (widget.session.accountActionsBlocked) return;
+    final preferences = _colorPreferences!;
+    final account = api;
+    if (!await _colorsReady) {
+      if (!mounted || !identical(preferences, _colorPreferences)) return;
+      _colorsReady = _readSubjectColors(preferences);
+      if (!await _colorsReady) {
+        if (mounted && identical(preferences, _colorPreferences)) {
+          toast(context, '과목 색상 불러오기 실패');
+        }
+        return;
+      }
+    }
+    if (!mounted ||
+        !identical(preferences, _colorPreferences) ||
+        !identical(account, widget.session.account) ||
+        widget.session.accountActionsBlocked) {
+      return;
+    }
+    final subjects = <String, StudyTask>{};
+    final nameCounts = <String, int>{};
+    for (final task in plan.byDay.values.expand((tasks) => tasks)) {
+      final key = SubjectColorPreferences.subjectKey(task);
+      if (subjects.containsKey(key)) continue;
+      subjects[key] = task;
+      nameCounts.update(
+        task.subject.trim(),
+        (count) => count + 1,
+        ifAbsent: () => 1,
+      );
+    }
+    final automatic = automaticSubjectColors(subjects.keys, preferences.key);
+    final theme = athleticWhiteTheme(Theme.of(context));
+    final colors = theme.extension<PaceColors>()!;
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: colors.surface,
+      builder: (context) => Theme(
+        data: theme,
+        child: StatefulBuilder(
+          builder: (sheetContext, update) => SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(sheetContext).height * .68,
+              ),
+              child: Column(
+                key: const ValueKey('plan-subject-colors'),
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                    child: Semantics(
+                      header: true,
+                      child: const Text(
+                        '과목 색상 관리',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      children: [
+                        for (final MapEntry(:key, value: task)
+                            in subjects.entries)
+                          ListTile(
+                            leading: SubjectColorDot(
+                              SubjectColorChoice.fromName(_subjectColors[key])
+                                      .color ??
+                                  automatic[key]!,
+                              size: 16,
+                            ),
+                            title: Text(task.subject),
+                            subtitle: Text(
+                              [
+                                if (nameCounts[task.subject.trim()]! > 1)
+                                  task.exam,
+                                SubjectColorChoice.fromName(_subjectColors[key])
+                                    .labelFor(automatic[key]!),
+                              ].join(' · '),
+                            ),
+                            trailing: Icon(
+                              Icons.chevron_right_rounded,
+                              color: colors.textSecondary,
+                            ),
+                            onTap: () async {
+                              if (!mounted ||
+                                  !identical(preferences, _colorPreferences) ||
+                                  !identical(account, widget.session.account)) {
+                                return;
+                              }
+                              await _editSubjectColor(task, automatic[key]!);
+                              if (sheetContext.mounted) update(() {});
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _plans(
     AsyncSnapshot<SavedPlan?> snap,
     Color? Function(StudyTask) colorForSubject,
     Map<StudyTask, TaskProgress>? todayProgress,
     Widget? progressStatus,
-  ) => _PlanPage(
-    key: planKey,
-    plan: snap.data,
-    loading: snap.connectionState != ConnectionState.done,
-    error: snap.error,
-    refresh: refresh,
-    onCreate: create,
-    onAsk: ask,
-    onEditTask: (plan, task) => editSchedule(plan, task: task),
-    colorForSubject: colorForSubject,
-    todayProgress: todayProgress,
-    progressStatus: progressStatus,
-    onReplan: completingTask ? null : replanOverdue,
-  );
+  ) {
+    final theme = athleticWhiteTheme(Theme.of(context));
+    return Theme(
+      data: theme,
+      child: Material(
+        color: theme.scaffoldBackgroundColor,
+        child: TickerMode(
+          enabled: tab == 1,
+          child: _PlanPage(
+            key: planKey,
+            plan: snap.data,
+            loading: snap.connectionState != ConnectionState.done,
+            error: snap.error,
+            exam: target,
+            refresh: refresh,
+            onShowTask: (task) => showTaskDetails(context, task, onAsk: ask),
+            onEditTask: (plan, task) => editSchedule(plan, task: task),
+            colorForSubject: colorForSubject,
+            todayProgress: todayProgress,
+            progressStatus: progressStatus,
+            onReplan: completingTask ? null : replanOverdue,
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _error(Object error) => ScrollBody(
     refresh: refresh,
@@ -988,9 +1158,7 @@ class _DashboardState extends State<Dashboard>
     ],
   );
   Widget _tabs(AsyncSnapshot<SavedPlan?> snapshot) {
-    final plan = snapshot.connectionState == ConnectionState.done
-        ? snapshot.data
-        : null;
+    final plan = snapshot.data;
     final automaticColors = automaticSubjectColors(
       plan?.byDay.values
               .expand((day) => day)
@@ -1009,43 +1177,49 @@ class _DashboardState extends State<Dashboard>
           for (final task in day) ?task.id: task,
     };
 
-    final records = StudyRecordsScreen(
-      widget.session,
-      key: recordsKey,
-      active: tab == 2,
-      onOpenTimer: () => selectTab(2),
-      onTimerBound: _watchTimer,
-      // [12-02] 기록을 저장하면서 계획이 바뀔 수 있다(미리 한 분량을 원래 날짜로 되돌림) → 계획도 다시 읽는다.
-      onRecordsChanged: () {
-        setState(() => studyRecordsRevision++);
-        unawaited(refresh());
-      },
-      colorForRecord: hasSubjectColors
-          ? (record) {
-              if (record.planId != null && record.planId != plan?.id) {
-                return null;
-              }
-              final task = tasksById[record.taskId];
-              final name = record.subjectName?.trim();
-              if (task == null ||
-                  name != null &&
-                      name.isNotEmpty &&
-                      name != task.subject.trim()) {
-                return null;
-              }
-              return colorForKey(SubjectColorPreferences.subjectKey(task));
-            }
-          : null,
-      colorForSubject: (task) {
-        final name = task.subjectName;
-        if (name == null || name.trim().isEmpty) return null;
-        final key = SubjectColorPreferences.keyForNames(
-          task.certificationName,
-          name,
+    StudyRecordsScreen records(TodayProgressSummary? summary) =>
+        StudyRecordsScreen(
+          widget.session,
+          key: recordsKey,
+          active: tab == 2,
+          dailySummary: summary,
+          insightsPlan: plan,
+          insightsPlanReady:
+              snapshot.connectionState == ConnectionState.done &&
+              !snapshot.hasError,
+          onOpenTimer: () => selectTab(2),
+          onTimerBound: _watchTimer,
+          // [12-02] 기록을 저장하면서 계획이 바뀔 수 있다(미리 한 분량을 원래 날짜로 되돌림) → 계획도 다시 읽는다.
+          onRecordsChanged: () {
+            setState(() => studyRecordsRevision++);
+            unawaited(refresh());
+          },
+          colorForRecord: hasSubjectColors
+              ? (record) {
+                  if (record.planId != null && record.planId != plan?.id) {
+                    return null;
+                  }
+                  final task = tasksById[record.taskId];
+                  final name = record.subjectName?.trim();
+                  if (task == null ||
+                      name != null &&
+                          name.isNotEmpty &&
+                          name != task.subject.trim()) {
+                    return null;
+                  }
+                  return colorForKey(SubjectColorPreferences.subjectKey(task));
+                }
+              : null,
+          colorForSubject: (task) {
+            final name = task.subjectName;
+            if (name == null || name.trim().isEmpty) return null;
+            final key = SubjectColorPreferences.keyForNames(
+              task.certificationName,
+              name,
+            );
+            return colorForKey(key);
+          },
         );
-        return colorForKey(key);
-      },
-    );
     final chat = ChatScreen(api, key: chatKey, onPlanSaved: refresh);
     final profile = ProfileScreen(
       widget.session,
@@ -1059,19 +1233,22 @@ class _DashboardState extends State<Dashboard>
 
     Widget pages(
       Map<StudyTask, TaskProgress>? studied,
-      Widget? summary,
+      TodayProgressSummary? summary,
       Widget? status,
     ) => IndexedStack(
       index: tab,
       children: [
-        _home(snapshot, automaticColors, studied, summary, status),
+        TickerMode(
+          enabled: tab == 0,
+          child: _home(snapshot, automaticColors, studied, summary, status),
+        ),
         _plans(
           snapshot,
           (task) => colorForKey(SubjectColorPreferences.subjectKey(task)),
           studied,
           status,
         ),
-        records,
+        records(summary),
         chat,
         profile,
       ],
@@ -1083,7 +1260,11 @@ class _DashboardState extends State<Dashboard>
         plan: plan?.id != null && plannedMinutes > 0 ? plan : null,
         day: today,
         plannedMinutes: plannedMinutes,
-        refreshSignal: (saved, studyRecordsRevision),
+        showUnplanned:
+            plannedMinutes == 0 &&
+            snapshot.connectionState == ConnectionState.done &&
+            !snapshot.hasError,
+        refreshSignal: (snapshot.data, studyRecordsRevision),
         timer: timer,
         builder: pages,
       ),
@@ -1094,12 +1275,13 @@ class _DashboardState extends State<Dashboard>
     AsyncSnapshot<SavedPlan?> snap,
     Map<String, Color> automaticColors,
     Map<StudyTask, TaskProgress>? studied,
-    Widget? summary,
+    TodayProgressSummary? summary,
     Widget? progressStatus,
   ) => FutureBuilder<GoalData>(
     future: target,
     builder: (context, goalSnap) {
-      if (snap.connectionState != ConnectionState.done) {
+      final colors = PaceColors.of(context);
+      if (snap.connectionState != ConnectionState.done && !snap.hasData) {
         return LoadingPanel();
       }
       if (snap.hasError) return _error(snap.error!);
@@ -1108,18 +1290,34 @@ class _DashboardState extends State<Dashboard>
       final plannedMinutes = tasks
           .where((t) => !t.pulledAhead)
           .fold<int>(0, (sum, task) => sum + task.minutes);
+      final hero = Pane(
+        padding: 16,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            summary ?? TodayProgressSummary(plannedMinutes: plannedMinutes),
+            if (progressStatus != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: progressStatus,
+              ),
+          ],
+        ),
+      );
 
       Widget taskList() {
         if (plan == null) return SizedBox.shrink();
         final viewDay = homeDay;
         if (viewDay != null && viewDay != today) {
-          return _dayReview(plan, viewDay, automaticColors);
+          return _dayReview(context, plan, viewDay, automaticColors);
         }
-        final overdueCard = _overdueCard(plan);
+        final overdueCard = _overdueCard(plan, colors);
         if (tasks.isEmpty) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              hero,
+              const SizedBox(height: 20),
               ?overdueCard,
               EmptyPanel(
                 Icons.event_note_outlined,
@@ -1165,6 +1363,7 @@ class _DashboardState extends State<Dashboard>
           final automatic = automaticColors[key]!;
           return TaskTile(
             task,
+            key: task.id == null ? ObjectKey(task) : ValueKey(task.id),
             onTap: openingPlannedTimer
                 ? null
                 : () => openPlannedTimer(plan, task),
@@ -1191,6 +1390,7 @@ class _DashboardState extends State<Dashboard>
                 : null,
             progress: studied?[task],
             showProgress: plan.id != null,
+            homeItem: true,
             showExam: multipleExams,
             share: _taskShare(plan, task, studied),
           );
@@ -1201,56 +1401,48 @@ class _DashboardState extends State<Dashboard>
           for (final task in tasks)
             if (task != next && !task.pulledAhead) task,
         ];
-        // [12-03] 시안: 오늘 진행률과 오늘 할 학습을 한 카드에 담는다.
+        final hasCarriedWork = main.any(
+          (task) =>
+              task.broughtForward &&
+              task.credited < task.minutes &&
+              (studied?[task]?.time ?? Duration.zero) <
+                  Duration(minutes: task.minutes),
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            hero,
+            const SizedBox(height: 20),
             ?overdueCard,
-            Pane(
-              padding: 17,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  summary ??
-                      TodayProgressSummary(plannedMinutes: plannedMinutes),
-                  if (progressStatus != null)
-                    Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: progressStatus,
+            _taskHeading('오늘 할 학습'),
+            if (hasCarriedWork) ...[
+              const SizedBox(height: 5),
+              HelpText('밀린 분량 맨 앞 배치 · 오늘 진행률에 포함'),
+            ],
+            for (final (index, task) in main.indexed) ...[
+              if (index > 0) _cardLine(),
+              tile(task),
+            ],
+            // [12-02] 미리 당겨 온 분량: 오늘 전체 진행률에는 넣지 않고 따로 진행률을 보여 준다.
+            if (tasks.any((t) => t.pulledAhead)) ...[
+              _cardLine(),
+              const SizedBox(height: 12),
+              _taskHeading('미리 하는 분량'),
+              HelpText('오늘 진행률에서 제외'),
+              for (final task in tasks)
+                if (task.pulledAhead) ...[
+                  tile(task),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: completingTask
+                          ? null
+                          : () => returnPulledTask(plan, task),
+                      child: Text('${shortDay(task.carriedFrom!)}로 되돌리기'),
                     ),
-                  _cardLine(),
-                  Semantics(
-                    header: true,
-                    child: Text('오늘 할 학습', style: _cardEyebrow()),
                   ),
-                  if (tasks.any((t) => t.broughtForward))
-                    HelpText('밀린 분량 맨 앞 배치 · 오늘 진행률에 포함'),
-                  for (final (index, task) in main.indexed) ...[
-                    if (index > 0) _cardLine(),
-                    tile(task),
-                  ],
-                  // [12-02] 미리 당겨 온 분량: 오늘 전체 진행률에는 넣지 않고 따로 진행률을 보여 준다.
-                  if (tasks.any((t) => t.pulledAhead)) ...[
-                    _cardLine(),
-                    Text('미리 하는 분량', style: _cardEyebrow()),
-                    HelpText('오늘 진행률에서 제외'),
-                    for (final task in tasks)
-                      if (task.pulledAhead) ...[
-                        tile(task),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton(
-                            onPressed: completingTask
-                                ? null
-                                : () => returnPulledTask(plan, task),
-                            child: Text('${shortDay(task.carriedFrom!)}로 되돌리기'),
-                          ),
-                        ),
-                      ],
-                  ],
                 ],
-              ),
-            ),
+            ],
             // [12-02] 오늘 분량(미리 하는 분량 포함)을 다 했거나 오늘 할 일이 없으면 다음 분량을 당겨 올 수 있다.
             if (plan.id != null &&
                 studied != null &&
@@ -1281,6 +1473,7 @@ class _DashboardState extends State<Dashboard>
       return ScrollBody(
         key: PageStorageKey('home-scroll'),
         refresh: refresh,
+        topPadding: 8,
         children: [
           Wrap(
             alignment: WrapAlignment.spaceBetween,
@@ -1294,7 +1487,7 @@ class _DashboardState extends State<Dashboard>
                   Text(
                     '${shortDay(today)} ${weekdays[today.weekday - 1]}요일',
                     style: TextStyle(
-                      color: muted,
+                      color: colors.textSecondary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1323,31 +1516,45 @@ class _DashboardState extends State<Dashboard>
                 ),
             ],
           ),
-          SizedBox(height: 14),
-          if (plan == null)
+          const SizedBox(height: 12),
+          if (plan == null) ...[
+            hero,
+            const SizedBox(height: 20),
             EmptyPanel(
               Icons.auto_stories_outlined,
               '합격을 향한 첫 계획',
               '시험과 공부 시간을 정하면 오늘 할 학습 표시',
               action: '학습계획 만들기',
               onTap: create,
-            )
-          else ...[
-            taskList(),
-            SizedBox(height: 20),
-            _HomeWeekSchedule(
+            ),
+          ] else ...[
+            if (MediaQuery.disableAnimationsOf(context))
+              taskList()
+            else
+              AnimatedSize(
+                alignment: Alignment.topCenter,
+                curve: Curves.easeOutCubic,
+                duration: const Duration(milliseconds: 190),
+                child: taskList(),
+              ),
+            const SizedBox(height: 20),
+            HomeWeekSchedule(
+              api: api,
               plan: plan,
               today: today,
               selected: homeDay ?? today,
               todayPercent: _todayPercent(plan, studied),
+              refreshSignal: (snap.data, studyRecordsRevision),
+              onRecordedWeek: (actual) {
+                if (homeDay != null) {
+                  setState(() => _homeWeekActual = actual);
+                } else {
+                  _homeWeekActual = actual;
+                }
+              },
               onSelect: (day) =>
                   setState(() => homeDay = day == today ? null : day),
               onOpenSchedule: (day) => openLearningPlan(day: day),
-              subjectColor: (task) {
-                final key = SubjectColorPreferences.subjectKey(task);
-                return SubjectColorChoice.fromName(_subjectColors[key]).color ??
-                    automaticColors[key];
-              },
             ),
           ],
           SizedBox(height: 8),
@@ -1373,23 +1580,31 @@ class _DashboardState extends State<Dashboard>
                         width: 30,
                         height: 30,
                         decoration: BoxDecoration(
-                          color: pale,
+                          color: colors.surfaceSecondary,
                           borderRadius: BorderRadius.circular(9),
                         ),
-                        child: Icon(Icons.flag_outlined, size: 18, color: blue),
+                        child: Icon(
+                          Icons.flag_outlined,
+                          size: 18,
+                          color: colors.text,
+                        ),
                       ),
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           '새 계획에서 목표 정하기',
                           style: TextStyle(
-                            color: blue,
+                            color: colors.actionText,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
-                      Icon(Icons.chevron_right_rounded, size: 18, color: blue),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: colors.textSecondary,
+                      ),
                     ],
                   ),
                 ),
@@ -1428,6 +1643,7 @@ class _HomeGoal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = PaceColors.of(context);
     final delta = examDate.difference(today).inDays;
     final label = delta == 0
         ? 'D-DAY'
@@ -1450,7 +1666,7 @@ class _HomeGoal extends StatelessWidget {
               Text(name, style: TextStyle(fontWeight: FontWeight.w700)),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: pale,
+                  color: colors.surfaceSecondary,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Padding(
@@ -1458,7 +1674,7 @@ class _HomeGoal extends StatelessWidget {
                   child: Text(
                     label,
                     style: TextStyle(
-                      color: blue,
+                      color: colors.text,
                       fontWeight: FontWeight.w700,
                       fontSize: 11,
                     ),
@@ -1548,7 +1764,9 @@ class WeekStrip extends StatelessWidget {
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 2),
                   child: Material(
-                    color: on ? blue : Colors.transparent,
+                    color: on
+                        ? PaceColors.of(context).brand
+                        : Colors.transparent,
                     borderRadius: BorderRadius.circular(20),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(20),
@@ -1561,7 +1779,9 @@ class WeekStrip extends StatelessWidget {
                               weekdays[i],
                               style: TextStyle(
                                 fontSize: 12,
-                                color: on ? Colors.white : muted,
+                                color: on
+                                    ? PaceColors.of(context).onBrand
+                                    : muted,
                               ),
                             ),
                             SizedBox(height: 6),
@@ -1571,7 +1791,7 @@ class WeekStrip extends StatelessWidget {
                                 fontSize: 17,
                                 fontWeight: FontWeight.w700,
                                 color: on
-                                    ? Colors.white
+                                    ? PaceColors.of(context).onBrand
                                     : isToday
                                     ? blue
                                     : ink,
@@ -1584,7 +1804,9 @@ class WeekStrip extends StatelessWidget {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: has
-                                    ? (on ? Colors.white : blue)
+                                    ? (on
+                                          ? PaceColors.of(context).onBrand
+                                          : blue)
                                     : Colors.transparent,
                               ),
                             ),
@@ -1606,303 +1828,11 @@ class WeekStrip extends StatelessWidget {
 
 enum _TaskAction { complete, move, details, color }
 
-/// [11-29] 홈 주간 일정: 월~일 7칸에 날짜와 그날 계획 시간. 날짜를 누르면 그날 학습을 아래에 보여 준다
-class _HomeWeekSchedule extends StatefulWidget {
-  final SavedPlan plan;
-  final DateTime today;
-  final Color? Function(StudyTask) subjectColor;
-  final ValueChanged<DateTime> onOpenSchedule;
-
-  /// 보고 있는 날짜와, 날짜를 바꿨을 때 알릴 곳 (홈 화면이 위쪽 진행률·학습 목록을 그 날짜로 바꾼다).
-  final DateTime selected;
-  final ValueChanged<DateTime> onSelect;
-
-  /// [12-03] 오늘의 달성률 (위쪽 진행률 카드와 같은 값). null 이면 서버가 센 값을 쓴다.
-  final int? todayPercent;
-
-  _HomeWeekSchedule({
-    required this.plan,
-    required this.today,
-    required this.selected,
-    required this.onSelect,
-    required this.subjectColor,
-    required this.onOpenSchedule,
-    this.todayPercent,
-  });
-
-  @override
-  State<_HomeWeekSchedule> createState() => _HomeWeekScheduleState();
-}
-
-class _HomeWeekScheduleState extends State<_HomeWeekSchedule> {
-  DateTime get selected => widget.selected;
-
-  @override
-  void didUpdateWidget(_HomeWeekSchedule oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // 계획이 바뀌면 오늘로 돌아간다.
-    if (oldWidget.plan.id != widget.plan.id && selected != widget.today) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.onSelect(widget.today);
-      });
-    }
-  }
-
-  static DateTime _monday(DateTime d) => plusDays(d, 1 - d.weekday);
-
-  @override
-  Widget build(BuildContext context) {
-    final plan = widget.plan;
-    final today = widget.today;
-    final mon = _monday(selected);
-    final thisWeek = mon == _monday(today);
-    final scheduleKey = ValueKey('home-open-schedule');
-    final selectedMinutes = plan
-        .assignedOn(selected)
-        .fold<int>(0, (sum, task) => sum + task.minutes);
-    int? percentOn(DateTime d) => d == today && widget.todayPercent != null
-        ? widget.todayPercent
-        : plan.assignedPercentOn(d);
-    final selectedPercent = percentOn(selected);
-    // [12-03] 시안: 머리말(이번 주 학습 · 전체 일정) 아래에 주간 카드 — 기간·이전/다음, 7칸, 고른 날 요약.
-    return Column(
-      key: PageStorageKey('home-week-schedule'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  thisWeek ? '이번 주 학습' : '주간 학습',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -.7,
-                  ),
-                ),
-              ),
-            ),
-            TextButton(
-              key: scheduleKey,
-              onPressed: () => widget.onOpenSchedule(
-                PlanMonthCalendar.dateInPlan(plan, selected),
-              ),
-              style: TextButton.styleFrom(
-                foregroundColor: muted,
-                textStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('전체 일정'),
-                  Icon(Icons.chevron_right_rounded, size: 17),
-                ],
-              ),
-            ),
-          ],
-        ),
-        Pane(
-          padding: 9,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  SizedBox(width: 5),
-                  Expanded(
-                    child: Text(
-                      '${shortDay(mon)} – ${shortDay(plusDays(mon, 6))}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (!thisWeek)
-                    TextButton(
-                      onPressed: () => widget.onSelect(today),
-                      child: Text('오늘', style: TextStyle(fontSize: 12)),
-                    ),
-                  IconButton(
-                    tooltip: '이전 주',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => widget.onSelect(plusDays(selected, -7)),
-                    icon: Icon(Icons.chevron_left_rounded, size: 20),
-                  ),
-                  IconButton(
-                    tooltip: '다음 주',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => widget.onSelect(plusDays(selected, 7)),
-                    icon: Icon(Icons.chevron_right_rounded, size: 20),
-                  ),
-                ],
-              ),
-              Row(
-                children: List.generate(7, (i) {
-                  final d = plusDays(mon, i);
-                  final minutes = plan
-                      .assignedOn(d)
-                      .fold<int>(0, (sum, task) => sum + task.minutes);
-                  final isToday = d == today, isSelected = d == selected;
-                  final tint = isSelected ? blue : muted;
-                  return Expanded(
-                    child: Semantics(
-                      key: ValueKey('home-week-day-${isoDay(d)}'),
-                      button: true,
-                      selected: isSelected,
-                      label:
-                          '${shortDay(d)} ${weekdays[i]}요일${isToday ? ', 오늘' : ''}'
-                          '${minutes > 0 ? ', ${durationLabel(minutes)}' : ', 계획 없음'}',
-                      child: ExcludeSemantics(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 1),
-                          child: Material(
-                            color: isSelected ? pale : Colors.transparent,
-                            borderRadius: BorderRadius.circular(11),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(11),
-                              onTap: () => widget.onSelect(d),
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(vertical: 6),
-                                child: Column(
-                                  children: [
-                                    Text(
-                                      weekdays[i],
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: isSelected
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                        color: tint,
-                                      ),
-                                    ),
-                                    SizedBox(height: 4),
-                                    Text(
-                                      '${d.day}',
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        height: 1.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: isSelected || isToday
-                                            ? blue
-                                            : ink,
-                                      ),
-                                    ),
-                                    SizedBox(height: 4),
-                                    Container(
-                                      width: 5,
-                                      height: 5,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: minutes == 0
-                                            ? Colors.transparent
-                                            : isSelected
-                                            ? blue
-                                            : pal.outline,
-                                      ),
-                                    ),
-                                    SizedBox(height: 4),
-                                    FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        minutes > 0
-                                            ? durationLabel(minutes)
-                                            : '·',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          letterSpacing: -.4,
-                                          fontWeight: isSelected
-                                              ? FontWeight.w700
-                                              : FontWeight.w400,
-                                          color: tint,
-                                        ),
-                                      ),
-                                    ),
-                                    // [12-02] 그날의 진도율. 지난 날·오늘은 항상, 앞날은 미리 한 기록이 있을 때만 보인다.
-                                    SizedBox(
-                                      height: 16,
-                                      child: () {
-                                        final percent = percentOn(d);
-                                        if (percent == null ||
-                                            d.isAfter(today) && percent == 0) {
-                                          return null;
-                                        }
-                                        return Text(
-                                          '$percent%',
-                                          key: ValueKey(
-                                            'home-week-percent-${isoDay(d)}',
-                                          ),
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
-                                            color: percent >= 100
-                                                ? green
-                                                : percent == 0
-                                                ? amber
-                                                : blue,
-                                          ),
-                                        );
-                                      }(),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }),
-              ),
-              Divider(height: 9, color: line),
-              Padding(
-                padding: EdgeInsets.fromLTRB(5, 6, 5, 6),
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  children: [
-                    Text(
-                      selected == today
-                          ? selectedPercent == null
-                                ? '오늘'
-                                : '오늘 · $selectedPercent% 완료'
-                          : '${shortDay(selected)} · ${weekdays[selected.weekday - 1]}',
-                      style: TextStyle(color: muted, fontSize: 11),
-                    ),
-                    Text(
-                      selectedMinutes > 0
-                          ? '배정 ${durationLabel(selectedMinutes)}'
-                          : '배정된 학습 없음',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// [12-02] 학습계획 목록의 날짜 줄에 붙이는 진도율 (" · 50%"). 지난 날·오늘은 항상, 앞날은 미리 한 기록이 있을 때만.
-String _dayPercent(SavedPlan plan, DateTime day) {
-  final percent = plan.percentOn(day);
-  if (percent == null || day.isAfter(dayInSeoul()) && percent == 0) return '';
-  return ' · $percent%';
-}
-
 class TaskTile extends StatelessWidget {
   final StudyTask task;
   final VoidCallback? onTap, onDetails, onMove, onColor;
+  final VoidCallback? onEditSchedule;
+  final bool planItem, planEditsDisabled;
 
   /// [12-02] 배정 시간을 다 채우지 않았을 때만 준다: "학습 완료로 표시".
   final VoidCallback? onComplete;
@@ -1911,6 +1841,7 @@ class TaskTile extends StatelessWidget {
   final TaskProgress? progress;
   final bool showProgress;
   final bool showExam;
+  final bool homeItem;
 
   /// [12-02] 오늘이 아닌 날짜를 볼 때: 진행 시간을 서버가 센 기록(task.done)으로 보여 준다.
   final bool creditCompleted;
@@ -1925,21 +1856,36 @@ class TaskTile extends StatelessWidget {
     this.onMove,
     this.onColor,
     this.onComplete,
+    this.onEditSchedule,
+    this.planItem = false,
+    this.planEditsDisabled = false,
     this.subjectColor = SubjectColorChoice.standard,
     this.automaticColor,
     this.progress,
     this.showProgress = false,
     this.showExam = false,
+    this.homeItem = false,
     this.creditCompleted = false,
     this.share,
   });
 
-  Widget? actions() {
+  Widget? actions(Color iconColor) {
+    if (onEditSchedule != null) {
+      return IconButton(
+        tooltip: '${task.subject} 날짜·배정시간 수정',
+        onPressed: planEditsDisabled ? null : onEditSchedule,
+        icon: Icon(
+          Icons.edit_outlined,
+          size: 20,
+          color: planEditsDisabled ? null : iconColor,
+        ),
+      );
+    }
     if (onMove != null || onColor != null || onComplete != null) {
       return PopupMenuButton<_TaskAction>(
         key: ValueKey('planned-task-actions-${task.id}'),
         tooltip: '${task.subject} 메뉴',
-        icon: Icon(Icons.more_horiz_rounded, size: 20, color: muted),
+        icon: Icon(Icons.more_horiz_rounded, size: 20, color: iconColor),
         onSelected: (action) => switch (action) {
           _TaskAction.complete => onComplete?.call(),
           _TaskAction.move => onMove?.call(),
@@ -1965,112 +1911,157 @@ class TaskTile extends StatelessWidget {
     return IconButton(
       tooltip: '${task.subject} 상세 보기',
       onPressed: onDetails,
-      icon: Icon(Icons.info_outline_rounded, color: muted),
+      icon: Icon(Icons.info_outline_rounded, color: iconColor),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final menu = actions();
+    final colors = PaceColors.maybeOf(context);
+    final secondary = colors?.textSecondary ?? muted;
+    final menu = actions(secondary);
     final showBar = showProgress && task.minutes > 0;
     final color = subjectColor.color ?? automaticColor;
-    final recorded = progress?.time.inMinutes ?? 0;
-    // [12-03] 시안의 과목 줄: 자격증 이름(작게) · 메뉴 / 과목 이름 / 배정 시간 / 진행 막대 + 달성률
+    final textColor = colors?.text ?? ink;
+    final recorded = progress?.time.inMinutes;
+    final symbolColor = color ?? secondary;
+    final enhanceDarkIcon =
+        (homeItem || planItem) &&
+        Theme.of(context).brightness == Brightness.dark;
+    final symbolSurface = Color.alphaBlend(
+      symbolColor.withValues(alpha: enhanceDarkIcon ? .17 : .13),
+      colors?.canvas ?? Theme.of(context).scaffoldBackgroundColor,
+    );
+    final symbolInk =
+        colors?.graphicOutline(
+          symbolColor,
+          symbolSurface,
+          minimum: enhanceDarkIcon ? 4.5 : 3,
+        ) ??
+        symbolColor;
     return Material(
       color: Colors.transparent,
       child: Semantics(
-        hint: onTap == null ? null : '타이머 열기',
+        hint: onTap == null ? null : (planItem ? '학습 상세 보기' : '타이머 열기'),
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(10),
-          highlightColor: (color ?? blue).withValues(alpha: .09),
-          splashColor: (color ?? blue).withValues(alpha: .14),
+          highlightColor: (color ?? colors?.text ?? blue).withValues(
+            alpha: .09,
+          ),
+          splashColor: (color ?? colors?.text ?? blue).withValues(alpha: .14),
           child: Container(
             constraints: BoxConstraints(minHeight: 48),
-            padding: EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Semantics(
+                      label: color == null
+                          ? null
+                          : '과목 색상 ${subjectColor.labelFor(color)}',
+                      child: SizedBox.square(
+                        dimension: 26,
+                        child: DecoratedBox(
+                          key: ValueKey(
+                            '${planItem ? 'plan' : 'today'}-task-color-${task.id}',
+                          ),
+                          decoration: BoxDecoration(
+                            color: symbolSurface,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.auto_stories_outlined,
+                            size: 15,
+                            color: symbolInk,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 9),
                     Expanded(
                       child: Padding(
-                        padding: EdgeInsets.only(top: 6),
+                        padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                if (color != null) ...[
-                                  SubjectColorDot(
-                                    color,
-                                    size: 8,
-                                    label:
-                                        '과목 색상 ${subjectColor.labelFor(color)}',
-                                    markerKey: ValueKey(
-                                      'today-task-color-${task.id}',
-                                    ),
-                                  ),
-                                  SizedBox(width: 6),
-                                ],
-                                Expanded(
-                                  child: Text(
-                                    task.exam,
-                                    style: TextStyle(
-                                      color: blue,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            Text(
+                              task.exam,
+                              style: TextStyle(
+                                color: secondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                            SizedBox(height: 3),
+                            const SizedBox(height: 2),
                             Text(
                               task.subject,
                               style: TextStyle(
                                 fontSize: 17,
-                                height: 1.4,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -.7,
+                                height: 1.2,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -.55,
                               ),
-                            ),
-                            SizedBox(height: 2),
-                            Text(
-                              recorded > 0
-                                  ? '배정 ${durationLabel(task.minutes)} · 공부 ${durationLabel(recorded)}'
-                                  : '배정 ${durationLabel(task.minutes)}',
-                              style: TextStyle(color: muted, fontSize: 12),
                             ),
                           ],
                         ),
                       ),
                     ),
-                    ?menu,
+                    if (menu != null)
+                      SizedBox.square(dimension: 48, child: menu),
                   ],
                 ),
-                if (share != null) ...[
-                  SizedBox(height: 7),
-                  Text(
-                    share!,
-                    key: ValueKey('today-task-share-${task.id}'),
-                    style: TextStyle(
-                      color: muted,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                const SizedBox(height: 3),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 7,
+                  runSpacing: 3,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        text: '기록 ',
+                        children: [
+                          TextSpan(
+                            text: recorded == null
+                                ? '—'
+                                : durationLabel(recorded),
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                      style: TextStyle(color: secondary, fontSize: 12),
                     ),
-                  ),
-                ],
+                    Text.rich(
+                      TextSpan(
+                        text: '/  배정 ',
+                        children: [
+                          TextSpan(
+                            text: durationLabel(task.minutes),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                      style: TextStyle(color: secondary, fontSize: 12),
+                    ),
+                  ],
+                ),
                 if (showBar) ...[
-                  SizedBox(height: share == null ? 9 : 5),
+                  const SizedBox(height: 5),
                   StudyProgressBar(
                     barKey: progress != null || task.id != null
                         ? ValueKey(
-                            'today-task-progress-${progress?.taskId ?? task.id}',
+                            '${planItem ? 'plan' : 'today'}-task-progress-${progress?.taskId ?? task.id}',
                           )
                         : ObjectKey(task),
                     compact: true,
+                    animate: true,
+                    trackOnlyAtZero: homeItem,
                     trailingPercent: true,
                     label: '${task.subject} 진행률',
                     studied: progress?.time,
@@ -2084,11 +2075,20 @@ class TaskTile extends StatelessWidget {
                           )
                         : Duration.zero,
                     detail: '',
-                    trackColor: color == null ? rail : subjectColorTrack(color),
-                    fillColor: color ?? purple,
+                    trackColor:
+                        colors?.progressTrack ??
+                        (color == null ? rail : subjectColorTrack(color)),
+                    fillColor: color ?? colors?.progressFill ?? purple,
                   ),
                 ],
-                SizedBox(height: 4),
+                if (share != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    share!,
+                    key: ValueKey('today-task-share-${task.id}'),
+                    style: TextStyle(color: secondary, fontSize: 12),
+                  ),
+                ],
               ],
             ),
           ),
@@ -2119,7 +2119,13 @@ Future<void> showTaskDetails(
               child: ExamIcon(t.exam, size: 50),
             ),
             SizedBox(height: 15),
-            Text(t.exam, style: TextStyle(color: muted, fontSize: 13)),
+            Text(
+              t.exam,
+              style: TextStyle(
+                color: PaceColors.maybeOf(c)?.textSecondary ?? muted,
+                fontSize: 13,
+              ),
+            ),
             SizedBox(height: 5),
             Text(
               t.subject,
@@ -2141,7 +2147,10 @@ Future<void> showTaskDetails(
                     t.done > 0
                         ? '계획 ${durationLabel(t.minutes)} · 기록 ${durationLabel(t.done)}'
                         : '계획 ${durationLabel(t.minutes)}',
-                    style: TextStyle(color: blue, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      color: PaceColors.maybeOf(c)?.actionText ?? blue,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ],
               ),
@@ -2160,44 +2169,44 @@ Future<void> showTaskDetails(
   ),
 );
 
-enum _PlanMenu { saved, create, whole, period }
-
 class _PlanPage extends StatefulWidget {
-  final SavedPlan? plan;
-  final bool loading;
-  final Object? error;
-  final Future<void> Function() refresh;
-  final VoidCallback onCreate;
-  final ValueChanged<String> onAsk;
-  final void Function(SavedPlan, StudyTask) onEditTask;
-  final Color? Function(StudyTask) colorForSubject;
-  final Map<StudyTask, TaskProgress>? todayProgress;
-  final Widget? progressStatus;
-
-  /// [12-03] 맨 아래 "일정 재편성" (남은 날에 다시 나누기).
-  final VoidCallback? onReplan;
-  _PlanPage({
+  const _PlanPage({
     super.key,
     required this.plan,
     required this.loading,
     required this.error,
+    required this.exam,
     required this.refresh,
-    required this.onCreate,
-    required this.onAsk,
+    required this.onShowTask,
     required this.onEditTask,
     required this.colorForSubject,
     required this.todayProgress,
     required this.progressStatus,
     this.onReplan,
   });
+
+  final SavedPlan? plan;
+  final bool loading;
+  final Object? error;
+  final Future<GoalData> exam;
+  final Future<void> Function() refresh;
+  final ValueChanged<StudyTask> onShowTask;
+  final void Function(SavedPlan, StudyTask) onEditTask;
+  final Color? Function(StudyTask) colorForSubject;
+  final Map<StudyTask, TaskProgress>? todayProgress;
+  final Widget? progressStatus;
+  final VoidCallback? onReplan;
+
   @override
   State<_PlanPage> createState() => _PlanPageState();
 }
 
 class _PlanPageState extends State<_PlanPage> {
   bool calendarList = false;
+  bool wholePlanList = false;
   DateTime selected = dayInSeoul();
   final scroll = ScrollController();
+
   void showCalendarOn(DateTime day) {
     if (!calendarList && selected == day) return;
     setState(() {
@@ -2214,7 +2223,7 @@ class _PlanPageState extends State<_PlanPage> {
     }
     scroll.animateTo(
       0,
-      duration: Duration(milliseconds: 180),
+      duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
     );
   }
@@ -2227,476 +2236,572 @@ class _PlanPageState extends State<_PlanPage> {
 
   @override
   Widget build(BuildContext context) {
-    final p = widget.plan;
-    if (widget.error != null || p == null) {
-      return ScrollBody(
-        key: PageStorageKey('plan-scroll'),
-        controller: scroll,
-        refresh: widget.refresh,
-        children: [
-          if (widget.loading)
-            Pane(
-              child: Column(
-                children: [
-                  LinearProgressIndicator(semanticsLabel: '계획을 불러오는 중'),
-                  SizedBox(height: 16),
-                  HelpText('저장된 계획 불러오는 중'),
-                ],
-              ),
-            )
-          else if (widget.error != null)
-            EmptyPanel(
-              Icons.cloud_off_outlined,
-              '계획 불러오기 실패',
-              friendly(widget.error!),
-              action: '다시 시도',
-              onTap: widget.refresh,
-            )
-          else
-            EmptyPanel(
-              Icons.calendar_month_outlined,
-              '저장한 계획 없음',
-              '공부할 요일·시간 선택 후 미리보기에서 일정 확인',
-              action: '학습계획 만들기',
-              onTap: widget.onCreate,
-            ),
-        ],
-      );
-    }
+    final plan = widget.plan;
+    final usable = widget.error == null ? plan : null;
     final today = dayInSeoul();
-    final keys = p.byDay.keys.toList()..sort();
-    final calendarDay = PlanMonthCalendar.dateInPlan(p, selected);
-    final visible = calendarList
-        ? keys
-        : [if (p.on(calendarDay).isNotEmpty) isoDay(calendarDay)];
-    final status = today.isBefore(p.start)
-        ? '시작 예정'
-        : today.isAfter(p.end)
-        ? '학습 기간 종료'
-        : '학습 기간 중';
-    final dayLabel = p.start.year == today.year && p.end.year == today.year
-        ? shortDay
-        : isoDay;
-    final statusColor = status == '학습 기간 중' ? green : muted;
-    // 계획에 들어 있는 과목 (자격증·과목 이름이 같으면 한 번만)
-    final seen = <(String, String)>{};
-    final subjects = [
-      for (final key in keys)
-        for (final t in p.byDay[key]!)
-          if (seen.add((t.exam.trim(), t.subject.trim()))) t,
-    ];
-    final replan = widget.onReplan != null && p.id != null && p.canEditSchedule;
+    final colors = PaceColors.of(context);
+    final motion = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+    final activeDay = usable == null
+        ? today
+        : PlanMonthCalendar.dateInPlan(usable, selected);
+    final wholeRange = calendarList && wholePlanList;
+    final month = isoDay(activeDay).substring(0, 7);
+    final dates = <String>{
+      if (!wholeRange) isoDay(activeDay),
+      if (calendarList && usable != null)
+        ...usable.byDay.keys.where(
+          (day) => wholeRange || day.startsWith(month),
+        ),
+    }.toList()..sort();
+    final replan = usable?.canEditSchedule == true && widget.onReplan != null;
     return WidthLimit(
       child: RefreshIndicator(
         onRefresh: widget.refresh,
         child: ListView.builder(
-          key: PageStorageKey('plan-scroll'),
+          key: const PageStorageKey('plan-scroll'),
           controller: scroll,
-          physics: AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(20, 12, 20, 28),
-          itemCount: visible.length + 1 + (replan ? 1 : 0),
-          itemBuilder: (context, i) {
-            if (i > visible.length) {
-              return Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: InkWell(
-                  key: ValueKey('plan-replan'),
-                  onTap: widget.loading ? null : widget.onReplan,
-                  borderRadius: BorderRadius.circular(12),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: 48),
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 3),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.calendar_today_outlined,
-                            size: 18,
-                            color: blue,
-                          ),
-                          SizedBox(width: 7),
-                          Expanded(
-                            child: Text(
-                              '일정 재편성',
-                              style: TextStyle(
-                                color: blue,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            size: 18,
-                            color: blue,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }
-            if (i == 0) {
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          itemCount: usable == null ? 1 : dates.length + 1 + (replan ? 1 : 0),
+          itemBuilder: (context, index) {
+            if (index == 0) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Pane(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            if (p.ai) ...[
-                              Icon(Icons.auto_awesome, size: 14, color: blue),
-                              SizedBox(width: 5),
-                            ],
-                            Expanded(
-                              child: Text(
-                                '저장된 학습계획',
-                                style: TextStyle(
-                                  color: muted,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              width: 5,
-                              height: 5,
-                              decoration: BoxDecoration(
-                                color: statusColor,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            SizedBox(width: 4),
-                            Text(
-                              status,
-                              style: TextStyle(
-                                color: statusColor,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: 5),
-                        Semantics(
-                          header: true,
-                          child: Text(
-                            p.name.trim().isNotEmpty ? p.name : '나의 학습계획',
-                            style: TextStyle(
-                              fontSize: 23,
-                              height: 1.3,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -1,
-                            ),
-                          ),
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          '${dayLabel(p.start)} – ${dayLabel(p.end)}',
-                          style: TextStyle(color: muted, fontSize: 12),
-                        ),
-                        if (subjects.isNotEmpty) ...[
-                          SizedBox(height: 13),
-                          Divider(height: 1, color: line),
-                          SizedBox(height: 11),
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 6,
-                            children: [
-                              for (final t in subjects.take(6))
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 7,
-                                      height: 7,
-                                      decoration: BoxDecoration(
-                                        color:
-                                            widget.colorForSubject(t) ?? purple,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    SizedBox(width: 5),
-                                    Flexible(
-                                      child: Text(
-                                        t.subject,
-                                        style: TextStyle(
-                                          color: muted,
-                                          fontSize: 11,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              if (subjects.length > 6)
-                                Text(
-                                  '외 ${subjects.length - 6}과목',
-                                  style: TextStyle(color: muted, fontSize: 11),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ],
+                  if (usable != null) ...[
+                    _PlanOverview(
+                      key: const ValueKey('plan-overview'),
+                      plan: usable,
+                      today: today,
                     ),
-                  ),
-                  if (!p.canEditSchedule && p.byDay.isNotEmpty)
-                    Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: HelpText(scheduleServerMessage),
-                    ),
-                  SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            calendarList ? '날짜별 학습' : '월간 일정',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -.7,
-                            ),
-                          ),
-                        ),
+                    if (!usable.canEditSchedule && usable.byDay.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: HelpText(scheduleServerMessage),
                       ),
-                      Tooltip(
-                        message: calendarList ? '달력으로 보기' : '목록으로 보기',
-                        child: TextButton.icon(
+                    const SizedBox(height: 12),
+                    _scheduleHeader(colors, motion),
+                    const SizedBox(height: 3),
+                    if (!wholeRange)
+                      _scheduleView(usable, activeDay, today, motion),
+                    if (calendarList)
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton(
+                          key: const ValueKey('plan-list-range-toggle'),
                           onPressed: () =>
-                              setState(() => calendarList = !calendarList),
+                              setState(() => wholePlanList = !wholePlanList),
                           style: TextButton.styleFrom(
-                            foregroundColor: muted,
-                            textStyle: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            foregroundColor: colors.actionText,
+                            textStyle: const TextStyle(fontSize: 12),
                           ),
-                          icon: Icon(
-                            calendarList
-                                ? Icons.calendar_month_outlined
-                                : Icons.view_list_outlined,
-                            size: 18,
-                          ),
-                          label: Text(calendarList ? '달력으로' : '목록으로'),
+                          child: Text(wholeRange ? '선택한 월만 보기' : '전체 기간 보기'),
                         ),
                       ),
-                    ],
-                  ),
-                  if (!calendarList) ...[
-                    Pane(
-                      // 달력 한 칸은 48 이상이어야 한다 → 좁은 휴대폰에서도 7칸이 들어가게 옆 여백을 줄였다.
-                      padding: 0,
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 3,
-                          vertical: 8,
-                        ),
-                        child: KeyedSubtree(
-                          key: PageStorageKey('plan-calendar-position'),
-                          child: PlanMonthCalendar(
-                            key: ValueKey('plan-month-calendar'),
-                            plan: p,
-                            selected: calendarDay,
-                            today: today,
-                            onSelect: (date) => setState(() => selected = date),
-                            subjectColor: widget.colorForSubject,
-                            showMonthSummary: false,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Heading('날짜별 학습'),
-                  ],
-                  if (visible.contains(isoDay(today)) &&
-                      widget.progressStatus != null)
-                    widget.progressStatus!,
-                  if (visible.isEmpty)
+                    if (wholeRange && dates.isEmpty) HelpText('계획에 배정된 학습 없음'),
+                    const SizedBox(height: 20),
+                  ] else if (widget.loading)
+                    const LinearProgressIndicator(semanticsLabel: '계획을 불러오는 중')
+                  else if (widget.error != null)
                     EmptyPanel(
-                      Icons.calendar_today_outlined,
-                      '계획된 학습 없음',
-                      calendarList
-                          ? '계획에 배정된 학습 없음'
-                          : '${shortDay(calendarDay)} 배정된 학습 없음',
+                      Icons.cloud_off_outlined,
+                      '계획 불러오기 실패',
+                      friendly(widget.error!),
+                      action: '다시 시도',
+                      onTap: widget.refresh,
+                    )
+                  else
+                    EmptyPanel(
+                      Icons.calendar_month_outlined,
+                      '저장한 계획 없음',
+                      '새 계획에서 공부할 요일과 시간을 정할 수 있어요.',
                     ),
                 ],
               );
             }
-            final d = DateTime.parse(visible[i - 1]),
-                tasks = p.byDay[visible[i - 1]]!,
-                on = d == today;
-            final minutes = tasks.fold<int>(
-              0,
-              (sum, task) => sum + task.minutes,
-            );
-            final dayText = calendarList
-                ? '${d.day}일 ${weekdays[d.weekday - 1]}요일'
-                : shortDay(d);
-            final dayTile = ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              key: PageStorageKey(
-                'day-${p.version}-$calendarList-${visible[i - 1]}',
-              ),
-              shape: const Border(),
-              collapsedShape: const Border(),
-              initiallyExpanded: on || !calendarList,
-              title: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                children: [
-                  Text(
-                    on ? '오늘 · $dayText' : dayText,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: on ? blue : ink,
-                    ),
-                  ),
-                  if (calendarList)
-                    Text(
-                      '${tasks.length}개 항목 · ${durationLabel(minutes)}'
-                      '${_dayPercent(p, d)}',
-                      style: TextStyle(fontSize: 12, color: muted),
-                    ),
-                ],
-              ),
-              subtitle: calendarList
-                  ? null
-                  : Text(
-                      '${tasks.length}개 항목 · ${durationLabel(minutes)}'
-                      '${_dayPercent(p, d)}',
-                      style: TextStyle(fontSize: 12, color: muted),
-                    ),
-              children: tasks.map((t) {
-                final color = widget.colorForSubject(t);
-                final progress = on ? (widget.todayProgress?[t]) : null;
-                final allocated = durationLabel(t.minutes);
-                return ListTile(
-                  contentPadding: const EdgeInsetsDirectional.only(start: 10),
-                  title: Row(
-                    children: [
-                      if (color != null) ...[
-                        SubjectColorDot(
-                          color,
-                          markerKey: t.id == null
-                              ? ObjectKey(t)
-                              : ValueKey('plan-task-color-${t.id}'),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      Expanded(
-                        child: Text(
-                          t.subject,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 5, bottom: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          t.exam,
-                          style: TextStyle(fontSize: 12, color: muted),
-                        ),
-                        const SizedBox(height: 6),
-                        if (on)
-                          StudyProgressBar(
-                            barKey: progress != null || t.id != null
-                                ? ValueKey(
-                                    'plan-task-progress-${progress?.taskId ?? t.id}',
-                                  )
-                                : ObjectKey(t),
-                            label: '${t.subject} 진행률',
-                            // [12-02] 오늘이 아닌 날짜도 그 할 일에 기록한 시간(미리 한 분량)을 보여 준다
-                            detail: progress != null
-                                ? '공부 ${durationLabel(progress.time.inMinutes)} · 배정 $allocated'
-                                : t.done > 0
-                                ? '공부 ${durationLabel(t.done)} · 배정 $allocated'
-                                : '계획 $allocated',
-                            studied:
-                                progress?.time ??
-                                (t.done > 0 ? Duration(minutes: t.done) : null),
-                            plannedMinutes: t.minutes,
-                            compact: true,
-                            fillColor: color,
-                            trackColor: color == null
-                                ? line
-                                : subjectColorTrack(color),
-                          )
-                        else
-                          Text(
-                            '계획 $allocated',
-                            style: TextStyle(
-                              color: blue,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  onTap: () => showTaskDetails(context, t, onAsk: widget.onAsk),
-                  trailing: canEditTask(p, t)
-                      ? Tooltip(
-                          message: '${t.subject} 날짜·배정시간 수정',
-                          child: TextButton(
-                            onPressed: widget.loading
-                                ? null
-                                : () => widget.onEditTask(p, t),
-                            child: const Text('수정'),
-                          ),
-                        )
-                      : null,
-                );
-              }).toList(),
-            );
-            final dayCard = Padding(
-              padding: EdgeInsets.only(bottom: 8),
-              child: Pane(
-                padding: 0,
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 13),
-                  child: dayTile,
+            if (index > dates.length) {
+              return ListTile(
+                key: const ValueKey('plan-replan'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 2),
+                onTap: widget.loading ? null : widget.onReplan,
+                leading: Icon(
+                  Icons.event_repeat_outlined,
+                  color: colors.textSecondary,
+                  size: 20,
                 ),
-              ),
-            );
-            if (!calendarList) return dayCard;
-            final firstOfMonth =
-                i == 1 ||
-                visible[i - 2].substring(0, 7) !=
-                    visible[i - 1].substring(0, 7);
-            if (!firstOfMonth) return dayCard;
+                title: const Text(
+                  '일정 재편성',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  '남은 날에 학습 분량 다시 나누기',
+                  style: TextStyle(fontSize: 12, color: colors.textSecondary),
+                ),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  color: colors.textSecondary,
+                  size: 19,
+                ),
+              );
+            }
+            final d = DateTime.parse(dates[index - 1]);
+            final tasks = usable!.on(d);
+            final row = _day(usable, d, activeDay, today, tasks, colors);
+            if (!wholeRange ||
+                (index > 1 &&
+                    dates[index - 2].startsWith(
+                      dates[index - 1].substring(0, 7),
+                    ))) {
+              return row;
+            }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: EdgeInsets.only(top: i == 1 ? 8 : 20, bottom: 4),
+                  padding: EdgeInsets.only(top: index == 1 ? 0 : 14, bottom: 4),
                   child: Semantics(
                     header: true,
                     child: Text(
                       '${d.year}년 ${d.month}월',
                       style: TextStyle(
-                        color: muted,
-                        fontSize: 14,
+                        color: colors.textSecondary,
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
                 ),
-                dayCard,
+                row,
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _scheduleHeader(PaceColors colors, Duration motion) {
+    final tabWidth = math.max(
+      48.0,
+      MediaQuery.textScalerOf(context).scale(13) * 2 + 20,
+    );
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 10,
+      runSpacing: 3,
+      children: [
+        Semantics(
+          header: true,
+          child: const Text(
+            '월간 일정',
+            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+          ),
+        ),
+        Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedAlign(
+                  alignment: calendarList
+                      ? Alignment.bottomRight
+                      : Alignment.bottomLeft,
+                  duration: motion,
+                  curve: Curves.easeOut,
+                  child: SizedBox(
+                    width: tabWidth,
+                    height: 6,
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: Container(
+                        width: 22,
+                        height: 2,
+                        decoration: BoxDecoration(
+                          color: colors.brand,
+                          borderRadius: BorderRadius.circular(1),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (list, label, tooltip) in [
+                  (false, '달력', '달력으로 보기'),
+                  (true, '목록', '목록으로 보기'),
+                ])
+                  Semantics(
+                    selected: calendarList == list,
+                    child: Tooltip(
+                      message: tooltip,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: Size(tabWidth, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          foregroundColor: calendarList == list
+                              ? colors.text
+                              : colors.textSecondary,
+                          textStyle: TextStyle(
+                            fontSize: 13,
+                            fontWeight: calendarList == list
+                                ? FontWeight.w800
+                                : FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: () {
+                          if (calendarList != list) {
+                            setState(() => calendarList = list);
+                          }
+                        },
+                        child: Text(label),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _scheduleView(
+    SavedPlan p,
+    DateTime day,
+    DateTime today,
+    Duration motion,
+  ) {
+    final content = FutureBuilder<GoalData>(
+      future: widget.exam,
+      builder: (context, snapshot) => Pane(
+        padding: 5,
+        child: PlanMonthCalendar(
+          key: ValueKey(
+            calendarList ? 'plan-list-month' : 'plan-month-calendar',
+          ),
+          plan: p,
+          selected: day,
+          today: today,
+          examDate: snapshot.data?.examDate,
+          examLabel: snapshot.data?.examLabel,
+          onSelect: (date) => setState(() => selected = date),
+          showMonthSummary: false,
+          showDates: !calendarList,
+        ),
+      ),
+    );
+    if (motion == Duration.zero) return content;
+    return AnimatedSize(
+      duration: motion,
+      alignment: Alignment.topCenter,
+      curve: Curves.easeOutCubic,
+      child: content,
+    );
+  }
+
+  Widget _day(
+    SavedPlan plan,
+    DateTime day,
+    DateTime activeDay,
+    DateTime today,
+    List<StudyTask> tasks,
+    PaceColors colors,
+  ) {
+    final current = day == today;
+    final date =
+        '${calendarList ? '${day.day}일' : shortDay(day)} ${weekdays[day.weekday - 1]}요일';
+    final title = Text(
+      current ? '오늘 · $date' : date,
+      style: TextStyle(
+        color: colors.text,
+        fontSize: 17,
+        fontWeight: FontWeight.w800,
+      ),
+    );
+    TaskProgress? progress(StudyTask task) {
+      final live = current ? (widget.todayProgress?[task]) : null;
+      if (live != null) return live;
+      final id = task.id;
+      return id == null || (task.done == 0 && !task.completed)
+          ? null
+          : (taskId: id, time: Duration(minutes: task.done));
+    }
+
+    final assigned = tasks.fold(0, (total, task) => total + task.minutes);
+    final actual = tasks.fold(
+      Duration.zero,
+      (total, task) =>
+          total + (progress(task)?.time ?? Duration(minutes: task.done)),
+    );
+    final credited = tasks.fold(Duration.zero, (total, task) {
+      final limit = Duration(minutes: task.minutes);
+      final recorded = progress(task)?.time ?? Duration(minutes: task.done);
+      return total + (task.completed || recorded >= limit ? limit : recorded);
+    });
+    final percent =
+        assigned <= 0 || (day.isAfter(today) && credited == Duration.zero)
+        ? null
+        : credited.inMilliseconds *
+              100 ~/
+              Duration(minutes: assigned).inMilliseconds;
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _PlanDaySummary(
+          assigned: assigned,
+          actual: actual,
+          percent: percent,
+          upcoming: day.isAfter(today),
+          recordsAvailable:
+              !current ||
+              (widget.todayProgress != null && widget.progressStatus == null),
+        ),
+        if (current && widget.progressStatus != null) ...[
+          const SizedBox(height: 5),
+          widget.progressStatus!,
+        ],
+        if (tasks.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Text(
+              '계획된 학습 없음',
+              style: TextStyle(color: colors.textSecondary, fontSize: 13),
+            ),
+          )
+        else ...[
+          const SizedBox(height: 4),
+          for (final (i, task) in tasks.indexed) ...[
+            if (i > 0) const Divider(height: 1),
+            TaskTile(
+              task,
+              key: ValueKey(('plan-task', task.id ?? task)),
+              planItem: true,
+              planEditsDisabled: widget.loading,
+              automaticColor: widget.colorForSubject(task),
+              onTap: () => widget.onShowTask(task),
+              onEditSchedule: canEditTask(plan, task)
+                  ? () => widget.onEditTask(plan, task)
+                  : null,
+              progress: progress(task),
+              showProgress: current || progress(task) != null,
+            ),
+          ],
+        ],
+      ],
+    );
+    final count = Text(
+      '${tasks.length}과목',
+      style: TextStyle(color: colors.textSecondary, fontSize: 12),
+    );
+    if (!calendarList) {
+      final section = Column(
+        key: ValueKey('plan-day-section-${isoDay(day)}'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Semantics(header: true, child: title)),
+              count,
+            ],
+          ),
+          const SizedBox(height: 9),
+          body,
+        ],
+      );
+      if (MediaQuery.disableAnimationsOf(context)) return section;
+      return TweenAnimationBuilder<double>(
+        key: ValueKey(day),
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        tween: Tween(begin: .65, end: 1),
+        builder: (context, opacity, child) =>
+            Opacity(opacity: opacity, child: child),
+        child: section,
+      );
+    }
+    return Column(
+      children: [
+        ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 2),
+          childrenPadding: const EdgeInsets.only(bottom: 7),
+          key: PageStorageKey(('plan-day', plan.id, isoDay(day))),
+          shape: const Border(),
+          collapsedShape: const Border(),
+          initiallyExpanded: day == activeDay || current,
+          title: title,
+          subtitle: Text(
+            '${tasks.length}과목 · ${assigned == 0 ? '일정 없음' : '예정 ${durationLabel(assigned)}'}',
+            style: TextStyle(color: colors.textSecondary, fontSize: 12),
+          ),
+          onExpansionChanged: (open) {
+            if (open && day != activeDay) setState(() => selected = day);
+          },
+          children: [body],
+        ),
+        const Divider(height: 1),
+      ],
+    );
+  }
+}
+
+class _PlanOverview extends StatelessWidget {
+  const _PlanOverview({super.key, required this.plan, required this.today});
+
+  final SavedPlan plan;
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PaceColors.of(context);
+    final status = today.isBefore(plan.start)
+        ? '시작 예정'
+        : today.isAfter(plan.end)
+        ? '기간 종료'
+        : '진행 중';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  plan.name.trim().isEmpty ? '나의 학습계획' : plan.name,
+                  style: const TextStyle(
+                    fontSize: 23,
+                    height: 1.2,
+                    letterSpacing: -.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.textScalerOf(context).scale(12) * 5,
+              ),
+              child: Text(
+                status,
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          plan.start.year == plan.end.year && plan.start.year == today.year
+              ? '${shortDay(plan.start)} ~ ${shortDay(plan.end)}'
+              : '${isoDay(plan.start)} ~ ${isoDay(plan.end)}',
+          style: TextStyle(fontSize: 12, color: colors.textSecondary),
+        ),
+      ],
+    );
+  }
+}
+
+class _PlanDaySummary extends StatelessWidget {
+  const _PlanDaySummary({
+    required this.assigned,
+    required this.actual,
+    required this.percent,
+    required this.upcoming,
+    required this.recordsAvailable,
+  });
+
+  final int assigned;
+  final Duration actual;
+  final int? percent;
+  final bool upcoming, recordsAvailable;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PaceColors.of(context);
+    final actualLabel = !recordsAvailable
+        ? '—'
+        : actual > Duration.zero
+        ? durationLabel(actual.inMinutes)
+        : upcoming || assigned <= 0
+        ? '—'
+        : '0분';
+    final fields = [
+      ('예정 학습', assigned > 0 ? durationLabel(assigned) : '없음'),
+      ('실제 학습', actualLabel),
+      if (upcoming && assigned > 0 && percent == null)
+        ('상태', '예정')
+      else
+        ('달성률', recordsAvailable && percent != null ? '$percent%' : '—'),
+    ];
+    return Semantics(
+      key: const ValueKey('plan-day-summary'),
+      label: fields
+          .map(
+            (field) => '${field.$1} ${field.$2 == '—' ? '표시할 값 없음' : field.$2}',
+          )
+          .join(', '),
+      excludeSemantics: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceSecondary,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Table(
+            children: [
+              TableRow(
+                children: [
+                  for (final (label, _) in fields)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(3, 0, 3, 3),
+                      child: Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 11,
+                          height: 1.15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              TableRow(
+                children: [
+                  for (final (_, value) in fields)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: Text(
+                        value,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: colors.text,
+                          fontSize: 16,
+                          height: 1.15,
+                          fontWeight: FontWeight.w800,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
