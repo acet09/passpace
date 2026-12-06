@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:passpace_mobile/data/api.dart';
 import 'package:passpace_mobile/data/models.dart';
 import 'package:passpace_mobile/data/study_models.dart';
-import 'package:passpace_mobile/ui/dashboard.dart';
+import 'package:passpace_mobile/ui/task_tile.dart';
 import 'package:passpace_mobile/ui/plan_list.dart';
 import 'package:passpace_mobile/ui/study_records.dart';
 import 'package:passpace_mobile/ui/today_study_progress.dart';
@@ -44,6 +44,98 @@ void main() {
     expect(t.widget<LinearProgressIndicator>(bar).value, .5);
     expect(t.getSize(bar).height, 12);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('쉬는 날에도 다음 분량 미리 하기를 보여 주고 넘어온 시간은 빼고 남은 시간만 적는다', (t) async {
+    final today = dayInSeoul();
+    final fixture = StudyFixture(
+      override: (r) async => r.url.path == '$plannerPath/saved'
+          ? studyEnvelope({
+              'plan': {
+                'planId': 5,
+                'planName': 'SAMPLE 계획',
+                'versionNo': 3,
+                'startDate': isoDay(plusDays(today, -1)),
+                'endDate': isoDay(plusDays(today, 9)),
+                'tasks': [
+                  {
+                    'taskId': 601,
+                    'date': isoDay(plusDays(today, 9)),
+                    'certificationName': 'SAMPLE 기사',
+                    'subjectName': 'SAMPLE 데이터베이스',
+                    'minutes': 60,
+                    'doneMinutes': 0,
+                    'carriedInMinutes': 30,
+                    'creditedMinutes': 30,
+                  },
+                ],
+              },
+            })
+          : null,
+    );
+    addTearDown(fixture.dispose);
+    await boot(t, fixture);
+    expect(find.text('계획된 학습 없음'), findsOneWidget);
+    expect(
+      find.text('다음 분량 미리 하기 · SAMPLE 데이터베이스 남은 30분'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('다른 날짜의 진행률은 과목마다 배정 시간까지만 센다 (한 과목을 몰아서 해도 100%가 아니다)', (
+    t,
+  ) async {
+    final today = dayInSeoul();
+    final tomorrow = isoDay(plusDays(today, 1));
+    final fixture = StudyFixture(
+      override: (r) async => r.url.path == '$plannerPath/saved'
+          ? studyEnvelope({
+              'plan': {
+                'planId': 5,
+                'planName': 'SAMPLE 계획',
+                'versionNo': 3,
+                'startDate': isoDay(today),
+                'endDate': tomorrow,
+                'tasks': [
+                  {
+                    'taskId': 701,
+                    'date': tomorrow,
+                    'certificationName': 'SAMPLE 기사',
+                    'subjectName': 'SAMPLE 과목A',
+                    'minutes': 60,
+                    'doneMinutes': 120,
+                    'creditedMinutes': 60,
+                  },
+                  {
+                    'taskId': 702,
+                    'date': tomorrow,
+                    'certificationName': 'SAMPLE 기사',
+                    'subjectName': 'SAMPLE 과목B',
+                    'minutes': 60,
+                    'doneMinutes': 0,
+                    'carriedInMinutes': 30,
+                    'creditedMinutes': 30,
+                  },
+                ],
+              },
+            })
+          : null,
+    );
+    addTearDown(fixture.dispose);
+    await boot(t, fixture);
+    final homeWeek = find.byKey(const PageStorageKey('home-week-schedule'));
+    final cell = find.byKey(ValueKey('home-week-day-$tomorrow'));
+    if (cell.evaluate().isEmpty) {
+      await tapStudy(
+        t,
+        find.descendant(of: homeWeek, matching: find.byTooltip('다음 주')),
+      );
+    }
+    await tapStudy(t, cell);
+    final total = find.byKey(const ValueKey('today-study-progress'));
+    // 과목A 60(120 중) + 과목B 넘어온 30 = 90 / 120
+    expect(t.widget<LinearProgressIndicator>(total).value, .75);
+    expect(find.text('2시간 · 넘어온 시간 포함'), findsOneWidget);
   });
 
   testWidgets('배정 시간을 채운 과목 다음으로 공부할 과목의 타이머를 연다', (t) async {
@@ -256,7 +348,7 @@ void main() {
     expect(await choice, isFalse);
   });
 
-  testWidgets('과목별 통계는 다음 페이지와 과목 미연결 시간까지 합산한다', (t) async {
+  testWidgets('과목별 통계는 서버가 합산한 값을 쓰고 기록을 전부 내려받지 않는다', (t) async {
     final fixture = StudyFixture();
     addTearDown(fixture.dispose);
     final day = isoDay(fixture.today);
@@ -299,13 +391,14 @@ void main() {
       ),
       findsOneWidget,
     );
+    // [12-05] 합산은 서버가 한다: 통계를 보려고 기록의 다음 페이지를 내려받지 않는다.
     expect(
       fixture.requests.any(
         (r) =>
             r.url.path == '/study/sessions' &&
             r.url.queryParameters['page'] == '1',
       ),
-      isTrue,
+      isFalse,
     );
   });
 
@@ -372,6 +465,7 @@ void main() {
       'subjectName': subject,
       'minutes': 60,
       'doneMinutes': done,
+      'creditedMinutes': completed || done >= 60 ? 60 : done,
       'completed': completed,
     };
     final fixture = StudyFixture(

@@ -30,6 +30,57 @@ class StudyMemoryStore implements SessionStore {
 }
 
 /// SAMPLE API stand-in. Production screens contain no fixture records.
+/// 서버(StudyServiceImpl.bySubject)가 하는 과목별 묶음을 흉내 낸다.
+List<Json> _bySubjectRows(List<Json> records, List<Json> planTasks) {
+  final groups = <String, Json>{};
+  for (final r in records) {
+    final task = planTasks.where((t) => t['taskId'] == r['taskId']).firstOrNull;
+    final id = r['subjectId'] ?? task?['subjectId'];
+    final raw = ((r['subjectName'] ?? task?['subjectName']) as String?)?.trim();
+    final name = raw == null || raw.isEmpty ? null : raw;
+    final linked = r['taskId'] != null;
+    final label = name ?? (!linked && id == null ? '과목 미연결' : '과목 이름 없음');
+    final g = groups.putIfAbsent(
+      id != null ? 'id:$id' : 'name:$label',
+      () => {
+        'subjectId': id,
+        'name': label,
+        'linked': linked,
+        'certificationName': task?['certificationName'],
+        'durationMinutes': 0,
+        'days': <String, int>{},
+      },
+    );
+    if (name != null && (g['name'] == '과목 미연결' || g['name'] == '과목 이름 없음')) {
+      g['name'] = name;
+    }
+    final minutes = r['durationMinutes'] as int;
+    g['durationMinutes'] = (g['durationMinutes'] as int) + minutes;
+    (g['days'] as Map<String, int>).update(
+      r['studyDate'] as String,
+      (n) => n + minutes,
+      ifAbsent: () => minutes,
+    );
+  }
+  final result = [
+    for (final g in groups.values)
+      {
+        ...g,
+        'dailyStudyMinutes': [
+          for (final e in (g['days'] as Map<String, int>).entries)
+            {'studyDate': e.key, 'durationMinutes': e.value},
+        ],
+      }..remove('days'),
+  ];
+  result.sort((a, b) {
+    final d = (b['durationMinutes'] as int).compareTo(
+      a['durationMinutes'] as int,
+    );
+    return d != 0 ? d : (a['name'] as String).compareTo(b['name'] as String);
+  });
+  return result;
+}
+
 class StudyFixture {
   final requests = <http.Request>[];
   final history = <Json>[];
@@ -189,6 +240,7 @@ class StudyFixture {
           ),
           'dailyStudyMinutes': daily,
           'completionRate': null,
+          'subjectStudyMinutes': _bySubjectRows(all, planTasks),
         });
       }
       return studyEnvelope({'ko': 'SAMPLE 지원하지 않는 요청'}, 404);

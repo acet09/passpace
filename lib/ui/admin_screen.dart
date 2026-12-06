@@ -85,6 +85,7 @@ class _AdminScreenState extends State<AdminScreen> {
     });
     try {
       final value = adminObject(await widget.api.get('/overview/home'));
+      setAdminCertificates(value['certificates']);
       if (!mounted) return;
       setState(() => home = value);
     } catch (e) {

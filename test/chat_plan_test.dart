@@ -25,129 +25,96 @@ http.Response envelope(Object? data, [int code = 200]) => http.Response.bytes(
 );
 
 void main() {
-  test('질문 속 날짜를 공부 기간으로 읽는다', () {
-    final today = DateTime(2026, 11, 17);
-    final both = datesInMessage('11월 20일부터 1월 10일까지 SQLD 계획', today);
-    expect(both.start, DateTime(2026, 11, 20));
-    expect(both.end, DateTime(2027, 1, 10));
-    expect(datesInMessage('2027-03-20 시험', today).end, DateTime(2027, 3, 20));
-    expect(datesInMessage('2월 30일까지', today).end, isNull);
-    final reversed = datesInMessage('2027-03-20부터 2027-03-01까지', today);
-    expect(reversed.start, isNull);
-    expect(reversed.end, isNull);
-    expect(datesInMessage('하루 2시간 공부', today).start, isNull);
+  // [12-05] 질문 글을 읽는 일은 서버로 옮겼다 (서버 ChatPlanQuestionTest 가 같은 사례를 확인한다).
+  // 여기서는 서버가 읽어 보낸 값(planSetup)을 카드에 넣는 것만 확인한다.
+  Catalog catalogOf(List<String> names, {String? suggested}) => Catalog.from({
+    'goals': [
+      for (final name in names)
+        {
+          'key': name,
+          'certificationName': name,
+          'suggestedExamDate': ?suggested,
+          'subjects': [
+            {'name': '$name 과목', 'baseHours': 10.0},
+          ],
+        },
+    ],
+    'notices': [],
+  });
+  final today = DateTime(2026, 11, 17);
+
+  test('서버가 보낸 계획 카드 처음 값에서 모양이 맞는 값만 읽는다', () {
+    expect(PlanSetup.from(null), isNull);
+    expect(PlanSetup.from('SQLD'), isNull);
+    expect(PlanSetup.from({'exams': []}), isNull);
+    final asked = PlanSetup.from({
+      'exams': ['SQLD', 3],
+      'dailyMinutes': 5000,
+      'examMinutes': {'SQLD': 60, 'ADsP': 10},
+      'weekdays': [1, 9],
+      'weekdayMinutes': {'1': 60, '8': 60, '화': 60},
+      'startDate': '2026-11-20',
+      'endDate': '없음',
+      'budgetHours': 100,
+    })!;
+    expect(asked.exams, ['SQLD']);
+    expect(asked.dailyMinutes, isNull);
+    expect(asked.examMinutes, {'SQLD': 60});
+    expect(asked.weekdays, isNull);
+    expect(asked.weekdayMinutes, {1: 60});
+    expect(asked.start, DateTime(2026, 11, 20));
+    expect(asked.end, isNull);
+    expect(asked.budgetHours, 100);
+    expect(
+      Reply.from({
+        'conId': 1,
+        'answer': '답',
+        'notice': 'AUTO_PLAN_SETUP',
+        'planSetup': {
+          'exams': ['SQLD'],
+          'weekdays': [1, 3, 5],
+        },
+      }).planSetup!.weekdays,
+      {1, 3, 5},
+    );
+    expect(Reply.from({'conId': 1, 'answer': '답'}).planSetup, isNull);
   });
 
-  test('질문 속 하루 공부시간을 읽고 전체 예산과 구분한다', () {
-    expect(dailyMinutesInMessage('하루 2시간이면 정보처리기사 필기를 어떻게'), 120);
-    expect(dailyMinutesInMessage('매일 90분씩 SQLD 계획'), 90);
-    expect(dailyMinutesInMessage('하루에 1시간 30분 공부'), 90);
-    expect(dailyMinutesInMessage('하루 2시간 반 정처기'), 150);
-    expect(dailyMinutesInMessage('하루 1.5시간'), 90);
-    expect(dailyMinutesInMessage('3시간씩 공부할게'), 180);
-    expect(dailyMinutesInMessage('총 100시간으로 SQLD 계획'), isNull);
-    expect(dailyMinutesInMessage('하루 20분'), isNull);
-    expect(dailyMinutesInMessage('SQLD 계획 세워줘'), isNull);
-  });
-
-  test('질문 속 되는 요일·안 되는 요일을 공부 요일로 읽는다', () {
-    List<int>? read(String message) =>
-        weekdaysInMessage(message)?.toList()?..sort();
-    expect(read('월수금만 가능해'), [1, 3, 5]);
-    expect(read('월, 수, 금에 공부할게'), [1, 3, 5]);
-    expect(read('화요일이랑 목요일은 안 돼'), [1, 3, 5, 6, 7]);
-    expect(read('주말은 안 되고 평일만 가능'), [1, 2, 3, 4, 5]);
-    expect(read('주말 빼고 계획 세워줘'), [1, 2, 3, 4, 5]);
-    expect(read('주말에만 공부할 수 있어'), [6, 7]);
-    expect(read('월~금 하루 2시간 가능'), [1, 2, 3, 4, 5]);
-    expect(read('월요일부터 목요일까지만 돼'), [1, 2, 3, 4]);
-    expect(read('월수금은 되는데 화목은 안돼'), [1, 3, 5]);
-    expect(read('평일은 되는데 수요일은 못 해'), [1, 2, 4, 5]);
-    expect(read('토요일은 공부 못 해'), [1, 2, 3, 4, 5, 7]);
-    expect(read('일요일만 쉬고 싶어'), [1, 2, 3, 4, 5, 6]);
-    expect(read('평일엔 2시간, 주말에도 1시간 가능'), [1, 2, 3, 4, 5, 6, 7]);
-    // 요일 이야기가 아니거나, 되는지 안 되는지 알 수 없는 말은 읽지 않는다.
-    expect(read('SQLD 계획 세워줘'), isNull);
-    expect(read('11월 20일부터 1월 10일까지 하루 2시간'), isNull);
-    expect(read('일일 2시간씩 공부 가능'), isNull);
-    expect(read('매일 일정이 바빠서 수목원은 못 가'), isNull);
-    expect(read('이번 주말까지 끝내고 싶어'), isNull);
-    expect(read('그럴 일 수 있어'), isNull);
-
-    final catalog = Catalog.from({
-      'goals': [
-        {'key': 'SQLD', 'certificationName': 'SQLD', 'subjects': []},
-      ],
-      'notices': [],
-    });
+  test('서버가 읽은 요일을 공부 요일에 넣고, 말하지 않으면 앞에서 정한 요일을 그대로 둔다', () {
+    final catalog = catalogOf(['SQLD']);
     final inputs = ChatPlanInputs();
     final setup = ChatPlanSetup.from(
-      'SQLD 계획 세워줘. 화요일이랑 일요일은 안 돼',
+      const PlanSetup(exams: ['SQLD'], weekdays: {1, 3, 4, 5, 6}),
       catalog,
       inputs,
-      DateTime(2026, 11, 17),
+      today,
     );
     expect(setup.weekdaysFromQuestion, {1, 3, 4, 5, 6});
     expect(inputs.weekdays, {1, 3, 4, 5, 6});
-    // 요일을 말하지 않은 다음 질문은 앞에서 정한 요일을 그대로 둔다.
+    expect(setup.confirmed, contains(ChatPlanSetup.stepDays));
     final next = ChatPlanSetup.from(
-      'SQLD 계획 다시',
+      const PlanSetup(exams: ['SQLD']),
       catalog,
       inputs,
-      DateTime(2026, 11, 17),
+      today,
     );
     expect(next.weekdaysFromQuestion, isNull);
     expect(inputs.weekdays, {1, 3, 4, 5, 6});
   });
 
-  test('요일마다 다른 시간을 요일별 시간으로 읽고 그대로 요청한다', () {
-    expect(weekdayMinutesInMessage('평일엔 2시간, 주말엔 4시간 가능'), {
-      1: 120,
-      2: 120,
-      3: 120,
-      4: 120,
-      5: 120,
-      6: 240,
-      7: 240,
-    });
-    expect(weekdayMinutesInMessage('월수금 1시간씩 토요일은 3시간 반'), {
-      1: 60,
-      3: 60,
-      5: 60,
-      6: 210,
-    });
-    expect(weekdayMinutesInMessage('평일 1시간 주말 3시간인데 일요일은 안 돼'), {
-      1: 60,
-      2: 60,
-      3: 60,
-      4: 60,
-      5: 60,
-      6: 180,
-    });
-    // 시간이 하나뿐이면 요일과 하루 시간으로 따로 읽는다.
-    expect(weekdayMinutesInMessage('월수금 하루 2시간 가능'), isNull);
-    expect(weekdayMinutesInMessage('평일 2시간 주말도 2시간'), isNull);
-    expect(weekdayMinutesInMessage('SQLD 계획 세워줘'), isNull);
-
-    final catalog = Catalog.from({
-      'goals': [
-        {
-          'key': 'SQLD',
-          'certificationName': 'SQLD',
-          'suggestedExamDate': '2027-03-01',
-          'subjects': [
-            {'name': 'SQL', 'baseHours': 10.0},
-          ],
-        },
-      ],
-      'notices': [],
-    });
+  test('요일별 시간으로 열고 그대로 요청한다', () {
+    final catalog = catalogOf(['SQLD'], suggested: '2027-03-01');
     final inputs = ChatPlanInputs();
     final setup = ChatPlanSetup.from(
-      'SQLD 계획. 월요일은 1시간, 토요일은 4시간 가능해',
+      const PlanSetup(
+        exams: ['SQLD'],
+        dailyMinutes: 240,
+        weekdays: {1, 6},
+        weekdayMinutes: {1: 60, 6: 240},
+      ),
       catalog,
       inputs,
-      DateTime(2026, 11, 17),
+      today,
     );
     expect(setup.dayMinutesFromQuestion, isTrue);
     expect(inputs.byWeekday, isTrue);
@@ -155,7 +122,7 @@ void main() {
     // 요일은 시간 질문에서 함께 정하므로 따로 묻지 않고, 시간은 이미 읽었으니 기간부터 묻는다.
     expect(setup.steps(inputs), ['time', 'period', 'level:SQLD']);
     expect(setup.current(inputs), 'period');
-    inputs.goals['SQLD']!.familiarity['SQL'] = 2;
+    inputs.goals['SQLD']!.familiarity['SQLD 과목'] = 2;
     final request = setup.buildRequest(inputs);
     expect(request['weekdayMinutes'], {'1': 60, '6': 240});
     expect(request['studyWeekdays'], [1, 6]);
@@ -163,61 +130,43 @@ void main() {
 
     // 하루 시간을 다시 말하면 요일별 시간을 끈다.
     final uniform = ChatPlanSetup.from(
-      'SQLD 하루 2시간 계획',
+      const PlanSetup(exams: ['SQLD'], dailyMinutes: 120),
       catalog,
       inputs,
-      DateTime(2026, 11, 17),
+      today,
     );
     expect(inputs.byWeekday, isFalse);
     expect(uniform.buildRequest(inputs).containsKey('weekdayMinutes'), isFalse);
     expect(uniform.steps(inputs), ['time', 'days', 'period', 'level:SQLD']);
   });
 
-  test('자격증별 하루 시간을 읽고, 한쪽만 있으면 하루 총 시간으로 본다', () {
-    final each = examMinutesInMessage('SQLD 1시간, 정처기는 하루 2시간 30분으로 계획');
-    expect(each, {'SQLD': 60, 'IPE': 150});
-    final shared = examMinutesInMessage('정처기랑 SQLD 하루 2시간 계획');
-    expect(shared, {'SQLD': 120});
-    expect(examMinutesInMessage('SQLD 계획 세워줘'), isEmpty);
-    expect(examMinutesInMessage('ADsP 1시간 컴활 1급 필기는 하루 90분'), {
-      'ADSP': 60,
-      'CA1': 90,
-    });
-
-    final catalog = Catalog.from({
-      'goals': [
-        for (final name in ['SQLD', '정보처리기사 필기 (2027)'])
-          {
-            'key': name,
-            'certificationName': name,
-            'suggestedExamDate': '2027-03-01',
-            'subjects': [
-              {'name': '$name 과목', 'baseHours': 10.0},
-            ],
-          },
-      ],
-      'notices': [],
-    });
-    final today = DateTime(2026, 11, 17);
+  test('자격증별 시간으로 열고, 하루 총 시간이면 나누지 않는다', () {
+    const ipe = '정보처리기사 필기 (2027~)';
+    final catalog = catalogOf(['SQLD', ipe, 'ADsP'], suggested: '2027-03-01');
     final inputs = ChatPlanInputs();
     final setup = ChatPlanSetup.from(
-      'SQLD 1시간 정처기 2시간씩 계획 세워줘',
+      const PlanSetup(
+        exams: ['SQLD', ipe],
+        dailyMinutes: 180,
+        examMinutes: {'SQLD': 60, ipe: 120},
+      ),
       catalog,
       inputs,
       today,
     );
     expect(setup.splitFromQuestion, isTrue);
     expect(setup.dailyTotal(inputs), 180);
+    expect(setup.confirmed, contains(ChatPlanSetup.stepTime));
     for (final g in inputs.goals.values) {
-      g.familiarity.addAll({'SQLD 과목': 2, '정보처리기사 필기 (2027) 과목': 2});
+      g.familiarity.addAll({'SQLD 과목': 2, '$ipe 과목': 2});
     }
     final request = setup.buildRequest(inputs);
     expect(request['dailyMinutes'], 180);
     expect(rows(request['goals']).map((g) => g['dailyMinutes']), [60, 120]);
 
-    // 한쪽 자격증에만 붙은 시간은 하루 총 시간이다.
+    // 하루 총 시간만 읽었으면 나누지 않는다.
     final total = ChatPlanSetup.from(
-      '정처기랑 SQLD 하루 2시간 계획',
+      const PlanSetup(exams: ['SQLD', ipe], dailyMinutes: 120),
       catalog,
       inputs,
       today,
@@ -230,159 +179,102 @@ void main() {
           .containsKey('dailyMinutes'),
       isFalse,
     );
-  });
 
-  test('이어 말한 자격증·긴 문장·일부만 적은 시간도 자격증별로 읽는다', () {
-    // "각각"이면 이어 말한 자격증 모두 같은 시간.
-    expect(examMinutesInMessage('정처기랑 SQLD 각각 1시간씩 계획 짜줘'), {
-      'IPE': 60,
-      'SQLD': 60,
-    });
-    expect(examMinutesInMessage('정처기랑 SQLD랑 ADsP 각각 하루 1시간씩'), {
-      'IPE': 60,
-      'SQLD': 60,
-      'ADSP': 60,
-    });
-    // 다른 자격증에 따로 시간을 적었으면 묶어 말한 쪽도 각자의 시간.
-    expect(examMinutesInMessage('정처기 2시간, SQLD랑 ADsP는 1시간씩'), {
-      'IPE': 120,
-      'SQLD': 60,
-      'ADSP': 60,
-    });
-    // 이름과 시간 사이 말이 길어도 같은 절이면 읽는다.
-    expect(examMinutesInMessage('정처기는 평일 저녁에 퇴근하고 하루 2시간, SQLD는 1시간'), {
-      'IPE': 120,
-      'SQLD': 60,
-    });
-    // 앞에서 이름만 나열한 것은 뒤의 시간과 묶지 않는다.
-    expect(examMinutesInMessage('정처기 필기랑 SQLD 같이 계획 짜줘. 정처기 2시간 SQLD 1시간'), {
-      'IPE': 120,
-      'SQLD': 60,
-    });
-
-    final catalog = Catalog.from({
-      'goals': [
-        for (final name in ['SQLD', '정보처리기사 필기 (2027)', 'ADsP'])
-          {
-            'key': name,
-            'certificationName': name,
-            'suggestedExamDate': '2027-03-01',
-            'subjects': [
-              {'name': '$name 과목', 'baseHours': 10.0},
-            ],
-          },
-      ],
-      'notices': [],
-    });
-    final today = DateTime(2026, 11, 17);
-    final inputs = ChatPlanInputs();
-    final all = ChatPlanSetup.from(
-      '정처기랑 SQLD랑 ADsP 각각 하루 1시간씩 계획',
-      catalog,
-      inputs,
-      today,
-    );
-    expect(all.splitFromQuestion, isTrue);
-    expect(all.dailyTotal(inputs), 180);
-    expect(all.confirmed, contains(ChatPlanSetup.stepTime));
-
-    // 셋 중 둘만 시간을 적으면 적은 것은 넣어 두고, 빠진 자격증은 카드에서 묻는다.
+    // 셋 중 둘만 시간을 읽었으면 읽은 것은 넣어 두고, 빠진 자격증은 카드에서 묻는다.
     final part = ChatPlanSetup.from(
-      '정처기 하루 2시간, SQLD 1시간, 그리고 ADsP 계획',
+      const PlanSetup(
+        exams: ['SQLD', ipe, 'ADsP'],
+        examMinutes: {ipe: 120, 'SQLD': 60},
+      ),
       catalog,
       inputs,
       today,
     );
     expect(part.splitFromQuestion, isTrue);
     expect(inputs.split, isTrue);
-    expect(inputs.examMinutes, {'정보처리기사 필기 (2027)': 120, 'SQLD': 60});
+    expect(inputs.examMinutes, {ipe: 120, 'SQLD': 60});
     expect(part.dailyTotal(inputs), isNull);
     expect(part.current(inputs), ChatPlanSetup.stepTime);
-  });
 
-  test('ADsP·컴활 1급과 필기·실기 구분을 알아듣고 3개까지만 묶는다', () {
-    String read(String message) => certsInMessage(message)
-        .map(
-          (c) => '${c.id}${c.written ? ' 필기' : ''}${c.practical ? ' 실기' : ''}',
-        )
-        .join(', ');
-    expect(read('정처기 필기랑 컴활 실기, ADsP 계획'), 'IPE 필기, CA1 실기, ADSP 필기');
-    expect(read('정처기 필기 실기 둘 다'), 'IPE 필기 실기');
-    expect(read('데이터분석 준전문가 준비'), 'ADSP 필기');
-    expect(read('컴퓨터활용능력 1급 실기 계획'), 'CA1 실기');
-    // [12-02] 컴활 2급도 지원한다.
-    expect(read('컴활 2급 계획'), 'CA2 필기');
-
-    final catalog = Catalog.from({
-      'goals': [
-        for (final name in [
-          'SQLD',
-          '정보처리기사 필기 (2027~)',
-          '정보처리기사 실기',
-          'ADsP',
-          '컴퓨터활용능력 1급 필기',
-          '컴퓨터활용능력 1급 실기',
-        ])
-          {'key': name, 'certificationName': name, 'subjects': []},
-      ],
-      'notices': [],
-    });
-    final today = DateTime(2026, 11, 17);
-    final inputs = ChatPlanInputs();
-    final setup = ChatPlanSetup.from(
-      'ADsP 1시간, 컴활 필기 2시간 계획 세워줘',
+    // 카탈로그에 시험이 하나뿐이면 나눌 것이 없으므로 하루 총 시간으로 넣는다.
+    final alone = ChatPlanInputs();
+    final one = ChatPlanSetup.from(
+      const PlanSetup(
+        exams: ['SQLD', '없는 시험'],
+        dailyMinutes: 180,
+        examMinutes: {'SQLD': 60, '없는 시험': 120},
+      ),
       catalog,
-      inputs,
+      alone,
       today,
     );
-    expect(setup.exams.map((e) => e.name), ['ADsP', '컴퓨터활용능력 1급 필기']);
-    expect(setup.splitFromQuestion, isTrue);
-    expect(setup.dailyTotal(inputs), 180);
-    // 상시시험은 목표일이 비어 있어 날짜를 고르기 전에는 준비되지 않는다.
-    expect(setup.datesChosen(inputs), isFalse);
-
-    // 한 자격증의 필기·실기를 함께 고르면 시간을 나누지 않는다.
-    final both = ChatPlanSetup.from(
-      '컴활 필기 실기 하루 2시간 계획',
-      catalog,
-      inputs,
-      today,
-    );
-    expect(both.exams.length, 2);
-    expect(both.splitFromQuestion, isFalse);
-    expect(both.dailyTotal(inputs), 120);
-
-    expect(
-      () =>
-          ChatPlanSetup.from('정처기, SQLD, ADsP, 컴활 계획', catalog, inputs, today),
-      throwsA(isA<ApiError>()),
-    );
+    expect(one.exams.single.name, 'SQLD');
+    expect(alone.split, isFalse);
+    expect(alone.minutes, 180);
   });
 
-  test('질문에서 종목을 고르고 지원하지 않으면 알린다', () {
-    final catalog = Catalog.from({
-      'goals': [
-        for (final name in ['SQLD', '정보처리기사 필기 (2027)', '정보처리기사 실기'])
-          {'key': name, 'certificationName': name, 'subjects': []},
-      ],
-      'notices': [],
-    });
-    final today = DateTime(2026, 11, 17);
-    List<String> picked(String message) => ChatPlanSetup.from(
-      message,
+  test('서버가 고른 시험으로 카드를 열고, 카탈로그에 없으면 알린다', () {
+    final catalog = catalogOf(['SQLD', '정보처리기사 필기 (2027~)', '정보처리기사 실기']);
+    List<String> picked(List<String> exams) => ChatPlanSetup.from(
+      PlanSetup(exams: exams),
       catalog,
       ChatPlanInputs(),
       today,
     ).exams.map((e) => e.name).toList();
-    expect(picked('정처기랑 sqld 계획'), ['SQLD', '정보처리기사 필기 (2027)']);
-    expect(picked('정보처리기사 실기 준비'), ['정보처리기사 실기']);
-    expect(() => picked('토익 계획'), throwsA(isA<ApiError>()));
+    // 카드의 시험 순서는 카탈로그 순서다.
+    expect(picked(['정보처리기사 필기 (2027~)', 'SQLD']), [
+      'SQLD',
+      '정보처리기사 필기 (2027~)',
+    ]);
+    expect(picked(['정보처리기사 실기']), ['정보처리기사 실기']);
+    // 지원 자격증 안내는 앱에 적어 둔 목록이 아니라 카탈로그의 시험 이름에서 만든다.
+    expect(
+      () => picked(['토익']),
+      throwsA(
+        isA<ApiError>().having(
+          (e) => e.message,
+          'message',
+          contains('(SQLD, 정보처리기사)'),
+        ),
+      ),
+    );
+
     final inputs = ChatPlanInputs()..minutes = 60;
-    final setup = ChatPlanSetup.from('하루 3시간 SQLD 계획', catalog, inputs, today);
+    final setup = ChatPlanSetup.from(
+      const PlanSetup(exams: ['SQLD'], dailyMinutes: 180, budgetHours: 100),
+      catalog,
+      inputs,
+      today,
+    );
     expect(inputs.minutes, 180);
     expect(setup.minutesFromQuestion, 180);
-    ChatPlanSetup.from('SQLD 계획', catalog, inputs, today);
+    expect(setup.budgetHours, 100);
+    // 상시시험은 목표일이 비어 있어 날짜를 고르기 전에는 준비되지 않는다.
+    expect(setup.datesChosen(inputs), isFalse);
+    // 시간을 말하지 않은 다음 질문은 앞에서 정한 시간을 그대로 둔다.
+    ChatPlanSetup.from(
+      const PlanSetup(exams: ['SQLD']),
+      catalog,
+      inputs,
+      today,
+    );
     expect(inputs.minutes, 180);
+
+    // 질문에서 읽은 기간은 먼저 넣고 다시 묻지 않는다.
+    final dated = ChatPlanSetup.from(
+      PlanSetup(
+        exams: const ['SQLD'],
+        start: DateTime(2026, 11, 20),
+        end: DateTime(2027, 1, 10),
+      ),
+      catalog,
+      inputs,
+      today,
+    );
+    expect(dated.datesFromQuestion, isTrue);
+    expect(inputs.goals['SQLD']!.start, DateTime(2026, 11, 20));
+    expect(inputs.goals['SQLD']!.end, DateTime(2027, 1, 10));
+    expect(dated.confirmed, contains(ChatPlanSetup.stepPeriod));
   });
 
   testWidgets('과목 목록을 못 읽었을 때만 다시 열기를 보여 주고, 누르면 카드가 열린다', (t) async {
@@ -395,12 +287,28 @@ void main() {
       MockClient((r) async {
         final path = r.url.path;
         if (path == '/api/chat') {
+          final message = object(jsonDecode(r.body))['message'] as String;
+          // 자격증이 너무 많으면 서버가 카드를 열지 않고 안내만 한다.
+          if (message.contains('컴활')) {
+            return envelope({
+              'answer': '자격증은 한 번에 3개까지 묶을 수 있어요.',
+              'conId': 7,
+              'llmUsed': false,
+              'sources': [],
+              'notice': null,
+            });
+          }
           return envelope({
             'answer': '학습계획을 계산할게요.',
             'conId': 7,
             'llmUsed': false,
             'sources': [],
             'notice': 'AUTO_PLAN_SETUP',
+            // 예전 서버는 카드에 넣을 값을 보내지 않는다.
+            if (!message.contains('예전'))
+              'planSetup': {
+                'exams': ['SQLD'],
+              },
           });
         }
         if (path == '$plannerPath/catalog') {
@@ -453,10 +361,18 @@ void main() {
     expect(find.text('자동 학습계획'), findsOneWidget);
     expect(find.text('계획 입력 다시 열기'), findsNothing);
 
-    // 질문 자체의 문제(자격증 4개): 안내만 보이고 다시 열기는 없다.
+    // 질문 자체의 문제(자격증 4개): 서버의 안내만 보이고 카드도 다시 열기도 없다.
     await ask('정처기, SQLD, ADsP, 컴활 계획 세워줘');
     expect(find.textContaining('한 번에 3개까지'), findsOneWidget);
+    expect(find.text('자동 학습계획'), findsOneWidget);
     expect(find.text('계획 입력 다시 열기'), findsNothing);
+
+    // 카드에 넣을 값을 보내지 않는 예전 서버: 다시 열어도 같으므로 안내만 한다.
+    await ask('예전 서버에 SQLD 계획');
+    expect(find.textContaining('서버를 최신 버전으로'), findsOneWidget);
+    expect(find.text('자동 학습계획'), findsOneWidget);
+    expect(find.text('계획 입력 다시 열기'), findsNothing);
+    expect(catalogCalls, 2);
     expect(t.takeException(), isNull);
   });
 
@@ -469,13 +385,36 @@ void main() {
       MockClient((r) async {
         final path = r.url.path;
         if (path == '/api/chat') {
-          final message = object(jsonDecode(r.body))['message'] as String;
+          final body = object(jsonDecode(r.body));
+          final message = body['message'] as String;
+          final plan = message.contains('계획');
+          // 상담 도우미가 꺼져 있어도(llmUsed=false) 카드가 열려 있으면 서버가 요일 이야기를 읽어 보낸다.
+          final change = !body.containsKey('plan')
+              ? null
+              : message.contains('수요일')
+              ? {
+                  'weekdays': [1, 2, 4, 5, 6, 7],
+                }
+              : message.contains('평일')
+              ? {
+                  'weekdayMinutes': {
+                    for (final day in [1, 2, 3, 4, 5]) '$day': 60,
+                    '6': 180,
+                  },
+                }
+              : null;
           return envelope({
             'answer': '답변',
             'conId': 7,
             'llmUsed': false,
             'sources': [],
-            'notice': message.contains('계획') ? 'AUTO_PLAN_SETUP' : null,
+            'notice': plan ? 'AUTO_PLAN_SETUP' : null,
+            if (plan)
+              'planSetup': {
+                'exams': ['SQLD'],
+                'weekdays': [1, 3, 5],
+              },
+            'planChange': change,
           });
         }
         if (path == '$plannerPath/catalog') {
@@ -506,7 +445,7 @@ void main() {
 
     // 카드가 없을 때는 요일을 말해도 아무 안내도 하지 않는다.
     await ask('주말은 안 돼');
-    expect(find.textContaining('공부 요일을 바꿨어요'), findsNothing);
+    expect(find.textContaining('계획 카드에 반영했어요'), findsNothing);
 
     // 질문에서 읽은 요일은 다시 묻지 않고 접힌 줄로 보여 준다. 시간부터 묻는다.
     await ask('SQLD 계획 세워줘. 월수금만 가능해');
@@ -517,7 +456,9 @@ void main() {
 
     await ask('아 그리고 수요일은 안 돼');
     expect(find.text('월·화·목·금·토·일'), findsOneWidget);
-    expect(find.textContaining('공부 요일을 바꿨어요: 월·화·목·금·토·일'), findsOneWidget);
+    expect(find.textContaining('계획 카드에 반영했어요'), findsOneWidget);
+    // 카드는 하나뿐이고, 조정한 답변 아래로 옮겨 보여 준다.
+    expect(find.text('자동 학습계획'), findsOneWidget);
 
     // 접힌 줄을 누르면 그 질문이 다시 열리고, 고른 요일이 그대로 있다.
     await t.tap(find.text('월·화·목·금·토·일'));
@@ -532,10 +473,11 @@ void main() {
     );
 
     // 요일마다 다른 시간을 말하면 요일별 시간으로 바뀌고, 요일 질문은 시간 질문에 합쳐진다.
+    // 시간은 말로 정했으므로 다시 묻지 않고 기간을 묻는다.
     await ask('평일엔 1시간, 토요일은 3시간 가능해');
-    expect(find.textContaining('요일별 공부시간을 바꿨어요'), findsOneWidget);
-    expect(find.text('요일마다 얼마나 공부할 수 있나요?'), findsOneWidget);
     expect(find.text('어느 요일에 공부할 수 있나요?'), findsNothing);
+    expect(find.text('하루에 얼마나 공부할 수 있나요?'), findsNothing);
+    expect(find.text('언제부터 언제까지 공부할까요?'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
@@ -559,6 +501,9 @@ void main() {
             'llmUsed': false,
             'sources': [],
             'notice': 'AUTO_PLAN_SETUP',
+            'planSetup': {
+              'exams': ['SQLD'],
+            },
           });
         }
         if (path == '$plannerPath/catalog') {

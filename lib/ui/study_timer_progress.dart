@@ -249,13 +249,23 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
       //         합쳐서 보면 끝낸 분량과 새 분량이 섞여 진행률이 틀어진다.
       final own = tasks.where((t) => t.id == linked.id).firstOrNull;
       if (tasks.length > 1 && own != null) {
-        finish('', minutes: own.minutes, saved: own.done, early: own.completed);
+        finish(
+          '',
+          minutes: own.minutes,
+          saved: own.done + own.carriedIn,
+          early: own.completed,
+        );
         return;
       }
+      // [12-05] 같은 과목의 다른 분량에서 넘어온 시간도 이미 한 것으로 친다 (남은 시간·알림 시각이 맞도록).
+      //         밀린 분량을 오늘로 가져왔으면 예전에 한 기록(서버가 합한 값)이 오늘 기록보다 클 수 있다.
+      final recorded = tasks.fold(0, (n, t) => n + t.done);
       finish(
         minutes == 0 ? '이 날짜에 계획된 학습 없음' : '',
         minutes: minutes,
-        saved: saved,
+        saved:
+            (saved > recorded ? saved : recorded) +
+            tasks.fold(0, (n, t) => n + t.carriedIn),
         early: tasks.isNotEmpty && tasks.every((t) => t.completed),
       );
     } catch (e) {
@@ -273,6 +283,9 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
             ? '기록의 과목 연결 확인 필요'
             : '학습 시간 정보 불러오기 실패';
       });
+      // [12-05] 읽지 못했으면 앞 과목의 목표·완료 표시가 남지 않게 지운다 (엉뚱한 시각에 알림이 울리지 않도록).
+      widget.onDone?.call(false);
+      widget.onGoal?.call(null, 0);
     }
   }
 

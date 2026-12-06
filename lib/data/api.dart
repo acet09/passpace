@@ -317,10 +317,13 @@ class PassApi {
     bool activate = true,
     bool manual = false,
     String? name,
+    String? compared,
   }) {
     final query = [
       if (!activate) 'activate=false',
       if (manual) 'manual=true',
+      // 미리보기에서 비교한 계획. 그사이 쓰던 계획이 바뀌었으면 서버가 409 로 막는다.
+      if (compared != null) 'compared=${Uri.encodeQueryComponent(compared)}',
       if (name != null && name.trim().isNotEmpty)
         'name=${Uri.encodeQueryComponent(name.trim())}',
     ].join('&');
@@ -464,7 +467,9 @@ class PassApi {
   );
 
   /// 추천을 거절한다: 한동안 다시 묻지 않는다.
-  Future<void> dismissReplan() => _send('POST', '$plannerPath/replan/dismiss');
+  /// 재편성 추천을 미룬다. 돌려주는 값: 서버가 다시 묻지 않는 날 수.
+  Future<int?> dismissReplan() async =>
+      (await _send('POST', '$plannerPath/replan/dismiss'))['days'] as int?;
 
   /// [12-02] AI replan: sends why the plan slipped, gets the cause analysis and the explanation of the new schedule.
   Future<Json> explainReplan(String reason, String? detail) => _send(

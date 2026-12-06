@@ -18,8 +18,6 @@ import 'study_timer_screen.dart';
 import 'view_switch.dart';
 import 'subject_color_picker.dart';
 
-typedef _SubjectTime = ({String name, int minutes, List<StudyRecord> sources});
-
 class StudyRecordsScreen extends StatefulWidget {
   final Session session;
   final bool active;
@@ -29,6 +27,9 @@ class StudyRecordsScreen extends StatefulWidget {
   final VoidCallback? onRecordsChanged;
   final StudySubjectColor? colorForSubject;
   final Color? Function(StudyRecord)? colorForRecord;
+
+  /// 자격증·과목 이름으로 찾는 과목 색 (과목별 통계용).
+  final Color? Function(String? exam, String subject)? colorForNames;
   StudyRecordsScreen(
     this.session, {
     super.key,
@@ -39,6 +40,7 @@ class StudyRecordsScreen extends StatefulWidget {
     this.onRecordsChanged,
     this.colorForSubject,
     this.colorForRecord,
+    this.colorForNames,
   });
   @override
   State<StudyRecordsScreen> createState() => StudyRecordsScreenState();
@@ -54,7 +56,9 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
   final dayExpansion = <DateTime, bool>{};
   (int, DateTime, DateTime)? expansionRange;
   StudyStats? stats;
-  List<_SubjectTime>? _subjectTimes;
+
+  /// 과목별 공부시간: 서버 통계 응답에 들어 있다.
+  List<StudySubjectTime>? get _subjectTimes => stats?.subjects;
   final _recordTaskChoices = <int, StudyTaskChoice>{};
   String? subjectTimesError;
   bool loadingRecords = false, loadingStats = false, paging = false;
@@ -215,7 +219,6 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     records = [];
     _recordTaskChoices.clear();
     stats = null;
-    _subjectTimes = null;
     subjectTimesError = null;
     page = -1;
     hasNext = false;
@@ -404,104 +407,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     await Future.wait([
       if (view == 0) readRecords(api, turn, from, to),
       readStats(api, turn, from, to),
-      if (view != 0) readSubjectTimes(api, turn, from, to),
     ]);
-  }
-
-  Future<void> readSubjectTimes(
-    PassApi api,
-    int turn,
-    DateTime from,
-    DateTime to,
-  ) async {
-    try {
-      final history = await readStudyHistory(
-        api,
-        from,
-        to,
-        pageSize: 100,
-        isCurrent: () => current(api, turn),
-      );
-      if (history == null || !current(api, turn)) return;
-      String? subjectName(String? value) {
-        final name = value?.trim();
-        return name == null || name.isEmpty ? null : name;
-      }
-
-      final knownNames = <int, String>{};
-      for (final record in history) {
-        final id = record.subjectId, name = subjectName(record.subjectName);
-        if (id != null && name != null) {
-          knownNames.putIfAbsent(id, () => name);
-        }
-      }
-      final missing = {
-        for (final record in history)
-          if (subjectName(record.subjectName) == null &&
-              !knownNames.containsKey(record.subjectId) &&
-              record.taskId != null)
-            record.taskId!,
-      };
-      final taskIds = {...missing, ..._unresolvedColorTasks(history)};
-      final linkedTasks = <int, StudyTaskChoice>{};
-      if (taskIds.isNotEmpty) {
-        try {
-          final found = await readStudyTaskChoices(
-            api,
-            includeReplaced: true,
-            taskIds: taskIds,
-            isCurrent: () => current(api, turn),
-          );
-          if (found == null) return;
-          for (final task in found) {
-            linkedTasks[task.id] = task;
-          }
-        } catch (error) {
-          if (missing.isNotEmpty && permissionError(error)) rethrow;
-          // Keep the confirmed minutes even when optional task details are unavailable.
-        }
-      }
-      if (!current(api, turn)) return;
-      final totals = <(int?, String), _SubjectTime>{};
-      for (final record in history) {
-        final linked = missing.contains(record.taskId)
-            ? _matchingTask(record, linkedTasks[record.taskId])
-            : null;
-        final id = record.subjectId ?? linked?.subjectId;
-        final name =
-            subjectName(record.subjectName) ??
-            knownNames[id] ??
-            subjectName(linked?.subjectName);
-        final label =
-            name ??
-            (record.taskId == null && id == null ? '과목 미연결' : '과목 이름 없음');
-        final key = (id, id == null ? label : '');
-        final prior = totals[key];
-        final sources = prior?.sources ?? <StudyRecord>[];
-        sources.add(record);
-        totals[key] = (
-          name: name ?? prior?.name ?? label,
-          minutes: (prior?.minutes ?? 0) + record.minutes,
-          sources: sources,
-        );
-      }
-      final ordered = totals.values.toList()
-        ..sort((a, b) {
-          final duration = b.minutes.compareTo(a.minutes);
-          return duration != 0 ? duration : a.name.compareTo(b.name);
-        });
-      setState(() {
-        _recordTaskChoices.addAll(linkedTasks);
-        _subjectTimes = ordered;
-      });
-    } catch (e) {
-      if (!current(api, turn)) return;
-      if (permissionError(e)) {
-        forbid();
-        return;
-      }
-      setState(() => subjectTimesError = friendly(e));
-    }
   }
 
   Future<void> readRecords(
@@ -555,6 +461,9 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
       setState(() {
         stats = result;
         loadingStats = false;
+        if (result.subjects == null) {
+          subjectTimesError = '과목별 공부시간은 서버를 최신 버전으로 올리면 볼 수 있어요.';
+        }
       });
     } catch (e) {
       if (!current(api, turn)) return;
@@ -1636,15 +1545,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     final days = <DateTime, List<StudySubjectSlice>>{};
     for (final subject in times) {
       final color = _subjectColor(subject);
-      final minutesByDay = <DateTime, int>{};
-      for (final record in subject.sources) {
-        minutesByDay.update(
-          record.date,
-          (minutes) => minutes + record.minutes,
-          ifAbsent: () => record.minutes,
-        );
-      }
-      for (final entry in minutesByDay.entries) {
+      for (final entry in subject.byDay.entries) {
         (days[entry.key] ??= []).add((
           name: subject.name,
           minutes: entry.value,
@@ -1655,10 +1556,9 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     return days;
   }
 
-  Color? _subjectColor(_SubjectTime subject) {
-    final colors = subject.sources.map(_recordColor).toSet();
-    return colors.length == 1 ? colors.single : null;
-  }
+  Color? _subjectColor(StudySubjectTime subject) => subject.linked
+      ? widget.colorForNames?.call(subject.exam, subject.name)
+      : null;
 
   Widget subjectBreakdown() {
     final times = _subjectTimes;
@@ -1680,7 +1580,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
             _subjectTimeRow(index, subject, longest),
           ],
         ],
-        if (times?.any((subject) => subject.name == '과목 미연결') == true)
+        if (times?.any((subject) => !subject.linked) == true)
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(
@@ -1693,7 +1593,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     );
   }
 
-  Widget _subjectTimeRow(int index, _SubjectTime subject, int longest) {
+  Widget _subjectTimeRow(int index, StudySubjectTime subject, int longest) {
     final color = _subjectColor(subject);
     final time = durationLabel(subject.minutes);
     return Padding(

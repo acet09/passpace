@@ -198,12 +198,21 @@ class _TodayStudyProgressState extends State<TodayStudyProgress> {
         );
       }
       final live = liveTime(saved.links);
+      // [12-05] 할 일마다 센 시간 = 그 할 일에 연결한 기록(날짜와 상관없이, 서버가 합한 값)
+      //         + 같은 과목의 다른 분량에서 넘쳐 넘어온 시간 + 지금 재는 시간.
+      //   - 밀린 분량을 오늘로 가져왔으면 예전에 한 기록도 들어간다 (오늘 기록만 세면 진행률이 멈춘다)
+      //   - 방금 저장한 기록이 계획에 아직 반영되지 않았을 수 있어, 오늘 기록의 합과 비교해 큰 쪽을 쓴다
+      int savedFor(StudyTask task, int id) {
+        final today = saved.byTask[id] ?? 0;
+        return (today > task.done ? today : task.done) + task.carriedIn;
+      }
+
       final byTask = <StudyTask, TaskProgress>{
         for (final link in saved.links.entries)
           link.key: (
             taskId: link.value,
             time:
-                Duration(minutes: saved.byTask[link.value] ?? 0) +
+                Duration(minutes: savedFor(link.key, link.value)) +
                 (widget.timer?.task?.id == link.value ? live : Duration.zero),
           ),
       };
@@ -249,6 +258,9 @@ class _TodayStudyProgressState extends State<TodayStudyProgress> {
       studied: studied,
       includesLiveTime: includesLiveTime,
       unlinkedMinutes: unlinked,
+      includesCarried: (widget.plan?.on(widget.day) ?? const <StudyTask>[]).any(
+        (t) => !t.pulledAhead && t.carriedIn > 0,
+      ),
       // 조기 완료한 오늘 할 일(미리 당겨 온 분량 제외)의 남은 시간을 진행률에 친다.
       credit: Duration(
         minutes: (widget.plan?.on(widget.day) ?? const <StudyTask>[])
@@ -283,6 +295,9 @@ class TodayProgressSummary extends StatelessWidget {
   /// [12-03] 과목 연결 없이 저장한 그날 기록(분). 진행률에 넣지 않았다는 안내를 붙인다.
   final int unlinkedMinutes;
 
+  /// [12-06] 진행한 시간에 같은 과목 앞 분량에서 넘어온 시간이 들어 있는가 (안내 문구만 바뀐다).
+  final bool includesCarried;
+
   TodayProgressSummary({
     super.key,
     required this.plannedMinutes,
@@ -291,6 +306,7 @@ class TodayProgressSummary extends StatelessWidget {
     this.heading,
     this.credit = Duration.zero,
     this.unlinkedMinutes = 0,
+    this.includesCarried = false,
   });
 
   static final title = '오늘 전체 진행률';
@@ -302,11 +318,11 @@ class TodayProgressSummary extends StatelessWidget {
     final time = studied;
     final counted = time == null ? null : (time + credit).inMinutes;
     final left = counted == null ? null : plannedMinutes - counted;
-    final note = credit > Duration.zero
-        ? '조기 완료한 분량 포함'
-        : includesLiveTime
-        ? '측정 시간 포함'
-        : '';
+    final note = [
+      if (credit > Duration.zero) '조기 완료한 분량 포함',
+      if (includesCarried) '넘어온 시간 포함',
+      if (includesLiveTime) '측정 시간 포함',
+    ].join(' · ');
     final caption = TextStyle(color: muted, fontSize: 11);
     return StudyProgressBar(
       barKey: ValueKey('today-study-progress'),

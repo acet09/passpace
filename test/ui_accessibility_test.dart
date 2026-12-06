@@ -8,11 +8,11 @@ import 'package:passpace_mobile/data/api.dart';
 import 'package:passpace_mobile/data/session.dart';
 import 'package:passpace_mobile/main.dart';
 import 'package:passpace_mobile/data/models.dart';
-import 'package:passpace_mobile/ui/dashboard.dart';
+import 'package:passpace_mobile/ui/home_week.dart';
+import 'package:passpace_mobile/ui/task_tile.dart';
 import 'package:passpace_mobile/ui/design.dart';
-import 'package:passpace_mobile/ui/planner.dart';
+import 'package:passpace_mobile/ui/plan_preview.dart';
 import 'package:passpace_mobile/ui/plan_comparison.dart';
-import 'package:passpace_mobile/data/plan_comparison.dart';
 
 import 'support/draft_storage.dart';
 
@@ -264,6 +264,26 @@ void main() {
           'days': [
             {'date': '2026-11-15', 'allocatedMinutes': 960, 'allocations': []},
           ],
+          // 서버가 계산해 주는 "지금 쓰는 계획과의 차이"
+          'comparison': {
+            'planId': 1,
+            'versionNo': 1,
+            'token': '1:1',
+            'beforeMinutes': p.on(DateTime(2026, 11, 15)).single.minutes,
+            'afterMinutes': 0,
+            'added': 0,
+            'removed': 1,
+            'adjusted': 0,
+            'changes': [
+              {
+                'date': '2026-11-15',
+                'certificationName': p.on(DateTime(2026, 11, 15)).single.exam,
+                'subjectName': p.on(DateTime(2026, 11, 15)).single.subject,
+                'before': p.on(DateTime(2026, 11, 15)).single.minutes,
+                'after': 0,
+              },
+            ],
+          },
         });
         await screen(
           t,
@@ -271,7 +291,7 @@ void main() {
             children: [
               TaskTile(p.on(DateTime(2026, 11, 15)).single, onTap: () {}),
               WeekLoad(preview.weekAt(0)),
-              PlanComparisonSummary(PlanComparison(p, preview)),
+              PlanComparisonSummary(preview.comparison!),
             ],
           ),
           width: width,

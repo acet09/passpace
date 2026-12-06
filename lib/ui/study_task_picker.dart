@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/api.dart';
-import '../data/models.dart' show isoDay;
+import '../data/models.dart' show StudyTask, durationLabel, isoDay, studiedLabel;
 import '../data/session.dart';
 import '../data/study_models.dart';
 import 'design.dart';
@@ -19,8 +19,10 @@ class StudyTaskPicker extends StatefulWidget {
   final VoidCallback onForbidden;
   final StudySubjectColor? colorForSubject;
 
-  /// [12-02] true = 그 날짜에 배정된 과목만 고를 수 있다 (타이머: 계획이 정한 순서대로 공부하도록).
-  /// false = 계획의 모든 과목 (지난 날짜의 기록을 직접 입력·수정할 때).
+  /// [12-02] true = 그 날짜에 배정된 분량만 고를 수 있다 (타이머: 계획이 정한 순서대로 공부하도록).
+  ///         같은 과목이 그날 두 번 있으면(미리 당겨 온 분량 등) 분량마다 따로 보여 준다.
+  /// false = 계획의 모든 과목을 한 번씩 (기록을 직접 입력·수정할 때). 그 날짜에 배정된 과목을 먼저 보여 주고,
+  ///         배정이 없는 과목은 가장 가까운 날짜의 분량에 연결한다.
   final bool assignedOnly;
   StudyTaskPicker(
     this.session, {
@@ -38,6 +40,9 @@ class StudyTaskPicker extends StatefulWidget {
 class _StudyTaskPickerState extends State<StudyTaskPicker> {
   late final PassApi? account;
   List<StudyTaskChoice> items = [];
+
+  /// [12-05] 할 일 ID → 계획의 할 일 (배정·공부 시간, 미리 당겨 온 분량인지 보여 주는 데 쓴다).
+  Map<int, StudyTask> details = {};
   bool loading = false, blocked = false;
   int epoch = 0;
   String? error;
@@ -99,19 +104,56 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
           throw FormatException('Incomplete plan choices');
         }
       }
+      // 배정·공부 시간은 안내용이다. 읽지 못해도 과목은 고를 수 있다.
+      var found = <int, StudyTask>{};
+      try {
+        final plan = await api.saved();
+        if (!current(turn)) return;
+        found = {
+          for (final tasks in plan?.byDay.values ?? const <List<StudyTask>>[])
+            for (final task in tasks) ?task.id: task,
+        };
+      } on ApiError catch (e) {
+        if (e.status == 401 || e.status == 403) rethrow;
+      } catch (_) {
+        // 안내 없이 과목만 보여 준다.
+      }
+      if (!current(turn)) return;
       setState(() {
-        // [12-02] 오늘 배정된 과목만 연결할 수 있다 (계획이 정한 순서대로 공부하도록).
-        //         다른 분량을 미리 하려면 홈의 "다음 분량 미리 하기"로 오늘로 당겨 온다.
         final today = isoDay(widget.date);
-        items = distinctStudySubjects(
-          all.where(
-            (t) =>
-                !widget.assignedOnly ||
-                t.scheduledDate != null && isoDay(t.scheduledDate!) == today,
-          ),
-          widget.date,
-          selectedId: widget.selectedId,
-        );
+        bool onDay(StudyTaskChoice t) =>
+            t.scheduledDate != null && isoDay(t.scheduledDate!) == today;
+        details = found;
+        bool done(StudyTaskChoice t) {
+          final task = found[t.id];
+          return task != null &&
+              task.minutes > 0 &&
+              task.credited >= task.minutes;
+        }
+
+        if (widget.assignedOnly) {
+          // [12-02] 타이머는 오늘 배정된 분량만 잴 수 있다 (계획이 정한 순서대로 공부하도록).
+          //         다른 분량을 미리 하려면 홈의 "다음 분량 미리 하기"로 오늘로 당겨 온다.
+          // [12-05] 과목으로 묶지 않는다: 끝낸 오늘 분량과 미리 당겨 온 같은 과목 분량을 따로 고를 수 있어야 한다.
+          items = all.where(onDay).toList()
+            ..sort((a, b) {
+              if (done(a) != done(b)) return done(a) ? 1 : -1;
+              return a.id.compareTo(b.id);
+            });
+        } else {
+          // [12-05] 과목 없이 기록했다가 나중에 연결할 수 있게, 계획의 모든 과목을 보여 준다.
+          //         그 날짜에 배정된 과목이 먼저 온다.
+          items =
+              distinctStudySubjects(
+                all,
+                widget.date,
+                selectedId: widget.selectedId,
+                filled: done,
+              ).toList()..sort((a, b) {
+                if (onDay(a) != onDay(b)) return onDay(a) ? -1 : 1;
+                return 0;
+              });
+        }
         loading = false;
       });
     } catch (e) {
@@ -130,6 +172,25 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
         });
       }
     }
+  }
+
+  /// [12-05] 분량 안내: 배정·공부 시간, 미리 당겨 온 분량인지, 다 했는지, 다른 날짜 분량인지.
+  List<String> detailLabels(StudyTaskChoice item) {
+    final task = details[item.id];
+    final day = item.scheduledDate;
+    return [
+      if (!widget.assignedOnly &&
+          day != null &&
+          isoDay(day) != isoDay(widget.date))
+        '${day.month}월 ${day.day}일 분량',
+      if (task != null && task.pulledAhead) '미리 하는 분량',
+      if (task != null && task.minutes > 0) ...[
+        '배정 ${durationLabel(task.minutes)}',
+        if (task.done + task.carriedIn > 0)
+          studiedLabel(task.done + task.carriedIn, task.carriedIn),
+        if (task.credited >= task.minutes) '완료',
+      ],
+    ];
   }
 
   void select(StudyTaskChoice? task) {
@@ -163,8 +224,8 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
                         SizedBox(height: 10),
                         HelpText(
                           widget.assignedOnly
-                              ? '이 날짜에 배정된 과목만 연결 가능 · 다른 분량은 홈의 "다음 분량 미리 하기" 이용'
-                              : '현재 학습계획의 과목만 한 번씩 표시',
+                              ? '이 날짜에 배정된 분량만 연결 가능 · 다른 분량은 홈의 "다음 분량 미리 하기" 이용'
+                              : '이 날짜에 배정된 과목 먼저 표시 · 배정 시간을 넘긴 만큼은 같은 과목의 다음 분량으로 넘어감',
                         ),
                         const SizedBox(height: 16),
                         OutlinedButton(
@@ -174,7 +235,9 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
                         const SizedBox(height: 12),
                         if (!loading && error == null)
                           Text(
-                            '${items.length}개 과목',
+                            widget.assignedOnly
+                                ? '${items.length}개 분량'
+                                : '${items.length}개 과목',
                             style: TextStyle(color: muted),
                           ),
                       ],
@@ -218,6 +281,7 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
                               if (item.certificationName?.trim().isNotEmpty ==
                                   true)
                                 item.certificationName!,
+                              ...detailLabels(item),
                             ].join(' · '),
                             style: TextStyle(color: muted, height: 1.6),
                           ),

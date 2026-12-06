@@ -272,7 +272,8 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
         return _EarlyChoice.stop;
       }
       planned = found.minutes;
-      done = found.done;
+      // [12-05] 같은 과목의 다른 분량에서 넘어온 시간도 이미 한 것으로 친다.
+      done = found.done + found.carriedIn;
       if (found.pulledAhead) _pulled = (plan: plan, task: found);
       final date = timer.date ?? dayInSeoul();
       final subject = task.subjectName?.trim() ?? '';
@@ -286,7 +287,7 @@ class _StudyTimerScreenState extends State<StudyTimerScreen> {
           sameDay += record.minutes;
         }
       }
-      if (sameDay > done) done = sameDay;
+      if (sameDay + found.carriedIn > done) done = sameDay + found.carriedIn;
     } catch (_) {
       return _EarlyChoice.stop;
     }

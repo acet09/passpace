@@ -109,11 +109,8 @@ class ChatScreenState extends State<ChatScreen> {
       if (reply.notice == autoPlanNotice) {
         await _openPlan(turn);
       } else if (reply.planChange case final change? when card != null) {
+        // 조정 요청은 서버가 읽는다 (상담 도우미가 꺼져 있을 때의 요일 이야기도 서버가 읽어 보낸다).
         await _applyChange(turn, card, change);
-      } else if (!reply.llm) {
-        // 서버가 질문을 읽지 못했으면(상담 도우미 꺼짐·실패 → 기본 안내) 앱이 요일만 직접 읽는다.
-        // AI 가 읽고 바꿀 것이 없다고 답한 질문("주말에 몰아서 해도 될까요?")은 건드리지 않는다.
-        _applyWeekdays(turn);
       }
     } catch (e) {
       if (mounted) {
@@ -180,44 +177,6 @@ class ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  /// 계획 카드를 연 뒤 "화요일은 안 돼"처럼 요일만 다시 말하면 열려 있는 카드의 공부 요일을 바꾼다.
-  void _applyWeekdays(_Turn turn) {
-    if (!turns.any((t) => t.plan != null)) return;
-    // "평일 1시간, 주말 3시간"처럼 요일마다 다른 시간을 말했으면 요일별 시간으로 바꾼다.
-    final perDay = weekdayMinutesInMessage(turn.question);
-    if (perDay != null) {
-      planInputs.update(() {
-        planInputs.split = false;
-        planInputs.byWeekday = true;
-        planInputs.setDayMinutes(perDay);
-      });
-      final text = [
-        for (final day in perDay.keys.toList()..sort())
-          '${weekdays[day - 1]} ${durationLabel(perDay[day]!)}',
-      ].join(' · ');
-      setState(
-        () => turn.planNote =
-            '요일별 공부시간을 바꿨어요: $text. '
-            '위 계획 카드에서 다시 계산하면 반영됩니다.',
-      );
-      return;
-    }
-    final days = weekdaysInMessage(turn.question);
-    if (days == null) return;
-    planInputs.update(() {
-      planInputs.weekdays
-        ..clear()
-        ..addAll(days);
-      // 요일별 시간을 쓰는 중이면 안 되는 요일의 시간을 지운다.
-      planInputs.dayMinutes.removeWhere((day, _) => !days.contains(day));
-    });
-    setState(
-      () => turn.planNote =
-          '공부 요일을 바꿨어요: ${weekdayNames(days)}. '
-          '위 계획 카드에서 다시 계산하면 이 요일에만 배정됩니다.',
-    );
-  }
-
   /// 서버가 계획 입력을 요청한 답변: 과목 목록을 읽어 같은 대화 안에 계획 카드를 연다.
   Future<void> _openPlan(_Turn turn) async {
     if (turn.planLoading) return;
@@ -227,17 +186,17 @@ class ChatScreenState extends State<ChatScreen> {
     });
     try {
       // 목록을 못 읽은 경우에만 다시 시도할 수 있다. 질문 자체의 문제는 다시 열어도 같다.
+      final asked = turn.reply?.planSetup;
+      if (asked == null) {
+        // 질문 글은 서버가 읽는다. 값을 보내지 않는 예전 서버에서는 카드를 열 수 없다.
+        throw const ApiError(
+          '서버가 계획 카드에 넣을 값을 보내지 않았어요. 서버를 최신 버전으로 올린 뒤 다시 시도해 주세요.',
+        );
+      }
       turn.planRetry = true;
       final catalog = await widget.api.catalog();
       turn.planRetry = false;
-      turn.plan = ChatPlanSetup.from(
-        turn.question,
-        catalog,
-        planInputs,
-        dayInSeoul(),
-        goals: turn.reply?.planGoals,
-        goalMinutes: turn.reply?.planGoalMinutes,
-      );
+      turn.plan = ChatPlanSetup.from(asked, catalog, planInputs, dayInSeoul());
     } catch (e) {
       turn.planError = e is ApiError ? e.message : '과목 목록을 불러오지 못했어요.';
     } finally {
