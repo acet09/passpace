@@ -280,8 +280,17 @@ class ChatAssistantTest {
         assertThat(ChatAssistant.GOAL_NAMES).containsExactlyInAnyOrderElementsOf(
                 com.passpace.controller.MultiGoalPlannerController.supportedGoalNames());
         String facts = ChatAssistant.facts(TODAY, null);
-        assertThat(facts).contains("- 산업안전기사 필기: 산업재해 예방 및 안전보건교육(7.6시간)");
+        // [12-07] 산업안전기사·전산회계는 IT 자격증이 아니라 대상에서 뺐다
+        assertThat(facts).doesNotContain("산업안전기사", "전산회계");
         assertThat(facts).contains("- 컴퓨터활용능력 2급 필기: 컴퓨터 일반(12.5시간), 스프레드시트 일반(12.5시간)");
+        // [12-05] IT 자격증 11종 (시험 18개 추가 → 모두 32개), [12-07] 비IT 4개 뺌 → 28개
+        // [12-07] 리눅스마스터 2급 1차·2차 추가 → 30개
+        assertThat(ChatAssistant.GOAL_NAMES).hasSize(32).contains("리눅스마스터 1급 1차", "리눅스마스터 1급 2차", "정보보안기사 필기", "정보처리산업기사 실기", "리눅스마스터 2급 1차", "리눅스마스터 2급 2차",
+                "리눅스마스터 2급", "SQLP", "ADP 필기", "ADP 실기", "DAsP", "AWS SAA");
+        assertThat(facts).contains("- SQLP: 데이터 모델링의 이해(8.3시간), SQL 기본 및 활용(16.5시간), "
+                + "SQL 고급 활용 및 튜닝(57.8시간) / 임시 목표일 2027-03-06");
+        assertThat(facts).contains("- AWS SAA: 보안 아키텍처 설계(13.1시간)");
+        assertThat(facts).contains("AWS SAA는 원하는 날짜에 예약해 보는 시험");
         assertThat(facts).contains("- 빅데이터분석기사 실기: 빅데이터 분석 실무(58시간) / 임시 목표일 2027-06-20");
         assertThat(facts).contains("- 컴퓨터활용능력 2급 실기: 스프레드시트 실무(36시간) / 컴퓨터활용능력은 상시시험");
     }
@@ -344,16 +353,16 @@ class ChatAssistantTest {
 
     @Test
     void 카드를_열_때_자격증마다_말한_시간은_모든_시험에_있을_때만_받는다() throws Exception {
-        String goals = "\"planGoals\":[\"SQLD\",\"산업안전기사 필기\"]";
+        String goals = "\"planGoals\":[\"SQLD\",\"빅데이터분석기사 필기\"]";
         Result r = parse("{\"intent\":\"OPEN_PLAN_CARD\",\"answer\":\"\"," + goals + ",\"planGoalMinutes\":["
-                + "{\"goal\":\"SQLD\",\"minutes\":60},{\"goal\":\"산업안전기사 필기\",\"minutes\":120},"
+                + "{\"goal\":\"SQLD\",\"minutes\":60},{\"goal\":\"빅데이터분석기사 필기\",\"minutes\":120},"
                 + "{\"goal\":\"ADsP\",\"minutes\":60}]}", null).orElseThrow();
-        assertThat(r.goalMinutes()).containsOnly(Map.entry("SQLD", 60), Map.entry("산업안전기사 필기", 120));
+        assertThat(r.goalMinutes()).containsOnly(Map.entry("SQLD", 60), Map.entry("빅데이터분석기사 필기", 120));
         // 일부만 있거나, 범위 밖이거나, 시험이 하나면 쓰지 않는다 (하루 총 시간으로 읽을 수 있게)
         assertThat(parse("{\"intent\":\"OPEN_PLAN_CARD\",\"answer\":\"\"," + goals
                 + ",\"planGoalMinutes\":[{\"goal\":\"SQLD\",\"minutes\":60}]}", null).orElseThrow().goalMinutes()).isEmpty();
         assertThat(parse("{\"intent\":\"OPEN_PLAN_CARD\",\"answer\":\"\"," + goals + ",\"planGoalMinutes\":["
-                + "{\"goal\":\"SQLD\",\"minutes\":5},{\"goal\":\"산업안전기사 필기\",\"minutes\":120}]}", null)
+                + "{\"goal\":\"SQLD\",\"minutes\":5},{\"goal\":\"빅데이터분석기사 필기\",\"minutes\":120}]}", null)
                 .orElseThrow().goalMinutes()).isEmpty();
         assertThat(parse("{\"intent\":\"OPEN_PLAN_CARD\",\"answer\":\"\",\"planGoals\":[\"SQLD\"],"
                 + "\"planGoalMinutes\":[{\"goal\":\"SQLD\",\"minutes\":60}]}", null).orElseThrow().goalMinutes()).isEmpty();

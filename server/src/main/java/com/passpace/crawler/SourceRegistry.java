@@ -48,8 +48,7 @@ public class SourceRegistry {
             // [11-14] 컴활 1급·ADsP
             "컴활 1급 합격 후기", "컴활 1급 필기 합격", "컴활 1급 실기 합격", "컴퓨터활용능력 1급 독학",
             "ADsP 합격 후기", "ADsP 독학 합격", "ADsP 비전공 합격",
-            // [11-26] 산업안전기사·컴활 2급
-            "산업안전기사 합격 후기", "산업안전기사 필기 합격", "산업안전기사 실기 합격", "산안기 독학 합격",
+            // [11-26] 컴활 2급 ([12-07] 산업안전기사는 IT 아님 → 뺐다)
             "컴활 2급 합격 후기", "컴활 2급 필기 합격", "컴활 2급 실기 합격", "컴퓨터활용능력 2급 독학");
 
     /** 기본 velog 검색어 (검색어 1개 = 최근 글 약 20개). 연도·회차·필기/실기·전공·공부 방식 조합 */
@@ -64,8 +63,7 @@ public class SourceRegistry {
             // [11-14] 컴활 1급·ADsP
             "컴활 1급 합격", "컴활 1급 실기 후기", "컴활 1급 필기 후기", "컴퓨터활용능력 1급",
             "ADsP 합격", "ADsP 후기", "ADsP 독학", "ADsP 2026", "데이터분석 준전문가",
-            // [11-26] 산업안전기사·컴활 2급
-            "산업안전기사 합격", "산업안전기사 필기 후기", "산업안전기사 실기 후기", "산안기 합격",
+            // [11-26] 컴활 2급 ([12-07] 산업안전기사는 IT 아님 → 뺐다)
             "컴활 2급 합격", "컴활 2급 필기 후기", "컴활 2급 실기 후기", "컴퓨터활용능력 2급");
 
     /** [11-14] 이번에 새로 넣은 기본 검색어 (이미 파일이 있는 PC 에도 서버 시작 시 한 번만 추가) */
@@ -78,45 +76,34 @@ public class SourceRegistry {
     /** 한 번 적용 표시 파일: 있으면 위 새 기본값을 다시 넣지 않는다 (관리자가 지운 검색어가 되살아나지 않게) */
     static final String DEFAULTS_DONE_FILE = ".defaults-2026-11.done";
 
-    /** [11-26] 산업안전기사·컴활 2급 기본 검색어 (이미 파일이 있는 PC 에도 서버 시작 시 한 번만 추가) */
+    /** [11-26] 컴활 2급 기본 검색어 ([12-07] 산업안전기사 뺌) (이미 파일이 있는 PC 에도 서버 시작 시 한 번만 추가) */
     static final List<String> NEW_VELOG_KEYWORDS_2026_11B = List.of(
-            "산업안전기사 합격", "산업안전기사 필기 후기", "산업안전기사 실기 후기", "산안기 합격",
             "컴활 2급 합격", "컴활 2급 필기 후기", "컴활 2급 실기 후기", "컴퓨터활용능력 2급");
     static final List<String> NEW_TISTORY_KEYWORDS_2026_11B = List.of(
-            "산업안전기사 합격 후기", "산업안전기사 필기 합격", "산업안전기사 실기 합격", "산안기 독학 합격",
             "컴활 2급 합격 후기", "컴활 2급 필기 합격", "컴활 2급 실기 합격", "컴퓨터활용능력 2급 독학");
     static final List<String> NEW_NAVER_KEYWORDS_2026_11B = List.of(
-            "산업안전기사 합격 후기", "산업안전기사 공부시간", "산업안전기사 비전공 합격",
             "컴활 2급 합격 후기", "컴활 2급 공부시간", "컴활 2급 독학 합격");
     static final String DEFAULTS_DONE_FILE_B = ".defaults-2026-11b.done";
 
-    /** [11-26] 빅분기·전산회계 1·2급 기본 검색어 (기존 PC 에 한 번만 추가, 표시 파일 .defaults-2026-11c.done) */
+    /** [11-26] 빅분기 기본 검색어 ([12-07] 전산회계 뺌) (기존 PC 에 한 번만 추가, 표시 파일 .defaults-2026-11c.done) */
     static final List<String> NEW_VELOG_KEYWORDS_2026_11C = List.of(
-            "빅데이터분석기사 합격", "빅데이터분석기사 필기 후기", "빅데이터분석기사 실기 후기", "빅분기 합격",
-            "전산회계 1급 합격", "전산회계 2급 합격", "전산회계 1급 후기", "전산회계 2급 후기");
+            "빅데이터분석기사 합격", "빅데이터분석기사 필기 후기", "빅데이터분석기사 실기 후기", "빅분기 합격");
     static final List<String> NEW_TISTORY_KEYWORDS_2026_11C = List.of(
-            "빅데이터분석기사 합격 후기", "빅분기 필기 합격", "빅분기 실기 합격",
-            "전산회계 1급 합격 후기", "전산회계 2급 합격 후기", "전산회계 독학 합격");
+            "빅데이터분석기사 합격 후기", "빅분기 필기 합격", "빅분기 실기 합격");
     static final List<String> NEW_NAVER_KEYWORDS_2026_11C = List.of(
-            "빅데이터분석기사 합격 후기", "빅분기 공부시간", "빅분기 실기 합격",
-            "전산회계 1급 합격 후기", "전산회계 2급 합격 후기", "전산회계 공부시간");
+            "빅데이터분석기사 합격 후기", "빅분기 공부시간", "빅분기 실기 합격");
     static final String DEFAULTS_DONE_FILE_C = ".defaults-2026-11c.done";
 
     /**
      * [11-30] 새 5종 네이버 검색어 보강 — 11-25 측정(검색어 9개)과 같은 꼬리말로 맞춤.
      * 네이버 검색은 검색어 1개에 약 1,100건까지만 주므로 검색어 수가 곧 모을 수 있는 글 수다.
-     * 전산회계는 필기·실기 구분이 없어 필기/실기 꼬리말 대신 독학·수기·공부시간만 붙인다.
      * 기존 PC 에도 서버 시작 시 없는 것만 한 번 추가 (표시 파일 .defaults-2026-11d.done)
      */
     static final List<String> NEW_NAVER_KEYWORDS_2026_11D = List.of(
-            "산업안전기사 필기 합격 후기", "산업안전기사 실기 합격 후기", "산업안전기사 필기 후기",
-            "산업안전기사 실기 후기", "산업안전기사 독학 합격", "산업안전기사 합격 수기",
             "컴활 2급 필기 합격 후기", "컴활 2급 실기 합격 후기", "컴활 2급 필기 후기",
             "컴활 2급 실기 후기", "컴활 2급 합격 수기", "컴퓨터활용능력 2급 합격 후기",
             "빅데이터분석기사 필기 합격 후기", "빅데이터분석기사 실기 합격 후기", "빅데이터분석기사 필기 후기",
-            "빅데이터분석기사 실기 후기", "빅데이터분석기사 독학 합격", "빅데이터분석기사 합격 수기",
-            "전산회계 1급 독학 합격", "전산회계 1급 합격 수기", "전산회계 1급 공부시간",
-            "전산회계 2급 독학 합격", "전산회계 2급 합격 수기", "전산회계 2급 공부시간");
+            "빅데이터분석기사 실기 후기", "빅데이터분석기사 독학 합격", "빅데이터분석기사 합격 수기");
     static final String DEFAULTS_DONE_FILE_D = ".defaults-2026-11d.done";
 
     /**
@@ -164,6 +151,20 @@ public class SourceRegistry {
             "ADP 합격 수기", "ADP 필기 합격 후기", "ADP 실기 합격 후기", "ADP 필기 후기", "ADP 실기 후기", "DAsP 합격 후기", "DAsP 공부시간", "DAsP 비전공 합격",
             "DAsP 독학 합격", "DAsP 합격 수기", "AWS SAA 합격 후기", "AWS SAA 공부시간", "AWS SAA 비전공 합격", "AWS SAA 독학 합격", "AWS SAA 합격 수기");
     static final String DEFAULTS_DONE_FILE_12B = ".defaults-2026-12b.done";
+
+    /**
+     * [12-07] 리눅스마스터 1급 검색어 (1차 필기·2차 실기 공부시간 자료를 모아 1급 학습계획을 켜기 위해).
+     * 기존 PC 에도 서버 시작 시 없는 것만 한 번 추가 (표시 파일 .defaults-2026-12c.done)
+     */
+    static final List<String> NEW_VELOG_KEYWORDS_2026_12C = List.of(
+            "리눅스마스터 1급 합격", "리눅스마스터 1급 후기");
+    static final List<String> NEW_TISTORY_KEYWORDS_2026_12C = List.of(
+            "리눅스마스터 1급 합격 후기", "리눅스마스터 1급 독학 합격", "리눅스마스터 1급 1차 합격", "리눅스마스터 1급 2차 합격");
+    static final List<String> NEW_NAVER_KEYWORDS_2026_12C = List.of(
+            "리눅스마스터 1급 합격 후기", "리눅스마스터 1급 공부시간", "리눅스마스터 1급 비전공 합격", "리눅스마스터 1급 독학 합격",
+            "리눅스마스터 1급 합격 수기", "리눅스마스터 1급 1차 합격 후기", "리눅스마스터 1급 2차 합격 후기",
+            "리눅스마스터 1급 필기 후기", "리눅스마스터 1급 실기 후기");
+    static final String DEFAULTS_DONE_FILE_12C = ".defaults-2026-12c.done";
 
     // ---------------- [11-14] 네이버 검색 API 검색어 ----------------
     static final String NAVER_KEYWORD_FILE = "naver_keywords.txt";
@@ -215,6 +216,7 @@ public class SourceRegistry {
             applyNewDefaultsOnce(dir, firstListing);
             applyNewDefaultsOnce12A(dir);
             initNaverKeywords(dir);
+            dropOutOfScope();
             log.info("수집 범위: 목록 {}개, 글 주소 {}개 ({})", listings.size(), seeds.size(), dir);
         } catch (IOException e) {
             log.warn("수집 범위 파일을 준비하지 못했습니다: {}", e.getMessage());
@@ -251,6 +253,27 @@ public class SourceRegistry {
                 StandardCharsets.UTF_8);
     }
 
+    /** [12-07] IT 자격증이 아니라 대상에서 뺀 자격증(산업안전기사·전산회계 1·2급)의 검색어 */
+    static final java.util.regex.Pattern OUT_OF_SCOPE = java.util.regex.Pattern.compile("산업\\s*안전|산안기|전산\\s*회계");
+
+    /** [12-07] 기존 PC 의 검색어·목록 파일에 남은 대상 밖 검색어를 서버 시작 때마다 지운다 (관리자가 다시 넣어도 다음 시작 때 빠진다) */
+    private void dropOutOfScope() throws IOException {
+        if (listings.removeIf(SourceRegistry::outOfScope)) save(listingFile, listingHeader, listings);
+        if (tistoryKeywords.removeIf(SourceRegistry::outOfScope)) save(tistoryKeywordFile, tistoryKeywordHeader, tistoryKeywords);
+        if (naverKeywords.removeIf(SourceRegistry::outOfScope)) save(naverKeywordFile, naverKeywordHeader, naverKeywords);
+    }
+
+    /** 목록 주소는 검색어가 %인코딩되어 있을 수 있어 풀어서 본다 (풀 수 없는 주소는 그대로) */
+    static boolean outOfScope(String entry) {
+        String text = entry;
+        try {
+            text = java.net.URLDecoder.decode(entry.replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ignored) {
+            // 잘못된 % 표기 → 원문으로 본다
+        }
+        return OUT_OF_SCOPE.matcher(text).find();
+    }
+
     /** [11-14] 네이버 검색어: 처음 실행 시 resources/collect/naver_keywords.txt 를 data-dir 로 복사 */
     private void initNaverKeywords(Path dir) throws IOException {
         naverKeywordFile = dir.resolve(NAVER_KEYWORD_FILE);
@@ -260,6 +283,22 @@ public class SourceRegistry {
         applyNewDefaultsOnceC(dir);
         applyNewDefaultsOnceD(dir);
         applyNewDefaultsOnce12B(dir);
+        applyNewDefaultsOnce12C(dir);
+    }
+
+    /** [12-07] 리눅스마스터 1급 검색어를 velog·티스토리·네이버 파일에 없는 것만 한 번 추가 (처음 설치 PC 에도 적용) */
+    private void applyNewDefaultsOnce12C(Path dir) throws IOException {
+        Path done = dir.resolve(DEFAULTS_DONE_FILE_12C);
+        if (Files.exists(done)) return;
+        boolean v = false, t = false, n = false;
+        for (String k : NEW_VELOG_KEYWORDS_2026_12C) v |= listings.add(VELOG_SEARCH + k);
+        for (String k : NEW_TISTORY_KEYWORDS_2026_12C) t |= tistoryKeywords.add(k);
+        for (String k : NEW_NAVER_KEYWORDS_2026_12C) n |= naverKeywords.add(k);
+        if (v) save(listingFile, listingHeader, listings);
+        if (t) save(tistoryKeywordFile, tistoryKeywordHeader, tistoryKeywords);
+        if (n) save(naverKeywordFile, naverKeywordHeader, naverKeywords);
+        Files.writeString(done, "# 2026-12-07 리눅스마스터 1급 검색어를 한 번 추가함. 지우면 서버 시작 시 다시 추가\n",
+                StandardCharsets.UTF_8);
     }
 
     /** [12-03] IT 자격증 11종 검색어를 velog·티스토리·네이버 파일에 없는 것만 한 번 추가 (처음 설치 PC 에도 적용) */
@@ -288,7 +327,7 @@ public class SourceRegistry {
                 StandardCharsets.UTF_8);
     }
 
-    /** [11-26] 빅분기·전산회계 검색어를 velog·티스토리·네이버 파일에 없는 것만 한 번 추가 (처음 설치 PC 에도 적용) */
+    /** [11-26] 빅분기 검색어를 velog·티스토리·네이버 파일에 없는 것만 한 번 추가 (처음 설치 PC 에도 적용) */
     private void applyNewDefaultsOnceC(Path dir) throws IOException {
         Path done = dir.resolve(DEFAULTS_DONE_FILE_C);
         if (Files.exists(done)) return;
@@ -299,11 +338,11 @@ public class SourceRegistry {
         if (v) save(listingFile, listingHeader, listings);
         if (t) save(tistoryKeywordFile, tistoryKeywordHeader, tistoryKeywords);
         if (n) save(naverKeywordFile, naverKeywordHeader, naverKeywords);
-        Files.writeString(done, "# 2026-11-26 기본 검색어(빅분기·전산회계)를 한 번 추가함. 지우면 서버 시작 시 다시 추가\n",
+        Files.writeString(done, "# 2026-11-26 기본 검색어(빅분기)를 한 번 추가함. 지우면 서버 시작 시 다시 추가\n",
                 StandardCharsets.UTF_8);
     }
 
-    /** [11-26] 산업안전기사·컴활 2급 검색어를 velog·티스토리·네이버 파일에 없는 것만 한 번 추가 (표시 파일 .defaults-2026-11b.done) */
+    /** [11-26] 컴활 2급 검색어를 velog·티스토리·네이버 파일에 없는 것만 한 번 추가 (표시 파일 .defaults-2026-11b.done) */
     private void applyNewDefaultsOnceB(Path dir) throws IOException {
         Path done = dir.resolve(DEFAULTS_DONE_FILE_B);
         if (Files.exists(done)) return;
@@ -314,12 +353,12 @@ public class SourceRegistry {
         if (v) save(listingFile, listingHeader, listings);
         if (t) save(tistoryKeywordFile, tistoryKeywordHeader, tistoryKeywords);
         if (n) save(naverKeywordFile, naverKeywordHeader, naverKeywords);
-        Files.writeString(done, "# 2026-11-26 기본 검색어(산업안전기사·컴활 2급)를 한 번 추가함. 지우면 서버 시작 시 다시 추가\n",
+        Files.writeString(done, "# 2026-11-26 기본 검색어(컴활 2급)를 한 번 추가함. 지우면 서버 시작 시 다시 추가\n",
                 StandardCharsets.UTF_8);
     }
 
     public synchronized List<String> naverKeywords() {
-        return List.copyOf(naverKeywords);
+        return CollectFocus.keywords(List.copyOf(naverKeywords));
     }
 
     /** [11-14] 네이버 검색어 1개 추가 (티스토리 검색어 추가와 같은 모양) */
@@ -368,16 +407,17 @@ public class SourceRegistry {
         Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
+    // [12-07] 아래 4개는 CollectFocus(수집 대상 제한)가 켜져 있으면 대상 자격증 것만 돌려준다. 파일 내용은 그대로
     public synchronized List<String> listings() {
-        return List.copyOf(listings);
+        return CollectFocus.listings(List.copyOf(listings));
     }
 
     public synchronized List<String> seeds() {
-        return List.copyOf(seeds);
+        return CollectFocus.active() ? List.of() : List.copyOf(seeds);
     }
 
     public synchronized List<String> tistoryKeywords() {
-        return List.copyOf(tistoryKeywords);
+        return CollectFocus.keywords(List.copyOf(tistoryKeywords));
     }
 
     /** 티스토리 검색어 1개 추가 */

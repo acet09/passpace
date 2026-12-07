@@ -1,6 +1,7 @@
 -- =====================================================================
--- 01_schema.sql : PASS PACE 데이터베이스와 표 20개를 만든다
+-- 01_schema.sql : PASS PACE 데이터베이스와 표 21개를 만든다
 --   팀 공용 DB(2026-12-05)의 실제 구조를 그대로 뽑은 파일이다.
+--   [12-06] REVIEW_LLM_EXTRACTIONS(후기 LLM 정제 기록) 추가 = db/03_llm_extraction.sql 과 같은 구조.
 --   보통은 실행할 필요가 없다: 서버를 켜면 DB 가 비어 있을 때 이 파일과 02_data.sql 을 자동으로 넣는다.
 --   자동으로 안 될 때만 직접 실행한다: 01_schema.sql → 02_data.sql 순서.
 --   주의: 다시 실행하면 표를 모두 지우고 새로 만든다 (데이터도 지워진다).
@@ -282,6 +283,30 @@ CREATE TABLE `PASS_REVIEWS` (
   CONSTRAINT `fk_pass_reviews_source` FOREIGN KEY (`source_id`) REFERENCES `DATA_SOURCES` (`source_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=120985 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `REVIEW_LLM_EXTRACTIONS`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `REVIEW_LLM_EXTRACTIONS` (
+  `review_id` bigint(20) NOT NULL COMMENT '후기 (PASS_REVIEWS)',
+  `result` varchar(20) NOT NULL COMMENT 'APPLIED 반영 / NOT_REVIEW 개인 후기 아님(제외) / FALLBACK 규칙 값 유지 / NO_BODY 본문 없음',
+  `model` varchar(60) DEFAULT NULL COMMENT '최종으로 쓴 모델',
+  `rechecked_yn` char(1) NOT NULL DEFAULT 'N' COMMENT 'Y = 상위 모델로 다시 봄',
+  `personal_review_yn` char(1) DEFAULT NULL COMMENT 'LLM 이 본 개인 응시 후기 여부',
+  `input_tokens` int(11) NOT NULL DEFAULT 0 COMMENT '입력 토큰 (재처리 포함 합)',
+  `output_tokens` int(11) NOT NULL DEFAULT 0 COMMENT '출력 토큰 (재처리 포함 합)',
+  `issue_count` int(11) NOT NULL DEFAULT 0 COMMENT 'Java 검증에서 버린 값 수',
+  `note` varchar(500) DEFAULT NULL COMMENT '버린 값 이유 또는 실패 이유 (원문 아님)',
+  `extra_json` longtext DEFAULT NULL COMMENT '학습 방식·과목별 공부법 (JSON, LLM 요약·본문 대조 통과분)',
+  `processed_at` datetime NOT NULL DEFAULT current_timestamp() COMMENT '처리 시각',
+  PRIMARY KEY (`review_id`),
+  KEY `IX_RLE_RESULT` (`result`),
+  CONSTRAINT `fk_rle_review` FOREIGN KEY (`review_id`) REFERENCES `PASS_REVIEWS` (`review_id`) ON DELETE CASCADE,
+  CONSTRAINT `ck_rle_result` CHECK (`result` in ('APPLIED','NOT_REVIEW','FALLBACK','NO_BODY')),
+  CONSTRAINT `ck_rle_rechecked` CHECK (`rechecked_yn` in ('Y','N')),
+  CONSTRAINT `ck_rle_personal` CHECK (`personal_review_yn` is null or `personal_review_yn` in ('Y','N'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='후기 LLM 보정 처리 기록';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
 DROP TABLE IF EXISTS `REVIEW_SUBJECT_MENTIONS`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;

@@ -19,6 +19,9 @@ class StudyTimerNotifications extends ChangeNotifier {
   /// [12-03] 배정 시간에 도달하는 측정 시간(없으면 null)과 배정 분 → 그 순간에 알림을 보낸다.
   Duration? _goal;
   int _goalMinutes = 0;
+
+  /// [12-05] 목표를 걸어 둔 적이 있는가 → 기록을 저장하거나 초기화하면 "배정 시간 도달" 알림을 지운다.
+  bool _goalArmed = false;
   Future<void> _pending = Future.value();
   final _retired = <String>{};
   StudyTimerNotifications({MethodChannel? channel})
@@ -98,6 +101,14 @@ class StudyTimerNotifications extends ChangeNotifier {
     final signature =
         '${timer.phase.name}:${timer.task?.id}:${timer.task?.name}:${_goal?.inMinutes}';
     final sameTimer = identical(timer, _timer);
+    if (_goalArmed &&
+        (timer.phase == StudyTimerPhase.saved ||
+            timer.phase == StudyTimerPhase.idle)) {
+      _goalArmed = false;
+      _pending = _pending
+          .then((_) => channel.invokeMethod<void>('dismissGoal'))
+          .catchError((Object _) {});
+    }
     final changedTask = sameTimer && timer.task?.id != _taskId;
     if (!sameTimer || !visible || changedTask) {
       if (_owner case final owner?) _retired.add(owner);
@@ -134,6 +145,7 @@ class StudyTimerNotifications extends ChangeNotifier {
                 ? null
                 : '알림 권한이 꺼져 있어요. 알림 설정에서 허용하면 진행 시간을 알림창에서도 볼 수 있어요.',
           );
+          if (_goal != null) _goalArmed = true;
           await channel.invokeMethod<void>('start', {
             'owner': owner,
             'subject': timer.task?.name ?? '과목 연결 없음',

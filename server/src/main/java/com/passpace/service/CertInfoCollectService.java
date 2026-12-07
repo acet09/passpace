@@ -10,8 +10,6 @@ import com.passpace.constant.ExamType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -26,7 +24,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -38,13 +35,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * [11-26] 자격증 정보 메뉴 값 수집 (관리자 실행). 수집이 되는 값만 덮어쓰고, 안 되는 값은 db/02_seed.sql 의 고정값을 그대로 둔다.
+ * [11-26] 자격증 정보 메뉴 값 수집 (관리자 실행). 수집이 되는 값만 덮어쓰고, 안 되는 값은 DB 에 넣어 둔 고정값을 그대로 둔다.
  *
- *  1) 큐넷 국가자격 종목별 자격정보 API(15003003) "취득방법" → 검정방법(문항 수·시간)·합격기준  [정보처리기사, 산업안전기사]
- *  2) 큐넷 연도별 회별 합격률 API(15089380, 기사 grdCd=30) → EXAM_ROUNDS 접수자·합격자·합격률 (최근 3년 + 올해) [정보처리기사, 산업안전기사]
- *  3) 국가자격 시험일정 API(15074408) → 산업안전기사(jmCd 1431) 회차 일정 (정보처리기사는 기존 시험일정 수집이 담당)
+ *  1) 큐넷 국가자격 종목별 자격정보 API(15003003) "취득방법" → 검정방법(문항 수·시간)·합격기준  [큐넷 종목 (QNET_JMCD)]
+ *  2) 큐넷 연도별 회별 합격률 API(15089380) → EXAM_ROUNDS 접수자·합격자·합격률 (최근 3년 + 올해) [큐넷 종목]
+ *  3) 국가자격 시험일정 API(15074408) → 큐넷 종목 회차 일정 (지금 쓰는 자격증 없음: 정보처리기사는 기존 시험일정 수집이 담당,
+ *     산업안전기사는 [12-07] IT 자격증이 아니라 대상에서 뺐다)
  *  4) 데이터 자격검정 시험 정보 API(15062838, SQLD 일정과 같은 파일) → 빅데이터분석기사 필기·실기 일정
- *  수집 안 됨 → 고정값 유지: 응시료(큐넷 수수료 화면이 검색 후 클릭해야 나옴), SQLD·ADsP·컴활·전산회계(공공 API 없음)
+ *  수집 안 됨 → 고정값 유지: 응시료(큐넷 수수료 화면이 검색 후 클릭해야 나옴), SQLD·ADsP·컴활(공공 API 없음)
  *  [11-29] 수집값 우선: 시험 정보는 수집한 칸만 덮어쓰고, 합격률은 수집 행이 있으면
  *          화면이 고정값(DATA_SOURCES 9) 행을 숨긴다. 수집이 고정값 행을 갱신하면 출처를 비운다
  *
@@ -61,7 +59,6 @@ public class CertInfoCollectService {
 
     static {
         QNET_JMCD.put("1320", "1320");     // 정보처리기사
-        QNET_JMCD.put("SAFETY", "1431");   // 산업안전기사
         // [12-05] IT 자격증 추가분 (2026-12-03 합격률 API 응답으로 종목코드 확인)
         QNET_JMCD.put("INFOIND", "2290");    // 정보처리산업기사
         QNET_JMCD.put("OFFICEIND", "2193");  // 사무자동화산업기사
@@ -115,6 +112,8 @@ public class CertInfoCollectService {
         PQI_ITEMS.put("DASP", new String[]{"478", "준전문가"});      // 데이터아키텍처
         PQI_ITEMS.put("NETADMIN2", new String[]{"351", "2급"});     // 네트워크관리사
         PQI_ITEMS.put("LINUX2", new String[]{"433", "2급"});        // 리눅스마스터
+        // [12-07] 리눅스마스터 1급: 같은 화면의 "1급(공인)" 줄 (2026-12-07 확인). 1차·2차 구분 없는 연도별 최종 취득률이다
+        PQI_ITEMS.put("LINUX1", new String[]{"433", "1급"});
     }
 
     public CertInfoCollectService(JdbcTemplate jdbc, DataGoKrExamClient scheduleClient, ExamRoundRepository examRounds,
@@ -144,7 +143,7 @@ public class CertInfoCollectService {
         for (Map.Entry<String, String> e : QNET_JMCD.entrySet()) {
             Long certId = certId(e.getKey());
             if (certId == null) {
-                out.add(e.getKey() + ": CERTIFICATIONS 에 없음 (db/02_seed.sql 실행 필요) → 건너뜀");
+                out.add(e.getKey() + ": CERTIFICATIONS 에 없음 (자격증 기준 데이터 등록 필요) → 건너뜀");
                 continue;
             }
             out.add(step(() -> collectQualInfo(certId, e.getKey(), e.getValue())));
@@ -154,8 +153,6 @@ public class CertInfoCollectService {
         // [12-03] 컴활 1·2급 · 빅데이터분석기사(통계연보), SQLD · ADsP(민간자격정보서비스) 연도별 합격률
         out.add(step(this::collectYearbookRates));
         out.addAll(collectPqiRates());
-        Long safety = certId("SAFETY");
-        if (safety != null) out.add(step(() -> collectSchedule(safety, "SAFETY", QNET_JMCD.get("SAFETY"))));
         Long bigdata = certId("BIGDATA");
         if (bigdata != null) out.add(step(() -> collectBigDataSchedule(bigdata)));
         out.add("고정값 유지: 큐넷 종목이 아닌 자격증의 응시료, SQLD·ADsP·컴활 1·2급·빅분기의 검정방법·합격기준 (공식 수집 경로 없음). 합격률은 위 수집 결과 참고");
@@ -424,7 +421,7 @@ public class CertInfoCollectService {
     }
 
     // ---------------------------------------------------------------------
-    // 3) 산업안전기사 시험일정
+    // 3) 큐넷 종목 시험일정 (산업안전기사가 쓰던 경로. [12-07] 산업안전기사를 대상에서 빼 지금은 부르는 곳이 없다)
 
     String collectSchedule(long certId, String code, String jmCd) {
         int year = LocalDate.now().getYear();
@@ -566,120 +563,5 @@ public class CertInfoCollectService {
             log.warn("수집 결과 파일 저장 실패: {}", e.getMessage());
         }
         lines.forEach(l -> log.info("자격증 정보 수집: {}", l));
-    }
-
-    /**
-     * [12-03] 추가 후보 자격증의 일정·자격정보 API 조회 시험. DB 에 쓰지 않는다.
-     * 실행: collect-data/certinfo/apicheck.txt 파일(내용 무관) → 결과 apicheck-result.txt
-     */
-    synchronized void apiCheck() {
-        List<String> out = new ArrayList<>();
-        out.add("# 후보 자격증 API 조회 시험 " + LocalDateTime.now());
-        if (serviceKey.isEmpty()) out.add("공공데이터 인증키 없음");
-        List<String> names = List.of("정보처리산업기사", "사무자동화산업기사", "웹디자인개발기능사", "컴퓨터그래픽기능사", "정보처리기능사", "정보보안기사");
-        Map<String, String> found = new LinkedHashMap<>();
-        int now = LocalDate.now().getYear();
-        for (String grd : List.of("30", "31", "32", "33", "40", "41", "42", "43", "50")) {
-            try {
-                String xml = get(PASS_RATE_URL + "?serviceKey=" + key() + "&baseYY=" + (now - 1) + "&grdCd=" + grd + "&numOfRows=3000");
-                Matcher it = Pattern.compile("<item>(.*?)</item>", Pattern.DOTALL).matcher(xml);
-                int n = 0;
-                String grdNm = "";
-                Map<String, Integer> rows = new LinkedHashMap<>();
-                while (it.find()) {
-                    Map<String, String> f = new LinkedHashMap<>();
-                    Matcher kv = Pattern.compile("<(\\w+)>([^<]*)</\\1>").matcher(it.group(1));
-                    while (kv.find()) f.put(kv.group(1), kv.group(2).trim());
-                    n++;
-                    grdNm = f.getOrDefault("grdNm", grdNm);
-                    String nm = f.getOrDefault("jmFldNm", "");
-                    if (names.contains(nm) && f.get("jmCd") != null) {
-                        found.put(nm, f.get("jmCd"));
-                        rows.merge(nm + "(" + f.get("jmCd") + ")", 1, Integer::sum);
-                    }
-                }
-                out.add("합격률 API " + (now - 1) + "년 grdCd=" + grd + ": " + n + "행 " + grdNm + (rows.isEmpty() ? "" : " / 후보 " + rows));
-            } catch (Exception e) {
-                out.add("합격률 API grdCd=" + grd + ": 실패 " + e.getClass().getSimpleName());
-            }
-        }
-        found.putIfAbsent("정보처리산업기사", "2290");
-        found.putIfAbsent("사무자동화산업기사", "2193");
-        for (Map.Entry<String, String> e : found.entrySet()) {
-            String label = e.getKey() + "(" + e.getValue() + ")";
-            try {
-                String xml = get(INFO_URL + "?serviceKey=" + key() + "&jmCd=" + e.getValue());
-                Files.createDirectories(dir.resolve("raw"));
-                Files.writeString(dir.resolve("raw").resolve("apicheck_info_" + e.getValue() + ".xml"), xml, StandardCharsets.UTF_8);
-                int items = xml.split("<item>", -1).length - 1;
-                out.add(label + " 자격정보: " + xml.length() + "자, 항목 " + items + "개, 검정방법 " + xml.contains("검정방법") + ", 합격기준 " + xml.contains("합격기준"));
-            } catch (Exception ex) {
-                out.add(label + " 자격정보: 실패 " + ex.getClass().getSimpleName());
-            }
-            for (int y = now; y <= now + 1; y++) {
-                try {
-                    List<ExamScheduleItem> items = scheduleClient.fetch(y, e.getValue());
-                    StringBuilder sb = new StringBuilder(label + " 일정 " + y + "년: " + items.size() + "건");
-                    for (ExamScheduleItem i : items)
-                        sb.append(" | ").append(i.roundNo()).append("회 ").append(i.examType()).append(" ").append(i.examStart());
-                    out.add(sb.toString());
-                } catch (Exception ex) {
-                    out.add(label + " 일정 " + y + "년: 실패 " + ex.getClass().getSimpleName());
-                }
-            }
-        }
-        try {
-            String raw = dataqSchedule.latestRawData();
-            if (raw == null) out.add("데이터 자격검정 API: 인증키 없음");
-            else {
-                Map<String, List<String>> byName = new java.util.TreeMap<>();
-                int total = 0;
-                for (JsonNode d : objectMapper.readTree(raw).path("data")) {
-                    total++;
-                    String day = d.path("시험일").asText("");
-                    if (day.compareTo(String.valueOf(now)) < 0) continue;
-                    byName.computeIfAbsent(d.path("시험명").asText("") + " / " + d.path("시험구분").asText(""), k -> new ArrayList<>())
-                            .add(d.path("회차").asText("") + "회 " + day);
-                }
-                out.add("데이터 자격검정 API: 전체 " + total + "행, " + now + "년 이후 시험명별 ↓");
-                byName.forEach((k, v) -> out.add("  " + k + ": " + v.size() + "건 " + v));
-            }
-        } catch (Exception ex) {
-            out.add("데이터 자격검정 API: 실패 " + ex.getClass().getSimpleName());
-        }
-        try {
-            Files.createDirectories(dir);
-            Files.write(dir.resolve("apicheck-result.txt"), out, StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            log.warn("API 조회 시험 결과 저장 실패: {}", ex.getMessage());
-        }
-    }
-
-    /** collect-data/certinfo/collect.txt 가 생기면 한 번 실행 (토큰 없이 실행하기 위함) */
-    @EventListener(ApplicationReadyEvent.class)
-    public void startTriggerWatcher() {
-        Thread w = new Thread(() -> {
-            Path trigger = dir.resolve("collect.txt");
-            while (true) {
-                try {
-                    Thread.sleep(10_000L);
-                    if (Files.exists(trigger)) {
-                        Files.move(trigger, trigger.resolveSibling("collect.done"), StandardCopyOption.REPLACE_EXISTING);
-                        collect();
-                    }
-                    Path check = dir.resolve("apicheck.txt");
-                    if (Files.exists(check)) {
-                        Files.move(check, check.resolveSibling("apicheck.done"), StandardCopyOption.REPLACE_EXISTING);
-                        apiCheck();
-                    }
-                } catch (InterruptedException e) {
-                    return;
-                } catch (Exception e) {
-                    log.warn("자격증 정보 수집 신호 처리 실패: {}", e.getMessage());
-                }
-            }
-        }, "certinfo-collect-trigger");
-        w.setDaemon(true);
-        w.start();
     }
 }

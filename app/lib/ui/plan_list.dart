@@ -3,12 +3,10 @@ import 'package:flutter/material.dart';
 import '../data/api.dart';
 import '../data/models.dart';
 import 'design.dart';
+import 'pace_colors.dart';
 import 'schedule_editor.dart';
 
-/// 계획을 저장할 때 묻는다: 바로 사용(true) · 목록에만 추가(false) · 취소(null).
-Future<bool?> askPlanSave(BuildContext context, PassApi api) async =>
-    (await askPlanSaveNamed(context, api))?.activate;
-
+/// 계획을 저장할 때 묻는다: 바로 사용 · 목록에만 추가 · 취소(null).
 /// [12-02] 저장 확인 + 계획 이름. 이름을 비워 두면 [suggested](자격증 이름)로 저장된다.
 /// 돌려주는 name 은 사용자가 직접 적었을 때만 값이 있다.
 Future<({bool activate, String? name})?> askPlanSaveNamed(
@@ -255,10 +253,28 @@ class _PlanListScreenState extends State<PlanListScreen> {
             ),
           ),
           subtitle: Padding(
-            padding: EdgeInsets.only(top: 6),
-            child: HelpText(
-              '${isoDay(plan.start)} ~ ${isoDay(plan.end)}\n'
-              '${plan.days}일 배정 · ${durationLabel(plan.totalMinutes)}',
+            padding: const EdgeInsets.only(top: 7),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (plan.active) ...[
+                  Builder(
+                    builder: (context) {
+                      final colors = PaceColors.of(context);
+                      return StatusTag(
+                        '사용 중',
+                        color: colors.onBrand,
+                        background: colors.brand,
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 5),
+                ],
+                HelpText('${isoDay(plan.start)} ~ ${isoDay(plan.end)}'),
+                HelpText(
+                  '${plan.days}일 배정 · ${durationLabel(plan.totalMinutes)}',
+                ),
+              ],
             ),
           ),
           trailing: PopupMenuButton<_PlanAction>(
@@ -329,7 +345,7 @@ class _PlanListScreenState extends State<PlanListScreen> {
                   for (final plan in active)
                     Material(
                       key: ValueKey('active-plan-card-${plan.id}'),
-                      color: pale,
+                      color: PaceColors.of(context).surface,
                       borderRadius: BorderRadius.circular(16),
                       clipBehavior: Clip.antiAlias,
                       child: _tile(plan),

@@ -4,8 +4,29 @@ spring:
     username: passpace
     password: 여기에_DB_비밀번호
 
+jwt:
+  secret: 여기에_Base64_32바이트_이상   # 필수 (없으면 서버가 안 뜬다). 만드는 법은 application.yml 의 jwt 주석 참고. 환경변수 JWT_SECRET 로 줘도 된다
+
 passpace:
   collect:
     data-go-kr-key: 여기에_공공데이터포털_Decoding_인증키
+    # [용성 · 12-06] 후기 LLM 정제를 돌릴 PC 에서만 (관리자 정제 탭). 아래 claude.api-key(상담용)와 따로 쓰는 키다.
+    #   없으면 규칙 판정만 쓴다. 환경변수 PASSPACE_COLLECT_LLM_API_KEY 로 줘도 된다
+    # llm:
+    #   enabled: true
+    #   api-key: 여기에_Claude_API_키
   claude:
     api-key: 여기에_Claude_API_키      # https://platform.claude.com 에서 발급 (sk-ant-...). 환경변수 ANTHROPIC_API_KEY 로 줘도 된다
+  # [용성 · 12-06] 이메일 인증을 켤 PC 에서만 (메일 계정은 이 파일에만, 커밋 금지)
+  # auth:
+  #   email-verify: true
+#
+# spring:
+#   mail:
+#     host: smtp.gmail.com          # 네이버: smtp.naver.com
+#     port: 587
+#     username: 보내는메일@gmail.com
+#     password: 앱_비밀번호_16자리    # 계정 비밀번호가 아니라 Google "앱 비밀번호"
+#     properties:
+#       mail.smtp.auth: true
+#       mail.smtp.starttls.enable: true

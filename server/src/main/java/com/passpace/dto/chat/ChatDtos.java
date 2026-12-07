@@ -110,6 +110,31 @@ public final class ChatDtos {
         }
     }
 
+    /**
+     * [12-05] 계획 카드를 열 때 넣어 둘 처음 값. 서버가 질문 글에서 읽은 것이고(ChatPlanQuestion), 말하지 않은 항목은 null.
+     * 앱은 이 값을 카드에 넣기만 한다 (질문 글을 직접 읽지 않는다).
+     *
+     * @param exams          카드를 열 시험 이름 (카탈로그의 certificationName)
+     * @param dailyMinutes   하루 총 공부시간(분). 자격증별 시간을 모두 읽었으면 그 합, 요일별 시간이면 가장 긴 요일의 시간
+     * @param examMinutes    시험 이름 → 그 시험의 하루 시간(분). 값이 있으면 자격증별 시간으로 연다
+     *                       (일부 시험만 들어 있으면 빠진 시험은 카드에서 묻는다)
+     * @param weekdays       공부 요일 (1=월 … 7=일)
+     * @param weekdayMinutes 요일("1"~"7") → 분. 값이 있으면 요일별 시간으로 연다
+     * @param startDate      공부 시작일 YYYY-MM-DD
+     * @param endDate        끝낼 날짜 YYYY-MM-DD
+     * @param budgetHours    "총 100시간"처럼 말한 전체 공부시간(시간)
+     */
+    public record PlanSetup(List<String> exams, Integer dailyMinutes, Map<String, Integer> examMinutes,
+                            List<Integer> weekdays, Map<String, Integer> weekdayMinutes,
+                            String startDate, String endDate, Integer budgetHours,
+                            Map<String, PlanPeriod> examPeriods) {
+        public PlanSetup(List<String> exams, Integer dailyMinutes, Map<String, Integer> examMinutes,
+                         List<Integer> weekdays, Map<String, Integer> weekdayMinutes,
+                         String startDate, String endDate, Integer budgetHours) {
+            this(exams, dailyMinutes, examMinutes, weekdays, weekdayMinutes, startDate, endDate, budgetHours, null);
+        }
+    }
+
     /** 과목 하나의 이해도 변경 (level: 1=낯섦, 2=보통, 3=익숙함) */
     public record PlanLevel(String key, String subject, int level) {
     }
@@ -133,16 +158,30 @@ public final class ChatDtos {
      * @param planGoals      계획 카드를 열 시험 이름 (카탈로그의 certificationName). 상담 도우미가 질문에서 읽은 것이고,
      *                       null 이면 앱이 질문 글에서 직접 자격증을 찾는다
      * @param planGoalMinutes 시험 이름 → 그 시험에 쓸 하루 시간(분). 질문에서 자격증마다 시간을 따로 말했을 때만 (planGoals 의 모든 시험)
+     * @param planSetup      [12-05] 계획 카드를 열 때(notice = AUTO_PLAN_SETUP) 넣어 둘 처음 값. 그 밖에는 null
      */
     public record ChatResponse(String answer, Long conId, int sampleSize, boolean statsAvailable,
                                String statsCondition, List<String> sources, String notice, boolean llmUsed,
                                PlanChange planChange, List<String> planGoals,
-                               Map<String, Integer> planGoalMinutes) {
+                               Map<String, Integer> planGoalMinutes, PlanSetup planSetup) {
+        public ChatResponse(String answer, Long conId, int sampleSize, boolean statsAvailable,
+                            String statsCondition, List<String> sources, String notice, boolean llmUsed,
+                            PlanChange planChange, List<String> planGoals, Map<String, Integer> planGoalMinutes) {
+            this(answer, conId, sampleSize, statsAvailable, statsCondition, sources, notice, llmUsed, planChange,
+                    planGoals, planGoalMinutes, null);
+        }
+
+        /** 같은 답에 계획 카드 변경만 붙인다 */
+        public ChatResponse withPlanChange(PlanChange change) {
+            return new ChatResponse(answer, conId, sampleSize, statsAvailable, statsCondition, sources, notice,
+                    llmUsed, change, planGoals, planGoalMinutes, planSetup);
+        }
+
         public ChatResponse(String answer, Long conId, int sampleSize, boolean statsAvailable,
                             String statsCondition, List<String> sources, String notice, boolean llmUsed,
                             PlanChange planChange, List<String> planGoals) {
             this(answer, conId, sampleSize, statsAvailable, statsCondition, sources, notice, llmUsed, planChange,
-                    planGoals, null);
+                    planGoals, null, null);
         }
 
         public ChatResponse(String answer, Long conId, int sampleSize, boolean statsAvailable,

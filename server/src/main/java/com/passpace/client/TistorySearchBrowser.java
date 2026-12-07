@@ -1,6 +1,7 @@
 package com.passpace.client;
 
 import com.passpace.crawler.ListingParser.ListingLink;
+import com.passpace.util.SleepUtil;
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.WebDriver;
@@ -116,7 +117,7 @@ public class TistorySearchBrowser {
                     List<ListingLink> links = new ArrayList<>();
                     for (Hit h : hits) links.add(new ListingLink(h.url(), h.title(), h.postedAt()));
                     onHits.accept(links);
-                    sleep(delayMs);
+                    SleepUtil.sleep(delayMs);
                 }
             }
         } finally {
@@ -184,14 +185,6 @@ public class TistorySearchBrowser {
                     Integer.parseInt(t.substring(8, 10)));
         } catch (RuntimeException e) {
             return null;
-        }
-    }
-
-    private static void sleep(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
     }
 }

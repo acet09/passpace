@@ -67,7 +67,7 @@ void main() {
     await binding.convertFlutterSurfaceToImage();
     await t.pumpAndSettle();
     await capture('login');
-    await tap(find.widgetWithText(OutlinedButton, '회원가입'));
+    await tap(find.byKey(const ValueKey('auth-signup-link')));
     await t.pumpAndSettle();
     await capture('signup');
     for (final (i, v) in [

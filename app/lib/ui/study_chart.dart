@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../data/models.dart';
 import '../data/study_models.dart';
 import 'design.dart';
+import 'pace_colors.dart';
 import 'subject_color_picker.dart';
 
 typedef StudySubjectSlice = ({String name, int minutes, Color? color});
@@ -21,7 +22,14 @@ class StudyChart extends StatefulWidget {
   final StudyStats stats;
   final Widget? breakdown;
   final Map<DateTime, List<StudySubjectSlice>>? subjectsByDay;
-  StudyChart(this.stats, {super.key, this.breakdown, this.subjectsByDay});
+  final bool showSummary;
+  StudyChart(
+    this.stats, {
+    super.key,
+    this.breakdown,
+    this.subjectsByDay,
+    this.showSummary = true,
+  });
   @override
   State<StudyChart> createState() => _StudyChartState();
 }
@@ -90,40 +98,42 @@ class _StudyChartState extends State<StudyChart> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Pane(
-          color: pale,
-          padding: 16,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '총 공부 시간',
-                style: TextStyle(color: muted, fontWeight: FontWeight.w600),
-              ),
-              SizedBox(height: 6),
-              Text(
-                durationLabel(stats.totalMinutes),
-                key: ValueKey('study-total'),
-                style: TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w800,
-                  color: ink,
-                  letterSpacing: -1.5,
-                ),
-              ),
-              // [12-02] 완료율: 이 기간에 배정된 할 일 중 배정 시간을 다 채운 비율
-              if (stats.completionRate case final rate?) ...[
-                SizedBox(height: 6),
+        if (widget.showSummary) ...[
+          Pane(
+            color: pale,
+            padding: 16,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  '계획 완료율 ${rate % 1 == 0 ? rate.toInt() : rate}%',
-                  key: ValueKey('study-completion-rate'),
+                  '총 공부 시간',
                   style: TextStyle(color: muted, fontWeight: FontWeight.w600),
                 ),
+                SizedBox(height: 6),
+                Text(
+                  durationLabel(stats.totalMinutes),
+                  key: ValueKey('study-total'),
+                  style: TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.w800,
+                    color: ink,
+                    letterSpacing: -1.5,
+                  ),
+                ),
+                // [12-02] 완료율: 이 기간에 배정된 할 일 중 배정 시간을 다 채운 비율
+                if (stats.completionRate case final rate?) ...[
+                  SizedBox(height: 6),
+                  Text(
+                    '계획 완료율 ${rate % 1 == 0 ? rate.toInt() : rate}%',
+                    key: ValueKey('study-completion-rate'),
+                    style: TextStyle(color: muted, fontWeight: FontWeight.w600),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-        SizedBox(height: 12),
+          SizedBox(height: 12),
+        ],
         Pane(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -240,6 +250,7 @@ class _StudyChartState extends State<StudyChart> {
                                         selected,
                                         bars,
                                         chartSegments,
+                                        PaceColors.of(context).goalRingFill,
                                       ),
                                     ),
                                   ),
@@ -571,12 +582,14 @@ class _StudyPainter extends CustomPainter {
   final int ceiling, selected;
   final bool bars;
   final List<List<StudySubjectSlice>?> segments;
+  final Color accent;
   _StudyPainter(
     this.minutes,
     this.ceiling,
     this.selected,
     this.bars,
     this.segments,
+    this.accent,
   );
 
   @override
@@ -598,7 +611,7 @@ class _StudyPainter extends CustomPainter {
     );
     final path = Path();
     final stroke = Paint()
-      ..color = blue
+      ..color = accent
       ..strokeWidth = 2.5
       ..style = PaintingStyle.stroke
       ..strokeJoin = StrokeJoin.round;
@@ -667,7 +680,7 @@ class _StudyPainter extends CustomPainter {
     if (!bars) {
       canvas.drawPath(path, stroke);
       canvas.drawCircle(selectedPoint, 5, fill..color = surface);
-      canvas.drawCircle(selectedPoint, 3.5, fill..color = blue);
+      canvas.drawCircle(selectedPoint, 3.5, fill..color = accent);
     }
   }
 
@@ -676,5 +689,6 @@ class _StudyPainter extends CustomPainter {
       !identical(old.minutes, minutes) ||
       !identical(old.segments, segments) ||
       old.selected != selected ||
+      old.accent != accent ||
       old.bars != bars;
 }

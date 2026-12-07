@@ -7,8 +7,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/api.dart';
 import '../data/certification_info.dart';
 import 'design.dart';
+import 'pace_colors.dart';
 
-final _categories = ['전체', 'IT', '데이터', '사무·회계', '안전'];
 final _checkOfficial = '공식 사이트에서 확인';
 
 /// 공식 사이트를 기기 브라우저로 연다. 실패하면 안내만 띄운다.
@@ -96,13 +96,14 @@ class _CertChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final urgent = cert.next?.urgent == true;
+    final colors = PaceColors.of(context);
     return SizedBox(
       width: 150,
       child: Material(
-        color: urgent ? pale : surface,
+        color: urgent ? colors.warningSurface : colors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: urgent ? acid : pal.cardBorder),
+          side: BorderSide(color: colors.divider),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -126,11 +127,15 @@ class _CertChip extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: urgent ? amber : green,
+                          color: urgent ? colors.warning : colors.success,
                         ),
                       ),
                     ),
-                    Icon(Icons.chevron_right_rounded, size: 15, color: muted),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 15,
+                      color: colors.textSecondary,
+                    ),
                   ],
                 ),
                 SizedBox(height: 6),
@@ -147,7 +152,7 @@ class _CertChip extends StatelessWidget {
                 Spacer(),
                 Text(
                   cert.partsText,
-                  style: TextStyle(fontSize: 11, color: muted),
+                  style: TextStyle(fontSize: 11, color: colors.textSecondary),
                 ),
               ],
             ),
@@ -156,6 +161,44 @@ class _CertChip extends StatelessWidget {
       ),
     );
   }
+}
+
+String normalizedCertificateName(String text) =>
+    text.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+
+class CertificateSearchField extends StatelessWidget {
+  const CertificateSearchField({
+    super.key,
+    required this.controller,
+    required this.onChanged,
+    required this.fieldKey,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final Key fieldKey;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    key: fieldKey,
+    controller: controller,
+    textInputAction: TextInputAction.search,
+    decoration: athleticInputDecoration(context).copyWith(
+      prefixIcon: const Icon(Icons.search_rounded),
+      hintText: '자격증 이름 검색',
+      suffixIcon: controller.text.isEmpty
+          ? null
+          : IconButton(
+              icon: const Icon(Icons.close_rounded),
+              tooltip: '검색어 지우기',
+              onPressed: () {
+                controller.clear();
+                onChanged('');
+              },
+            ),
+    ),
+    onChanged: onChanged,
+  );
 }
 
 /// 자격증 목록: 이름 검색 + 분야 필터, 다음 일정이 가까운 순 (서버 정렬)
@@ -170,7 +213,13 @@ class CertListScreen extends StatefulWidget {
 class _CertListScreenState extends State<CertListScreen> {
   late Future<List<CertSummary>> certs = widget.api.certifications();
   String category = '전체';
-  String query = '';
+  final search = TextEditingController();
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -195,17 +244,10 @@ class _CertListScreenState extends State<CertListScreen> {
               ],
             );
           }
-          final q = query.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+          final query = normalizedCertificateName(search.text);
           final shown = snap.data!
               .where((c) => category == '전체' || c.category == category)
-              .where(
-                (c) =>
-                    q.isEmpty ||
-                    c.name
-                        .replaceAll(RegExp(r'\s+'), '')
-                        .toLowerCase()
-                        .contains(q),
-              )
+              .where((c) => normalizedCertificateName(c.name).contains(query))
               .toList();
           return ScrollBody(
             refresh: () async {
@@ -214,22 +256,29 @@ class _CertListScreenState extends State<CertListScreen> {
               await next;
             },
             children: [
-              TextField(
-                key: ValueKey('cert-search'),
-                decoration: InputDecoration(
-                  prefixIcon: Icon(Icons.search_rounded),
-                  hintText: '자격증 이름 검색',
-                ),
-                onChanged: (v) => setState(() => query = v),
+              CertificateSearchField(
+                fieldKey: const ValueKey('cert-search'),
+                controller: search,
+                onChanged: (_) => setState(() {}),
               ),
               SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final c in _categories)
+                  // 분야 목록은 서버가 보낸 자격증의 분야에서 뽑는다 (앱에 적어 두지 않는다).
+                  for (final c in [
+                    '전체',
+                    ...{for (final cert in snap.data!) ?cert.category},
+                  ])
                     ChoiceChip(
-                      label: Text(c),
+                      label: Text(
+                        c,
+                        style: athleticChipText(
+                          context,
+                          selected: category == c,
+                        ),
+                      ),
                       selected: category == c,
                       onSelected: (_) => setState(() => category = c),
                     ),
@@ -266,10 +315,10 @@ class _CertListScreenState extends State<CertListScreen> {
                               ),
                             ),
                           ),
-                          if (c.certType != null) ...[
+                          if (c.certTypeLabel != null) ...[
                             SizedBox(width: 6),
                             StatusTag(
-                              c.certType!.contains('민간') ? '국가공인' : '국가기술',
+                              c.certTypeLabel!,
                               color: muted,
                               background: paper,
                             ),
@@ -279,7 +328,13 @@ class _CertListScreenState extends State<CertListScreen> {
                       subtitle: Padding(
                         padding: EdgeInsets.only(top: 4),
                         child: Text(
-                          '${c.issuingOrg ?? ''} · ${c.partsText}\n${c.nextText}',
+                          [
+                            [
+                              ?c.issuingOrg,
+                              if (c.partsText.isNotEmpty) c.partsText,
+                            ].join(' · '),
+                            c.nextText,
+                          ].where((line) => line.isNotEmpty).join('\n'),
                           style: TextStyle(
                             fontSize: 13,
                             height: 1.5,
@@ -365,6 +420,18 @@ class _DetailBodyState extends State<_DetailBody> {
     final e = d.exams.isEmpty
         ? null
         : d.exams[exam < d.exams.length ? exam : 0];
+    // [12-07] 필기/실기 탭이 있으면 합격률도 고른 탭 것만 보여 준다 (예전에는 필기 탭에서도 실기 합격률이 섞여 나왔다)
+    final rates = d.exams.length > 1 && e != null
+        ? d.passRates
+              .where(
+                (r) =>
+                    r.label == null ||
+                    r.label == e.label ||
+                    // 필기·실기를 나누지 않은 값(예: 최종 취득)은 어느 탭에서나 보여 준다
+                    !d.exams.any((x) => x.label == r.label),
+              )
+              .toList()
+        : d.passRates;
     return ScrollBody(
       children: [
         Wrap(
@@ -416,29 +483,43 @@ class _DetailBodyState extends State<_DetailBody> {
                   ),
                   SizedBox(height: 14),
                 ],
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  childAspectRatio: 2.4,
-                  children: [
-                    _Fact('응시료', e.fee == null ? _checkOfficial : won(e.fee!)),
-                    _Fact(
-                      '문항 수',
-                      e.questionCount == null
-                          ? '시험 방식 참고'
-                          : '${e.questionCount}문항',
-                    ),
-                    _Fact(
-                      '시험 시간',
-                      e.durationMinutes == null
-                          ? _checkOfficial
-                          : _minutes(e.durationMinutes!),
-                    ),
-                    _Fact('시험 방식', e.method ?? _checkOfficial),
-                  ],
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final facts = [
+                      _Fact(
+                        '응시료',
+                        e.fee == null ? _checkOfficial : won(e.fee!),
+                      ),
+                      _Fact(
+                        '문항 수',
+                        e.questionCount == null
+                            ? '시험 방식 참고'
+                            : '${e.questionCount}문항',
+                      ),
+                      _Fact(
+                        '시험 시간',
+                        e.durationMinutes == null
+                            ? _checkOfficial
+                            : _minutes(e.durationMinutes!),
+                      ),
+                      _Fact('시험 방식', e.method ?? _checkOfficial),
+                    ];
+                    final textScale = MediaQuery.textScalerOf(context)
+                        .scale(14);
+                    final width = constraints.maxWidth;
+                    final columns = width >= textScale * 15 ? 2 : 1;
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final fact in facts)
+                          SizedBox(
+                            width: (width - (columns - 1) * 8) / columns,
+                            child: fact,
+                          ),
+                      ],
+                    );
+                  },
                 ),
                 SizedBox(height: 14),
                 Text(
@@ -546,12 +627,16 @@ class _DetailBodyState extends State<_DetailBody> {
             ),
           ),
         ],
-        if (d.passRates.isNotEmpty) ...[
-          SectionRow('최근 합격률'),
+        if (rates.isNotEmpty) ...[
+          SectionRow(
+            d.exams.length > 1 && e != null && rates.any((r) => r.label == e.label)
+                ? '최근 합격률 · ${e.label}'
+                : '최근 합격률',
+          ),
           Pane(
             child: Column(
               children: [
-                for (final r in d.passRates)
+                for (final r in rates)
                   Padding(
                     padding: EdgeInsets.symmetric(vertical: 6),
                     child: Row(
@@ -676,8 +761,6 @@ class _Fact extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           v,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: v == _checkOfficial ? 12 : 15,
             fontWeight: FontWeight.w700,

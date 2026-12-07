@@ -1,6 +1,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
-    <path android:fillColor="#235DDD" android:pathData="M11,0H37Q48,0 48,11V37Q48,48 37,48H11Q0,48 0,37V11Q0,0 11,0Z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M9,34L21,13H28L16,34Z"/>
-    <path android:fillColor="#D3F887" android:pathData="M20,34L32,13H39L27,34Z"/>
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="64" android:viewportHeight="64">
+    <!-- Generated from assets/pace-mark.svg by scripts/generate-brand-assets.ps1. -->
+    <path android:fillColor="#202937" android:pathData="M17,0 H47 A17,17 0 0,1 64,17 V47 A17,17 0 0,1 47,64 H17 A17,17 0 0,1 0,47 V17 A17,17 0 0,1 17,0 Z"/>
+    <group android:translateX="6" android:translateY="6">
+        <path android:fillColor="#D0EF76" android:pathData="M19 13 H28 L15 39 H6 Z M35 13 H44 L31 39 H22 Z"/>
+    </group>
 </vector>

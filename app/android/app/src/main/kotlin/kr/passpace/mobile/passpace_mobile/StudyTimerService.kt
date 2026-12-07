@@ -1,5 +1,6 @@
 package kr.passpace.mobile.passpace_mobile
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -45,6 +46,12 @@ class StudyTimerService : Service() {
         }
         private const val PAUSE = "kr.passpace.mobile.study-timer.PAUSE"
         private const val RESUME = "kr.passpace.mobile.study-timer.RESUME"
+        // [12-05] 배정 시간 도달 예약 알람이 서비스를 깨울 때 쓰는 동작
+        private const val GOAL = "kr.passpace.mobile.study-timer.GOAL"
+        // [12-06] 목표 10분 전에 기기를 깨워 그때부터만 깨움 잠금을 잡는다 (몇 시간씩 잡지 않도록).
+        private const val GOAL_PREPARE = "kr.passpace.mobile.study-timer.GOAL_PREPARE"
+        private const val GOAL_PREPARE_ID = 17045
+        private const val GOAL_WAKE_WINDOW_MS = 10 * 60 * 1000L
         var actionHandler: ((String, Boolean) -> Unit)? = null
         private var current: StudyTimerService? = null
         private val retired = mutableSetOf<String>()
@@ -53,6 +60,14 @@ class StudyTimerService : Service() {
         fun stopOwner(owner: String) {
             retired.add(owner)
             if (current?.owner == owner) current?.stopNow()
+        }
+        /** [12-05] 기록을 저장했거나 측정을 초기화했으면 "배정 시간 도달" 알림을 지운다. */
+        fun dismissGoal(context: Context) {
+            try {
+                context.getSystemService(NotificationManager::class.java).cancel(GOAL_ID)
+            } catch (_: Exception) {
+                // 알림을 지우지 못해도 측정에는 영향이 없다.
+            }
         }
         fun attachClient() { current?.let { stopOwner(it.owner) } }
         fun elapsed(owner: String): Long? =
@@ -74,6 +89,9 @@ class StudyTimerService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val deadline = Runnable { stopNow() }
     private val goalReached = Runnable { notifyGoal() }
+    private val goalPrepare = Runnable { armGoal() }
+    // [12-05] 화면을 꺼도 배정 시간 도달 알림이 제때 오도록, 목표 시각까지만 기기를 깨워 둔다.
+    private var goalWake: PowerManager.WakeLock? = null
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (System.currentTimeMillis() >= endWall) stopNow() else updateLock()
@@ -107,6 +125,18 @@ class StudyTimerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nextOwner = intent?.getStringExtra("owner")
         val action = intent?.action
+        if (action == GOAL) {
+            // 예약 알람이 깨웠다. 지금 측정 중인 타이머의 목표 시간이 실제로 됐을 때만 알린다.
+            if (current !== this) stopSelf(startId)
+            else if (nextOwner == owner && goalMs > 0 && elapsedMillis() >= goalMs - 1000L) notifyGoal()
+            return START_NOT_STICKY
+        }
+        if (action == GOAL_PREPARE) {
+            // 목표가 가까워졌다: 남은 시간 동안만 기기를 깨워 둔다.
+            if (current !== this) stopSelf(startId)
+            else if (nextOwner == owner && running && goalMs > 0 && owner !in goalNotified) armGoal()
+            return START_NOT_STICKY
+        }
         if (action == PAUSE || action == RESUME) {
             if (current !== this) {
                 stopSelf(startId)
@@ -166,16 +196,81 @@ class StudyTimerService : Service() {
         handler.removeCallbacks(deadline)
         handler.postDelayed(deadline, end - wall)
         // [12-03] 배정 시간을 채우는 순간에 한 번 알린다 (측정 중일 때만, 이미 넘겼으면 알리지 않음).
-        handler.removeCallbacks(goalReached)
-        if (running && goalMs > elapsed && owner !in goalNotified) {
-            handler.postDelayed(goalReached, goalMs - elapsed)
-        }
+        // [12-05] 화면을 끄면 기기가 잠들어 이 예약이 늦어질 수 있다. 그래서 목표 직전부터 기기를 깨워 두고,
+        //         그래도 놓칠 때를 대비해 기기를 깨우는 알람도 같이 건다 (먼저 온 쪽이 한 번만 알린다).
+        cancelGoalSchedule()
+        if (running && goalMs > elapsed && owner !in goalNotified) armGoal()
         updateLock()
         return START_NOT_STICKY
+    }
+
+    /**
+     * [12-06] 목표까지 남은 시간이 10분 이하면 지금부터 목표까지 깨움 잠금 + 예약,
+     * 더 남았으면 10분 전에 다시 부르도록 예약(기기를 깨우는 알람도 함께)만 한다.
+     * 목표 시각의 기기를 깨우는 알람은 어느 쪽이든 걸어 둔다.
+     */
+    private fun armGoal() {
+        val left = goalMs - elapsedMillis()
+        if (!running || left <= 0L || owner in goalNotified) return
+        val alarms = try { getSystemService(AlarmManager::class.java) } catch (_: Exception) { null }
+        handler.removeCallbacks(goalReached)
+        handler.removeCallbacks(goalPrepare)
+        if (left <= GOAL_WAKE_WINDOW_MS) {
+            handler.postDelayed(goalReached, left)
+            try {
+                if (goalWake?.isHeld != true) {
+                    goalWake = getSystemService(PowerManager::class.java)
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "passpace:study-goal").apply {
+                            setReferenceCounted(false)
+                        }
+                }
+                goalWake?.acquire(left + 10000L)
+            } catch (_: Exception) {
+                goalWake = null
+            }
+        } else {
+            val until = left - GOAL_WAKE_WINDOW_MS
+            handler.postDelayed(goalPrepare, until)
+            try {
+                alarms?.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + until, goalPrepareAlarm())
+            } catch (_: Exception) {
+                // 알람을 걸지 못해도 위의 예약으로 깨움 잠금을 잡는다.
+            }
+        }
+        try {
+            alarms?.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + left, goalAlarm())
+        } catch (_: Exception) {
+            // 알람을 걸지 못해도 위의 예약으로 알린다.
+        }
+    }
+    private fun goalPrepareAlarm(): PendingIntent = PendingIntent.getService(this, GOAL_PREPARE_ID,
+        Intent(this, StudyTimerService::class.java).setAction(GOAL_PREPARE).putExtra("owner", owner),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    private fun goalAlarm(): PendingIntent = PendingIntent.getService(this, GOAL_ID,
+        Intent(this, StudyTimerService::class.java).setAction(GOAL).putExtra("owner", owner),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    private fun cancelGoalSchedule() {
+        handler.removeCallbacks(goalReached)
+        handler.removeCallbacks(goalPrepare)
+        try {
+            getSystemService(AlarmManager::class.java).cancel(goalAlarm())
+            getSystemService(AlarmManager::class.java).cancel(goalPrepareAlarm())
+        } catch (_: Exception) {
+            // 걸어 둔 알람이 없으면 그대로 둔다.
+        }
+        try {
+            goalWake?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {
+            // 이미 풀린 잠금이다.
+        }
+        goalWake = null
     }
     private fun notifyGoal() {
         if (current !== this || !running || owner in goalNotified) return
         goalNotified.add(owner)
+        cancelGoalSchedule()
         val open = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra("open_study_timer", true)
@@ -187,7 +282,8 @@ class StudyTimerService : Service() {
             .setContentText(if (goalMinutes > 0) "$subject · 배정 ${goalMinutes}분을 채웠어요. 기록을 저장해 주세요."
                 else "$subject · 배정한 시간을 채웠어요. 기록을 저장해 주세요.")
             .setContentIntent(pending).setAutoCancel(true)
-            .setCategory(Notification.CATEGORY_REMINDER)
+            .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setWhen(System.currentTimeMillis()).setShowWhen(true)
         if (Build.VERSION.SDK_INT < 26) {
             @Suppress("DEPRECATION")
             builder.setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
@@ -278,7 +374,7 @@ class StudyTimerService : Service() {
         }
         running = false
         updateLock()
-        handler.removeCallbacks(goalReached)
+        cancelGoalSchedule()
         handler.removeCallbacks(deadline)
         stopForeground(STOP_FOREGROUND_REMOVE)
     }

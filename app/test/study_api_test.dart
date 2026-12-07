@@ -95,6 +95,7 @@ void main() {
         {'studyDate': '2026-11-15', 'durationMinutes': 45},
       ],
       'completionRate': null,
+      'subjectStudyMinutes': [],
     };
     expect(StudyStats.from(data).totalMinutes, 45);
     expect(

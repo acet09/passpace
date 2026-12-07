@@ -75,8 +75,10 @@ public class AnswerComposer {
                     "LLM 답변에 자료로 확인되지 않은 숫자가 있어 기본 안내로 대체했습니다." +
                             (notice == null ? "" : " " + notice));
         } catch (LlmUnavailableException e) {
+            // 원인(키 설정 등 개발자용 문구)은 로그에만 남기고, 사용자에게는 일반 안내만 보여 준다.
+            log.warn("LLM 사용 불가 - 기본 안내로 대체: {}", e.getMessage());
             return new ComposedAnswer(templateAnswer(ctx), false, allSources(ctx.stats()),
-                    "LLM 을 사용할 수 없어 기본 안내로 답변했습니다. (" + e.getMessage() + ")" +
+                    "AI 답변을 지금 만들 수 없어 기본 안내로 답변했어요." +
                             (notice == null ? "" : " " + notice));
         }
     }

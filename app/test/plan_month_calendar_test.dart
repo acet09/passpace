@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passpace_mobile/data/models.dart';
 import 'package:passpace_mobile/ui/design.dart';
+import 'package:passpace_mobile/ui/pace_colors.dart';
 import 'package:passpace_mobile/ui/plan_month_calendar.dart';
 
 SavedPlan sample() => SavedPlan.from({
@@ -15,12 +16,14 @@ SavedPlan sample() => SavedPlan.from({
       'certificationName': 'SQLD',
       'subjectName': 'SQL 활용',
       'minutes': 45,
+      'creditedMinutes': 0,
     },
     {
       'date': '2028-02-29',
       'certificationName': 'SQLD',
       'subjectName': '모델링',
       'minutes': 30,
+      'creditedMinutes': 0,
     },
   ],
 });
@@ -40,7 +43,7 @@ Future<void> mount(
   var selected = initial;
   await t.pumpWidget(
     MaterialApp(
-      theme: paceTheme(),
+      theme: athleticWhiteTheme(paceTheme()),
       home: Scaffold(
         body: StatefulBuilder(
           builder: (context, setState) => SingleChildScrollView(
@@ -49,6 +52,7 @@ Future<void> mount(
               plan: sample(),
               selected: selected,
               today: DateTime(2028, 2, 29),
+              examDate: DateTime(2028, 2, 29),
               onSelect: (d) => setState(() => selected = d),
             ),
           ),
@@ -83,27 +87,59 @@ void main() {
     await mount(t, DateTime(2028, 2, 29));
     final today = find.byKey(const ValueKey('calendar-day-2028-02-29'));
     final other = find.byKey(const ValueKey('calendar-day-2028-02-28'));
-    Material surface(Finder cell) => t.widget<Material>(
-      find.descendant(of: cell, matching: find.byType(Material)).first,
-    );
-    BorderSide border(Finder cell) =>
-        (surface(cell).shape! as RoundedRectangleBorder).side;
+    BoxDecoration surface(Finder cell) =>
+        t
+                .widget<AnimatedContainer>(
+                  find
+                      .descendant(
+                        of: cell,
+                        matching: find.byType(AnimatedContainer),
+                      )
+                      .first,
+                )
+                .decoration!
+            as BoxDecoration;
 
     expect(find.widgetWithText(TextButton, '오늘'), findsNothing);
     expect(t.widget<Semantics>(today).properties.selected, true);
     expect(t.widget<Semantics>(today).properties.label, contains('오늘'));
-    expect(surface(today).color, pale);
-    expect(border(today).color, blue);
-    expect(border(today).style, BorderStyle.solid);
+    expect(surface(today).color, PaceColors.homeLight.brand);
+    expect(surface(today).border, isNull);
+    final badge = find
+        .descendant(of: today, matching: find.byType(AnimatedContainer))
+        .first;
+    final marker = find.descendant(
+      of: today,
+      matching: find.byKey(const ValueKey('calendar-schedule-marker')),
+    );
+    expect(t.getSize(badge), const Size(32, 32));
+    expect(t.getSize(today).height, 48);
+    expect(t.getSize(marker), const Size(14, 4));
+    expect(t.getCenter(marker).dx, t.getCenter(badge).dx);
+    expect(t.getTopLeft(marker).dy, greaterThan(t.getBottomLeft(badge).dy));
+    expect(
+      (t.widget<DecoratedBox>(marker).decoration as BoxDecoration).color,
+      const Color(0xff20334e),
+    );
     expect(find.descendant(of: today, matching: find.text('선택')), findsNothing);
 
     await press(t, other);
     expect(t.widget<Semantics>(today).properties.selected, false);
     expect(surface(today).color, Colors.transparent);
-    expect(border(today).style, BorderStyle.solid);
+    final normal =
+        (t.widget<DecoratedBox>(marker).decoration as BoxDecoration).color!;
+    expect(
+      (PaceColors.homeLight.surface.computeLuminance() + .05) /
+          (normal.computeLuminance() + .05),
+      greaterThanOrEqualTo(3),
+    );
+    expect(
+      (surface(today).border! as Border).top.color,
+      PaceColors.homeLight.actionText,
+    );
     expect(t.widget<Semantics>(other).properties.selected, true);
-    expect(surface(other).color, blue);
-    expect(border(other), BorderSide.none);
+    expect(surface(other).color, PaceColors.homeLight.brand);
+    expect(surface(other).border, isNull);
   });
   testWidgets('오늘이 계획 밖이면 계획 시작 또는 마지막 날짜를 보여준다', (t) async {
     await mount(t, DateTime(2026, 1, 1));
@@ -156,9 +192,25 @@ void main() {
       find.byKey(const ValueKey('calendar-day-2028-02-29')),
     );
     expect(assigned.properties.label, contains('계획 1시간 15분'));
+    expect(assigned.properties.label, contains('시험일'));
+    expect(find.text('1시간 15분'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('calendar-day-2028-02-29')),
+        matching: find.byKey(const ValueKey('calendar-schedule-marker')),
+      ),
+      findsOneWidget,
+    );
     expect(assigned.properties.selected, true);
     final empty = find.byKey(const ValueKey('calendar-day-2028-02-28'));
     expect(t.widget<Semantics>(empty).properties.label, contains('계획된 학습 없음'));
+    expect(
+      find.descendant(
+        of: empty,
+        matching: find.byKey(const ValueKey('calendar-schedule-marker')),
+      ),
+      findsNothing,
+    );
     await press(t, empty);
     expect(t.widget<Semantics>(empty).properties.selected, true);
     expect(t.takeException(), isNull);

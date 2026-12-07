@@ -1,5 +1,6 @@
 package com.passpace.repository;
 
+import com.passpace.constant.CollectSources;
 import com.passpace.dto.collect.CollectDataView.CountRow;
 import com.passpace.dto.collect.CollectDataView.ReviewPage;
 import com.passpace.dto.collect.CollectDataView.ReviewRow;
@@ -23,14 +24,14 @@ import java.util.Set;
 @Repository
 public class JdbcCollectDataQuery {
 
-    static final String SOURCE_CASE = """
-            CASE
-              WHEN p.source_id = 3 THEN 'VELOG'
-              WHEN p.source_id = 7 THEN 'TISTORY'
-              WHEN p.source_id = 4 THEN 'DUMMY'
-              WHEN p.source_id IS NULL AND p.source_url LIKE 'https://blog.naver.com/%' THEN 'NAVER_BLOG'
-              WHEN p.source_id IS NULL AND p.source_url LIKE 'https://cafe.naver.com/%' THEN 'NAVER_CAFE'
-              ELSE 'OTHER' END""";
+    // 출처 번호는 CollectSources 의 값을 이어 붙인다 (SQL 에 숫자를 직접 적지 않는다)
+    static final String SOURCE_CASE = "CASE\n"
+            + "  WHEN p.source_id = " + CollectSources.VELOG_REVIEW + " THEN 'VELOG'\n"
+            + "  WHEN p.source_id = " + CollectSources.TISTORY_REVIEW + " THEN 'TISTORY'\n"
+            + "  WHEN p.source_id = " + CollectSources.DUMMY_REVIEW + " THEN 'DUMMY'\n"
+            + "  WHEN p.source_id IS NULL AND p.source_url LIKE 'https://blog.naver.com/%' THEN 'NAVER_BLOG'\n"
+            + "  WHEN p.source_id IS NULL AND p.source_url LIKE 'https://cafe.naver.com/%' THEN 'NAVER_CAFE'\n"
+            + "  ELSE 'OTHER' END";
 
     private static final Set<String> SOURCES = Set.of("VELOG", "TISTORY", "NAVER_BLOG", "NAVER_CAFE", "DUMMY", "OTHER");
     private static final Set<String> STATUSES = Set.of("VALID", "PENDING", "EXCLUDED");
@@ -76,6 +77,24 @@ public class JdbcCollectDataQuery {
                     m.put("practical", rs.getLong("practical"));
                     m.put("pending", rs.getLong("pending"));
                     m.put("hasPractical", rs.getBoolean("has_practical"));
+                    return m;
+                });
+    }
+
+    /**
+     * [12-05] 수집 대상 자격증의 코드와 이름 (관리자 화면의 자격증 필터·표시 이름).
+     * 앱에 목록을 따로 적어 두지 않도록 DB 값을 그대로 내려준다. 지원 목록에서 뺀 자격증도 후기가 남아 있어 포함한다.
+     */
+    public List<Map<String, Object>> certificates() {
+        return jdbc.query("""
+                        SELECT source_exam_code AS code, cert_name AS name
+                          FROM CERTIFICATIONS
+                         WHERE active_yn = 'Y' AND COALESCE(source_exam_code, '') <> ''
+                         ORDER BY certification_id""",
+                (rs, i) -> {
+                    Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("code", rs.getString("code"));
+                    m.put("name", rs.getString("name"));
                     return m;
                 });
     }

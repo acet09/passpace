@@ -172,7 +172,9 @@ void main() {
     addTearDown(f.dispose);
     await openSubject(t, f);
     await tapStudy(t, find.text('기록 저장'));
-    await tapStudy(t, find.text('과목 연결 해제'));
+    expect(find.text('과목 연결 해제'), findsNothing);
+    await tapStudy(t, find.text('과목 선택'));
+    await tapStudy(t, find.text('자유 학습'));
     expect(clockOf(t).task, isNull);
     expect(find.text('과목 연결 없음'), findsOneWidget);
     expect(f.history.single['durationMinutes'], 15);

@@ -222,6 +222,46 @@ class PassApi {
     );
   }
 
+  /// [12-05 용성] 닉네임 중복 확인: (쓸 수 있는가, 안내 문구). 앞뒤 공백은 서버가 빼고 비교한다.
+  Future<({bool available, String message})> checkNickname(
+    String nickname,
+  ) async {
+    final data = await _send(
+      'GET',
+      Uri(
+        path: '/auth/check-nickname',
+        queryParameters: {'nickname': nickname},
+      ).toString(),
+    );
+    return (
+      available: data['available'] == true,
+      message: data['message'] as String? ?? '',
+    );
+  }
+
+  /// [12-06 용성] 이메일 인증코드 보내기. required=false 면 이 서버는 인증 없이 가입된다.
+  Future<({bool required, int resendAfter})> sendEmailCode(String email) async {
+    final data = await _send(
+      'POST',
+      '/auth/email/send-code',
+      body: {'email': email},
+    );
+    return (
+      required: data['required'] == true,
+      resendAfter: (data['resendAfterSeconds'] as num?)?.toInt() ?? 60,
+    );
+  }
+
+  /// [12-06 용성] 이메일 인증코드 확인 → 회원가입에 넣을 인증 토큰 (인증이 꺼진 서버면 null).
+  Future<String?> verifyEmailCode(String email, String code) async {
+    final data = await _send(
+      'POST',
+      '/auth/email/verify',
+      body: {'email': email, 'code': code},
+    );
+    return data['emailVerifyToken'] as String?;
+  }
+
   // [11-26] 지원 자격증 정보 (로그인 없이 열리는 API, 응답 data = {certifications: [...]})
   Future<List<CertSummary>> certifications() async =>
       rows((await _send('GET', '/api/certifications'))['certifications'])
@@ -285,7 +325,7 @@ class PassApi {
           data is Json &&
           (status == 405 && data['code'] == 'METHOD_NOT_ALLOWED' ||
               status == 404 && data['code'] == 'NOT_FOUND_ENDPOINT')) {
-        throw ApiError('회원탈퇴는 1122jhg 서버에 연결하면 사용할 수 있어요.', status);
+        throw ApiError('이 서버에서는 회원탈퇴를 쓸 수 없어요.', status);
       }
       if (envelope['status'] == 'ERROR' &&
           envelope['code'] == status &&
@@ -317,10 +357,13 @@ class PassApi {
     bool activate = true,
     bool manual = false,
     String? name,
+    String? compared,
   }) {
     final query = [
       if (!activate) 'activate=false',
       if (manual) 'manual=true',
+      // 미리보기에서 비교한 계획. 그사이 쓰던 계획이 바뀌었으면 서버가 409 로 막는다.
+      if (compared != null) 'compared=${Uri.encodeQueryComponent(compared)}',
       if (name != null && name.trim().isNotEmpty)
         'name=${Uri.encodeQueryComponent(name.trim())}',
     ].join('&');
@@ -351,13 +394,6 @@ class PassApi {
     () => _send('DELETE', '$plannerPath/plans/$id'),
     changesActivePlan: planTimer?.task?.planId == id,
   );
-
-  Future<void> movePlanTask(
-    int planId,
-    int taskId,
-    int version,
-    DateTime date,
-  ) => changePlanTask(planId, taskId, version, date: date);
 
   Future<void> changePlanTask(
     int planId,
@@ -464,15 +500,9 @@ class PassApi {
   );
 
   /// 추천을 거절한다: 한동안 다시 묻지 않는다.
-  Future<void> dismissReplan() => _send('POST', '$plannerPath/replan/dismiss');
-
-  /// [12-02] AI replan: sends why the plan slipped, gets the cause analysis and the explanation of the new schedule.
-  Future<Json> explainReplan(String reason, String? detail) => _send(
-    'POST',
-    '$plannerPath/replan/explain',
-    body: {'reason': reason, 'detail': ?detail},
-    seconds: 120,
-  );
+  /// 재편성 추천을 미룬다. 돌려주는 값: 서버가 다시 묻지 않는 날 수.
+  Future<int?> dismissReplan() async =>
+      (await _send('POST', '$plannerPath/replan/dismiss'))['days'] as int?;
 
   /// [12-02] AI study strategy: subject order and methods for the exams of a calculated plan.
   Future<Json> strategy(List<Json> goals) => _send(

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:passpace_mobile/data/api.dart';
-import 'package:passpace_mobile/ui/admin_api.dart';
+import 'package:passpace_mobile/admin/admin_api.dart';
 
 import 'support/admin_fixture.dart';
 
@@ -13,14 +13,18 @@ void main() {
     final f = AdminFixture(
       override: (r) async {
         if (r.url.path == '/admin/collect/overview/db') return db.future;
-        if (r.url.path == '/admin/collect/overview/summary') return summary.future;
+        if (r.url.path == '/admin/collect/overview/summary')
+          return summary.future;
         return null;
       },
     );
     addTearDown(f.dispose);
     await f.restore();
     final api = AdminApi(f.session);
-    final denied = expectLater(api.get('/overview/db'), throwsA(isA<ApiError>()));
+    final denied = expectLater(
+      api.get('/overview/db'),
+      throwsA(isA<ApiError>()),
+    );
     final late = expectLater(
       api.get('/overview/summary'),
       throwsA(isA<ApiError>()),
@@ -32,8 +36,7 @@ void main() {
   });
   test('관리자 폼은 UTF-8으로 기존 서버에 보내며 배열·숫자 응답도 읽는다', () async {
     final f = AdminFixture(
-      override: (r) async =>
-          r.url.path == '/admin/collect/sources/keyword'
+      override: (r) async => r.url.path == '/admin/collect/sources/keyword'
           ? adminResponse(1)
           : null,
     );
@@ -49,10 +52,7 @@ void main() {
     );
     final r = f.requests.last;
     expect(r.method, 'POST');
-    expect(
-      r.url.toString(),
-      '$emulatorOrigin/admin/collect/sources/keyword',
-    );
+    expect(r.url.toString(), '$emulatorOrigin/admin/collect/sources/keyword');
     expect(r.bodyFields, {'site': 'velog', 'keyword': '정처기 + 실기&합격'});
     expect(
       r.headers['content-type'],
@@ -61,7 +61,10 @@ void main() {
     expect(r.followRedirects, false);
     expect(await api.post('/jobs/reference/start'), isA<List>());
     expect(await api.post('/jobs/subject-backfill/start'), isA<Map>());
-    expect(f.requests.last.url.path, '/admin/collect/jobs/subject-backfill/start');
+    expect(
+      f.requests.last.url.path,
+      '/admin/collect/jobs/subject-backfill/start',
+    );
     expect(await api.post('/jobs/subject-backfill/auto'), isA<Map>());
     expect(
       f.requests.last.url.path,

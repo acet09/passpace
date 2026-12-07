@@ -5,17 +5,20 @@ import 'package:flutter/material.dart';
 
 import '../data/api.dart';
 import '../data/models.dart';
+import '../data/study_history.dart';
 import '../data/study_models.dart';
 import '../data/study_timer.dart';
-import 'design.dart';
+import 'home_study_summary.dart';
+import 'pace_colors.dart';
+import 'pace_dial.dart';
 import 'study_subject_history.dart';
-import 'subject_color_picker.dart';
 
 /// Displays existing plan minutes; it never changes a plan or timer measurement.
 class StudyTimerProgress extends StatefulWidget {
   final PassApi api;
   final StudyTaskChoice? task;
   final Color? subjectColor;
+  final TodayProgressSummary? dailySummary;
   final DateTime date;
   final Duration elapsed;
   final String label;
@@ -35,6 +38,7 @@ class StudyTimerProgress extends StatefulWidget {
     required this.api,
     required this.task,
     this.subjectColor,
+    this.dailySummary,
     required this.date,
     required this.elapsed,
     required this.label,
@@ -66,6 +70,9 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
     with WidgetsBindingObserver {
   int epoch = 0;
   int? allocated, savedMinutes;
+  Duration? confirmedSaveCarry;
+  (Color, PaceColors)? inkInput;
+  Color? subjectInk;
   bool loading = false, failed = false, refreshNeeded = false;
 
   /// [12-02] 이 과목의 그날 분량을 조기 학습 종료로 끝냈는가 (홈과 같이 100%로 보여 준다).
@@ -91,9 +98,19 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
     if (changed) {
       allocated = null;
       savedMinutes = null;
+      confirmedSaveCarry = null;
+      finishedEarly = false;
       message = null;
       failed = false;
       refreshNeeded = false;
+    } else if (savedMinutes != null &&
+        (widget.phase == StudyTimerPhase.saved &&
+                oldWidget.phase != StudyTimerPhase.saved ||
+            widget.phase == StudyTimerPhase.idle &&
+                widget.elapsed < oldWidget.elapsed)) {
+      // Hold the accepted, minute-rounded portion until the authoritative
+      // history includes it. This value is solely for the in-flight display.
+      confirmedSaveCarry ??= Duration(minutes: oldWidget.elapsed.inMinutes);
     }
     if (!widget.active || pendingSave) {
       epoch++;
@@ -146,6 +163,7 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
       message = text;
       allocated = minutes;
       savedMinutes = saved;
+      confirmedSaveCarry = null;
       loading = false;
     });
     widget.onDone?.call(
@@ -164,8 +182,6 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
     final api = widget.api, task = widget.task, date = widget.date;
     final turn = ++epoch;
     setState(() {
-      allocated = null;
-      savedMinutes = null;
       failed = false;
       loading = true;
       refreshNeeded = false;
@@ -191,20 +207,12 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
         finish(chooseAgain);
         return;
       }
-      final choices = <StudyTaskChoice>[];
-      for (var page = 0; page <= 10000; page++) {
-        final result = await api.studyPlanTasks(page: page);
-        if (!current(turn, api)) return;
-        if (result.page != page ||
-            result.items.any((t) => t.status != 'ACTIVE')) {
-          throw const FormatException('Unexpected current plan tasks');
-        }
-        choices.addAll(result.items);
-        if (!result.hasNext) break;
-        if (page == 10000 || result.items.isEmpty) {
-          throw const FormatException('Incomplete current plan tasks');
-        }
-      }
+      final choices = await readActivePlanTasks(
+        api,
+        isCurrent: () => current(turn, api),
+        what: 'current plan tasks',
+      );
+      if (choices == null) return;
       final linked = choices.where((t) => t.id == task.id).firstOrNull;
       if (linked == null ||
           linked.planId != task.planId ||
@@ -249,13 +257,23 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
       //         합쳐서 보면 끝낸 분량과 새 분량이 섞여 진행률이 틀어진다.
       final own = tasks.where((t) => t.id == linked.id).firstOrNull;
       if (tasks.length > 1 && own != null) {
-        finish('', minutes: own.minutes, saved: own.done, early: own.completed);
+        finish(
+          '',
+          minutes: own.minutes,
+          saved: own.done + own.carriedIn,
+          early: own.completed,
+        );
         return;
       }
+      // [12-05] 같은 과목의 다른 분량에서 넘어온 시간도 이미 한 것으로 친다 (남은 시간·알림 시각이 맞도록).
+      //         밀린 분량을 오늘로 가져왔으면 예전에 한 기록(서버가 합한 값)이 오늘 기록보다 클 수 있다.
+      final recorded = tasks.fold(0, (n, t) => n + t.done);
       finish(
         minutes == 0 ? '이 날짜에 계획된 학습 없음' : '',
         minutes: minutes,
-        saved: saved,
+        saved:
+            (saved > recorded ? saved : recorded) +
+            tasks.fold(0, (n, t) => n + t.carriedIn),
         early: tasks.isNotEmpty && tasks.every((t) => t.completed),
       );
     } catch (e) {
@@ -269,10 +287,15 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
         failed = true;
         allocated = null;
         savedMinutes = null;
+        confirmedSaveCarry = null;
+        finishedEarly = false;
         message = e is StudyHistoryLinkError
             ? '기록의 과목 연결 확인 필요'
             : '학습 시간 정보 불러오기 실패';
       });
+      // [12-05] 읽지 못했으면 앞 과목의 목표·완료 표시가 남지 않게 지운다 (엉뚱한 시각에 알림이 울리지 않도록).
+      widget.onDone?.call(false);
+      widget.onGoal?.call(null, 0);
     }
   }
 
@@ -282,158 +305,187 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
     final elapsed = widget.phase == StudyTimerPhase.saved
         ? Duration.zero
         : widget.elapsed;
-    final total = Duration(minutes: savedMinutes ?? 0) + elapsed;
-    final value = minutes > 0
-        ? finishedEarly
-              ? 1.0
-              : (total.inMilliseconds / (minutes * 60000)).clamp(0.0, 1.0)
-        : 0.0;
-    final percent = (value * 100).floor();
-    final subjectColor = widget.subjectColor;
-    final ringColor = subjectColor ?? blue;
-    final trackColor = subjectColor == null
-        ? rail
-        : subjectColorTrack(subjectColor);
-    final faceColor = subjectColor == null
-        ? pale
-        : Color.alphaBlend(subjectColor.withValues(alpha: .06), surface);
-    final labelsInside = MediaQuery.textScalerOf(context).scale(14) <= 18;
-    final measurementLabel = Text(
-      '이번 측정',
-      textAlign: TextAlign.center,
-      style: TextStyle(color: muted, fontSize: 12, fontWeight: FontWeight.w600),
+    final total =
+        Duration(minutes: savedMinutes ?? 0) + (confirmedSaveCarry ?? elapsed);
+    final actualRatio = minutes > 0
+        ? total.inMilliseconds / (minutes * 60000)
+        : null;
+    final value = actualRatio == null
+        ? 0.0
+        : finishedEarly
+        ? 1.0
+        : actualRatio.clamp(0.0, 1.0);
+    final measuredPercent = minutes > 0
+        ? (total.inMilliseconds * 100) ~/ (minutes * 60000)
+        : 0;
+    final percent = finishedEarly
+        ? math.max(100, measuredPercent)
+        : measuredPercent;
+    final colors =
+        PaceColors.maybeOf(context) ??
+        (Theme.of(context).brightness == Brightness.dark
+            ? PaceColors.dark
+            : PaceColors.homeLight);
+    final accent = widget.subjectColor ?? colors.brand;
+    final tintKey = (accent, colors);
+    if (inkInput != tintKey) {
+      inkInput = tintKey;
+      subjectInk = dialInk(accent, colors, colors.progressTrack);
+    }
+    final caption = TextStyle(color: colors.textSecondary, fontSize: 13);
+    final countStyle = TextStyle(
+      color: colors.text,
+      fontSize: 23,
+      fontWeight: FontWeight.w800,
+      height: 1.12,
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
-    final allocationLabel = Text(
-      '배정 ${durationLabel(minutes)}',
-      textAlign: TextAlign.center,
-      style: TextStyle(color: muted, fontSize: 12),
+    final headline = TextStyle(
+      color: colors.text,
+      fontSize: 16,
+      fontWeight: FontWeight.w800,
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
+    final daily = widget.date == dayInSeoul() ? widget.dailySummary : null;
+    final dailyGoal = daily?.plannedMinutes ?? 0;
+    final credited = daily?.studied;
+    final dailyFraction = dailyGoal > 0 && credited != null
+        ? ((credited + daily!.credit).inMilliseconds / (dailyGoal * 60000))
+              .clamp(0.0, 1.0)
+        : null;
+    final subjectGoal = minutes > 0;
+    final canShowTotals =
+        !pendingSave && !failed && (!loading || savedMinutes != null);
+    final isFree = widget.task == null;
+    final freeSaved = isFree && dailyGoal > 0 && daily?.recorded != null
+        ? daily?.unlinkedMinutes
+        : null;
+    final dayLabel = widget.date == dayInSeoul() ? '오늘' : shortDay(widget.date);
+    final subStatus = pendingSave
+        ? widget.phase == StudyTimerPhase.uncertain
+              ? '저장 결과 확인 후 누적 시간 갱신'
+              : '기록 저장 중…'
+        : loading && savedMinutes == null
+        ? '학습 시간 불러오는 중…'
+        : message;
+    final remaining = Duration(minutes: minutes) - total;
+    final separatedMinutes = savedMinutes ?? freeSaved;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!labelsInside) measurementLabel,
         LayoutBuilder(
-          builder: (context, constraints) {
-            final size = math.min(constraints.maxWidth, widget.maxDiameter);
-            return Center(
-              child: SizedBox.square(
-                dimension: size,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Positioned.fill(
-                      child: Padding(
-                        padding: const EdgeInsets.all(21),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: minutes > 0 ? faceColor : surface,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween(begin: 0, end: value),
-                          duration: MediaQuery.disableAnimationsOf(context)
-                              ? Duration.zero
-                              : const Duration(milliseconds: 200),
-                          builder: (_, progress, _) => Semantics(
-                            excludeSemantics: minutes == 0,
-                            label: minutes == 0 ? '배정 시간 없음' : null,
-                            child: CircularProgressIndicator(
-                              key: const ValueKey('study-timer-progress'),
-                              value: progress,
-                              strokeWidth: 10,
-                              strokeCap: StrokeCap.round,
-                              color: ringColor,
-                              backgroundColor: trackColor,
-                              semanticsLabel:
-                                  '선택 과목 배정 시간 대비 저장 기록과 이번 측정의 누적 시간',
-                              semanticsValue: '$percent%',
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (labelsInside) ...[
-                            measurementLabel,
-                            const SizedBox(height: 4),
-                          ],
-                          Flexible(
-                            child: Semantics(
-                              label:
-                                  '측정한 시간 ${widget.elapsed.inHours}시간 ${widget.elapsed.inMinutes % 60}분 ${widget.elapsed.inSeconds % 60}초',
-                              child: ExcludeSemantics(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    widget.label,
-                                    key: const ValueKey('study-timer-clock'),
-                                    style: const TextStyle(
-                                      fontSize: 44,
-                                      letterSpacing: -2,
-                                      fontWeight: FontWeight.w800,
-                                      fontFeatures: [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (labelsInside && minutes > 0) ...[
-                            const SizedBox(height: 6),
-                            allocationLabel,
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-        if (!labelsInside && minutes > 0) allocationLabel,
-        const SizedBox(height: 10),
-        Text(
-          pendingSave
-              ? widget.phase == StudyTimerPhase.uncertain
-                    ? '저장 결과 확인 후 누적 시간 갱신'
-                    : '기록 저장 중…'
-              : loading
-              ? '학습 시간 불러오는 중…'
-              : minutes > 0
-              ? finishedEarly
-                    ? '오늘 누적 ${timeLabel(total)} · 조기 완료 (100%)'
-                    : value >= 1
-                    ? '오늘 누적 ${timeLabel(total)} · 배정 시간 도달'
-                    : '오늘 누적 ${timeLabel(total)} · $percent%'
-              : message ?? '배정 시간 없음',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: minutes > 0 ? blue : muted,
-            fontWeight: minutes > 0 ? FontWeight.w700 : FontWeight.w400,
+          builder: (context, constraints) => PaceDial(
+            diameter: math.min(constraints.maxWidth, widget.maxDiameter),
+            selection: widget.selection,
+            phase: widget.phase,
+            elapsed: widget.elapsed,
+            label: widget.label,
+            accent: accent,
+            fraction: subjectGoal ? value : null,
+            actualRatio: actualRatio,
+            active: widget.active,
+            allocation: subjectGoal
+                ? '배정 ${durationLabel(minutes)}'
+                : isFree || allocated == 0
+                ? '배정 목표 없음'
+                : null,
           ),
         ),
-        if (savedMinutes != null &&
-            !pendingSave &&
-            widget.phase != StudyTimerPhase.saved &&
-            (minutes > 0 || savedMinutes! > 0)) ...[
-          const SizedBox(height: 6),
-          Text(
-            '저장 ${durationLabel(savedMinutes!)} + 이번 측정 ${timeLabel(elapsed)}',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: muted, fontSize: 11),
+        const SizedBox(height: 15),
+        if (canShowTotals && (savedMinutes != null || freeSaved != null)) ...[
+          if (subjectGoal) ...[
+            Text(
+              dayLabel == '오늘' ? '선택 과목 · 오늘 누적' : '선택 과목 · $dayLabel 누적',
+              style: caption.copyWith(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 3),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 9,
+              runSpacing: 4,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    text: timeLabel(total),
+                    style: countStyle,
+                    children: [
+                      TextSpan(
+                        text: ' / ${durationLabel(minutes)}',
+                        style: caption,
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  '$percent%',
+                  style: countStyle.copyWith(fontSize: 19, color: subjectInk),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            _metricBar(
+              colors,
+              fill: subjectInk!,
+              fraction: value,
+              label: '선택 과목 달성률',
+              key: const ValueKey('focus-subject-progress'),
+            ),
+            if (finishedEarly && measuredPercent < 100) ...[
+              const SizedBox(height: 4),
+              Text('조기 완료 (100%)', style: caption),
+            ],
+          ] else
+            Text(
+              isFree
+                  ? '$dayLabel 자유 학습 누적 ${timeLabel(Duration(minutes: freeSaved!) + elapsed)}'
+                  : '$dayLabel 선택 과목 누적 ${timeLabel(total)}',
+              style: headline,
+            ),
+          if (separatedMinutes != null &&
+              widget.phase != StudyTimerPhase.saved &&
+              confirmedSaveCarry == null) ...[
+            const SizedBox(height: 6),
+            Text(
+              '저장 ${durationLabel(separatedMinutes)} + 이번 측정 ${timeLabel(elapsed)}',
+              style: caption,
+            ),
+          ],
+        ] else if (canShowTotals &&
+            isFree &&
+            dailyGoal == 0 &&
+            daily?.recorded != null)
+          Text('오늘 전체 저장 ${timeLabel(daily!.recorded!)}', style: headline),
+        if (subStatus != null &&
+            subStatus.isNotEmpty &&
+            !(isFree && freeSaved != null))
+          Text(subStatus, style: caption, textAlign: TextAlign.center),
+        if (subjectGoal &&
+            canShowTotals &&
+            value < 1 &&
+            dailyFraction == null) ...[
+          const SizedBox(height: 3),
+          Text('이 과목 목표까지 ${timeLabel(remaining)}', style: caption),
+        ],
+        if (!isFree && dailyFraction != null && canShowTotals) ...[
+          const SizedBox(height: 9),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,
+            children: [
+              Text('오늘 전체 목표', style: caption),
+              Text(
+                '${(dailyFraction * 100).floor()}%',
+                style: countStyle.copyWith(fontSize: 17),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          _metricBar(
+            colors,
+            fill: colors.goalRingFill,
+            fraction: dailyFraction,
+            label: '오늘 전체 학습 목표 달성률',
           ),
         ],
         if (failed)
@@ -441,6 +493,23 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
       ],
     );
   }
+
+  Widget _metricBar(
+    PaceColors colors, {
+    required double fraction,
+    required Color fill,
+    required String label,
+    Key? key,
+  }) => LinearProgressIndicator(
+    key: key,
+    value: fraction,
+    minHeight: 6,
+    borderRadius: BorderRadius.circular(3),
+    color: fill,
+    backgroundColor: colors.progressTrack,
+    semanticsLabel: label,
+    semanticsValue: '${(fraction * 100).floor()}%',
+  );
 
   String timeLabel(Duration time) {
     final seconds = time.inSeconds % 60;

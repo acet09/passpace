@@ -25,8 +25,16 @@ public final class StudyHoursByMajor {
     public enum Qualification {
         IP_WRITTEN_2027, IP_PRACTICAL, SQLD, ADSP, CA1_WRITTEN, CA1_PRACTICAL,
         // [12-02] 수집 후기 소표본의 중앙값을 공식 문항 수 비율로 나눈 잠정값
-        SAFETY_WRITTEN, SAFETY_PRACTICAL, CA2_WRITTEN, CA2_PRACTICAL, BIGDATA_WRITTEN, BIGDATA_PRACTICAL,
-        ACC1, ACC2   // [12-02] 전산회계 1급·2급 (필기·실기 구분 없이 한 번에 봄)
+        //         ([12-07] 산업안전기사·전산회계 1·2급은 IT 자격증이 아니라 뺐다)
+        CA2_WRITTEN, CA2_PRACTICAL, BIGDATA_WRITTEN, BIGDATA_PRACTICAL,
+        // [12-05] IT 자격증 11종 (리눅스마스터 2급·SQLP·DAsP·AWS SAA 는 시험이 하나)
+        SECENG_WRITTEN, SECENG_PRACTICAL, INFOIND_WRITTEN, INFOIND_PRACTICAL, OFFICEIND_WRITTEN, OFFICEIND_PRACTICAL,
+        WEBDESIGN_WRITTEN, WEBDESIGN_PRACTICAL, CGRAPHIC_WRITTEN, CGRAPHIC_PRACTICAL,
+        NETADMIN2_WRITTEN, NETADMIN2_PRACTICAL, LINUX2, SQLP, ADP_WRITTEN, ADP_PRACTICAL, DASP, AWSSAA,
+        // [12-07] 리눅스마스터 2급을 1차·2차로 나눠서도 계획한다 (LINUX2 = 1차+2차 전체)
+        LINUX2_1, LINUX2_2,
+        // [12-07] 리눅스마스터 1급 1차·2차 (잠정 기준시간)
+        LINUX1_1, LINUX1_2
     }
 
     /** 작성자 중복 없이, 전공 여부가 원문에서 확인된 과목별 기록 사례 수. */
@@ -62,8 +70,6 @@ public final class StudyHoursByMajor {
                     "https://kicdor.tistory.com/63",
                     Set.of("정보처리 실무"))
     );
-
-    public static List<SourceAuthor> authors() { return AUTHORS; }
 
     public static Counts counts(Qualification qualification) {
         int major = 0, related = 0, nonMajor = 0, unknown = 0, matchingMajor = 0, matchingNonMajor = 0;
@@ -103,14 +109,32 @@ public final class StudyHoursByMajor {
             case ADSP -> StudyHoursEvidence.adsp();
             case CA1_WRITTEN -> StudyHoursEvidence.computerLiteracy1Written();
             case CA1_PRACTICAL -> StudyHoursEvidence.computerLiteracy1Practical();
-            case SAFETY_WRITTEN -> StudyHoursEvidence.industrialSafetyWritten();
-            case SAFETY_PRACTICAL -> StudyHoursEvidence.industrialSafetyPractical();
             case CA2_WRITTEN -> StudyHoursEvidence.computerLiteracy2Written();
             case CA2_PRACTICAL -> StudyHoursEvidence.computerLiteracy2Practical();
             case BIGDATA_WRITTEN -> StudyHoursEvidence.bigDataWritten();
             case BIGDATA_PRACTICAL -> StudyHoursEvidence.bigDataPractical();
-            case ACC1 -> StudyHoursEvidence.accounting1();
-            case ACC2 -> StudyHoursEvidence.accounting2();
+            case SECENG_WRITTEN -> StudyHoursEvidence.infoSecurityWritten();
+            case SECENG_PRACTICAL -> StudyHoursEvidence.infoSecurityPractical();
+            case INFOIND_WRITTEN -> StudyHoursEvidence.infoProcessingIndustrialWritten();
+            case INFOIND_PRACTICAL -> StudyHoursEvidence.infoProcessingIndustrialPractical();
+            case OFFICEIND_WRITTEN -> StudyHoursEvidence.officeAutomationWritten();
+            case OFFICEIND_PRACTICAL -> StudyHoursEvidence.officeAutomationPractical();
+            case WEBDESIGN_WRITTEN -> StudyHoursEvidence.webDesignWritten();
+            case WEBDESIGN_PRACTICAL -> StudyHoursEvidence.webDesignPractical();
+            case CGRAPHIC_WRITTEN -> StudyHoursEvidence.computerGraphicsWritten();
+            case CGRAPHIC_PRACTICAL -> StudyHoursEvidence.computerGraphicsPractical();
+            case NETADMIN2_WRITTEN -> StudyHoursEvidence.networkAdmin2Written();
+            case NETADMIN2_PRACTICAL -> StudyHoursEvidence.networkAdmin2Practical();
+            case LINUX2 -> StudyHoursEvidence.linuxMaster2();
+            case LINUX2_1 -> StudyHoursEvidence.linuxMaster2First();
+            case LINUX2_2 -> StudyHoursEvidence.linuxMaster2Second();
+            case LINUX1_1 -> StudyHoursEvidence.linuxMaster1First();
+            case LINUX1_2 -> StudyHoursEvidence.linuxMaster1Second();
+            case SQLP -> StudyHoursEvidence.sqlp();
+            case ADP_WRITTEN -> StudyHoursEvidence.adpWritten();
+            case ADP_PRACTICAL -> StudyHoursEvidence.adpPractical();
+            case DASP -> StudyHoursEvidence.dasp();
+            case AWSSAA -> StudyHoursEvidence.awsSaa();
         };
         Counts counts = counts(qualification);
         int groupAuthors = switch (group) {

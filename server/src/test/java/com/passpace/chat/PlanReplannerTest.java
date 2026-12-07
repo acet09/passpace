@@ -98,6 +98,19 @@ class PlanReplannerTest {
     }
 
     @Test
+    void replanningDoesNotTakeThePreExamBufferOffAgain() {
+        // [12-05] 마지막 공부일은 이미 여유를 뺀 날짜다. 재편성이 여유를 또 빼면 할 때마다 기간이 줄어든다.
+        var tasks = hundredDays();
+        LocalDate today = START.plusDays(20);
+        var caps = Map.of(1, 60, 2, 60, 3, 60, 4, 60, 5, 60, 6, 60, 7, 60);
+        var request = PlanReplanner.request(tasks, Map.of("SQLD|DB", 1200), caps, today);
+        assertEquals(Boolean.TRUE, request.goals().get(0).noBuffer());
+        var plan = new MultiGoalPlanCalculator().calculate(request, today);
+        // 남은 80일치(하루 60분)를 원래 마지막 공부일까지 고르게 쓴다 → 마지막 배정일이 앞당겨지지 않는다.
+        assertEquals(START.plusDays(99), plan.days().get(plan.days().size() - 1).date());
+    }
+
+    @Test
     void finishedSubjectsAreLeftOutAndNothingLeftMeansNoRequest() {
         var tasks = hundredDays();
         LocalDate today = START.plusDays(20);

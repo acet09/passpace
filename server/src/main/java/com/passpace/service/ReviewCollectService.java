@@ -1,7 +1,6 @@
 package com.passpace.service;
 
 import com.passpace.dto.collect.CollectDtos.CollectJobStatus;
-import com.passpace.dto.collect.CollectDtos.CollectResult;
 import com.passpace.dto.collect.CollectDtos.DiscoverReport;
 import com.passpace.dto.collect.CollectDtos.PreviewReport;
 import com.passpace.dto.collect.CollectDtos.ResetReport;
@@ -14,9 +13,6 @@ import com.passpace.dto.collect.CertCountStatus;
  */
 public interface ReviewCollectService {
 
-    /** 탐색 + 수집 + 저장 (실행당 최대 review-max-per-run 건) */
-    CollectResult collectReviews();
-
     /**
      * 백그라운드 수집 시작 (관리자 화면). 이미 실행 중이면 지금 상태를 그대로 돌려준다.
      * @param limit 새로 가져올 글 수 (10~1000으로 제한)
@@ -27,15 +23,6 @@ public interface ReviewCollectService {
      * 끝나면 참고 학습시간(STUDY_REFERENCE_STATS)을 자동으로 다시 집계한다.
      */
     CollectJobStatus startCollect(int limit, String site, String mode, boolean tistoryRss, boolean tistorySearch);
-
-    default CollectJobStatus startCollect(int limit, String site, String mode) {
-        return startCollect(limit, site, mode, false, false);
-    }
-
-    /** 일반 수집 (NEW) */
-    default CollectJobStatus startCollect(int limit, String site) {
-        return startCollect(limit, site, "NEW", false, false);
-    }
 
     /** 백그라운드 수집 진행 상황 */
     CollectJobStatus jobStatus();

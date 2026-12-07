@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:passpace_mobile/ui/admin_widgets.dart';
+import 'package:passpace_mobile/admin/admin_widgets.dart';
 import 'package:passpace_mobile/ui/design.dart';
 
 void expectSelectedLabelVisible(WidgetTester t, String label) {

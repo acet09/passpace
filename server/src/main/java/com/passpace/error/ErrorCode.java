@@ -34,6 +34,14 @@ public enum ErrorCode {
 
     // ── 회원 ──
     DUPLICATED_LOGIN_ID(409, "이미 사용 중인 아이디입니다.", "Login ID already exists."),
+    DUPLICATED_NICKNAME(409, "이미 사용 중인 닉네임입니다.", "Nickname already exists."),   // [용성 · 12-05]
+
+    // ── 이메일 인증 ── [용성 · 12-06]
+    EMAIL_CODE_MISMATCH(400, "인증코드가 맞지 않습니다.", "Verification code does not match."),
+    EMAIL_CODE_EXPIRED(400, "인증코드가 만료됐습니다. 다시 받아 주세요.", "Verification code expired."),
+    EMAIL_NOT_VERIFIED(400, "이메일 인증을 먼저 완료해 주세요.", "Email is not verified."),
+    TOO_MANY_REQUESTS(429, "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.", "Too many requests."),
+    MAIL_UNAVAILABLE(503, "인증 메일을 보낼 수 없습니다.", "Mail service unavailable."),
 
     // ── 챗봇·학습계획 ── (동건)
     MISSING_MAJOR(400, "전공 구분이 설정되지 않았습니다. 마이페이지에서 전공 여부를 먼저 선택하세요.", "Major type is not set."),

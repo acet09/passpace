@@ -10,7 +10,7 @@ import java.util.Arrays;
  * 두 곳에 따로 적으면 한쪽만 고쳐서 "열어 뒀는데 토큰을 요구"하는 일이 생기므로 여기서만 관리한다.
  *
  * 주의: 여기 적힌 주소는 GET·POST 구분 없이 열린다. 그래서 "화면 주소"와 "데이터 API 주소"를 겹치지 않게 만든다.
- *       예) GET /admin/collect (화면, 열림)  ↔  /admin/collect/** (데이터 API, ADMIN 만)
+ *       예) /mypage (화면, 열림)  ↔  /users/me/** (데이터 API, 로그인 필요)
  */
 public final class SecurityPaths {
 
@@ -31,7 +31,6 @@ public final class SecurityPaths {
             "/login",
             "/signup",
             "/mypage",
-            "/admin/collect",    // 관리자 화면 껍데기 — 버튼이 부르는 /admin/collect/** API 는 ADMIN 만
             "/css/**",
             "/js/**",
             "/favicon.ico",
@@ -40,6 +39,9 @@ public final class SecurityPaths {
             "/api/certifications",
             // ── [12-02 동건] 아이디 중복 확인·공통코드 (가입 전에 쓰므로 토큰 없음, 개인 정보 없음) ──
             "/auth/check-id",
+            "/auth/check-nickname",   // [용성 · 12-05] 닉네임 중복 확인 (가입 전)
+            "/auth/email/send-code",  // [용성 · 12-06] 이메일 인증코드 보내기 (가입 전)
+            "/auth/email/verify",     // [용성 · 12-06] 이메일 인증코드 확인 (가입 전)
             "/api/common/codes",
             "/api/certifications/*",
 

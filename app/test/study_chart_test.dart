@@ -17,6 +17,7 @@ void main() {
         for (var i = 0; i < 10; i++)
           {'studyDate': isoDay(plusDays(start, i)), 'durationMinutes': 85},
       ],
+      'subjectStudyMinutes': [],
     });
     await t.pumpWidget(
       MaterialApp(
@@ -75,6 +76,7 @@ void main() {
           for (var i = 0; i < count; i++)
             {'studyDate': isoDay(plusDays(start, i)), 'durationMinutes': 0},
         ],
+        'subjectStudyMinutes': [],
       });
       await t.pumpWidget(
         MaterialApp(
