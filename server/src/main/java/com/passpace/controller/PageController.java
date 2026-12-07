@@ -37,9 +37,4 @@ public class PageController {
         model.addAttribute("majorTypes", MajorType.values());
         return "user/mypage";
     }
-
-    @GetMapping("/admin/collect")
-    public String adminCollect() {
-        return "collect/admin";
-    }
 }

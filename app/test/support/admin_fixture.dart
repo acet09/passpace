@@ -75,6 +75,84 @@ const sampleReview = <String, dynamic>{
   'collectedAt': '2026-11-15T10:00:00',
 };
 
+/// [12-06] 후기 업데이트 상태 (새 서버: scope 키가 있다. 실행 전에는 null)
+const sampleUpdate = <String, dynamic>{
+  'state': 'IDLE',
+  'scope': null,
+  'current': 0,
+  'total': 0,
+  'steps': [],
+  'startedAt': null,
+  'elapsedSeconds': 0,
+  'message': '',
+};
+
+/// [12-06] LLM 정제 결과 요약 (GET /overview/llm)
+const sampleLlm = <String, dynamic>{
+  'available': true,
+  'enabled': true,
+  'remaining': 40,
+  'runLimit': 300,
+  'results': {'APPLIED': 7, 'NOT_REVIEW': 2, 'NO_BODY': 1, 'FALLBACK': 0},
+  'inputTokens': 1200,
+  'outputTokens': 300,
+  'lastProcessedAt': '2026-12-06T18:40:00',
+  'byCert': [
+    {
+      'certId': 1,
+      'certName': '정보처리기사',
+      'processed': 10,
+      'tips': 3,
+      'hard': 5,
+      'easy': 1,
+    },
+  ],
+};
+
+/// [12-06] 자격증 하나의 과목별 공부 팁 (GET /overview/llm?certId=1)
+const sampleLlmTips = <String, dynamic>{
+  'available': true,
+  'certId': 1,
+  'certName': '정보처리기사',
+  'subjects': [
+    {
+      'subjectName': '소프트웨어 설계',
+      'total': 1,
+      'tips': [
+        {'text': 'SAMPLE 기출 위주', 'reviewId': 1},
+      ],
+    },
+  ],
+};
+
+/// [12-06] 저장된 참고 학습시간 (GET /overview/reference)
+const sampleReference = <Map<String, dynamic>>[
+  {
+    'certId': 1,
+    'certName': '정보처리기사',
+    'examType': 'WRITTEN',
+    'majorType': null,
+    'meanHours': 80,
+    'minHours': 20,
+    'maxHours': 200,
+    'sampleCount': 30,
+    'status': 'VERIFIED',
+    'updatedAt': '2026-12-06T18:49:00',
+  },
+  {
+    'certId': 1,
+    'certName': '정보처리기사',
+    'examType': 'WRITTEN',
+    'majorType': 'MAJOR',
+    'meanHours': 60,
+    'minHours': 15,
+    'maxHours': 150,
+    'sampleCount': 12,
+    'status': 'VERIFIED',
+    'updatedAt': '2026-12-06T18:49:00',
+  },
+];
+
 class AdminFixture {
   final requests = <http.Request>[];
   final Future<http.Response?> Function(http.Request)? override;
@@ -163,6 +241,15 @@ class AdminFixture {
             },
           ],
         });
+      }
+      if (path == '/admin/collect/jobs/update') return adminResponse(sampleUpdate);
+      if (path == '/admin/collect/overview/llm') {
+        return adminResponse(
+          r.url.queryParameters.containsKey('certId') ? sampleLlmTips : sampleLlm,
+        );
+      }
+      if (path == '/admin/collect/overview/reference') {
+        return adminResponse(sampleReference);
       }
       if (path == '/admin/collect/overview/db') {
         return adminResponse({

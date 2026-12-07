@@ -82,7 +82,7 @@ public class GlobalExceptionHandler {
         return error(ErrorCode.INVALID_REQUEST, e.getMessage());
     }
 
-    /** [passpace] 데이터 준비가 안 된 경우 (예: seed.sql 미실행) — 503, 원인은 detail 로 (기존 ApiExceptionHandler 동작 유지) */
+    /** [passpace] 데이터 준비가 안 된 경우 (예: 기준 데이터 미등록) — 503, 원인은 detail 로 (기존 ApiExceptionHandler 동작 유지) */
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ResponseDto<ErrorResponseDto>> handleIllegalState(IllegalStateException e) {
         log.warn("[IllegalState] {}", e.getMessage());

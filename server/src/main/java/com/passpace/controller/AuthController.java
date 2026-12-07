@@ -42,8 +42,8 @@ public class AuthController {
     @Operation(summary = "회원가입", description = "일반 사용자(USER)로 가입합니다. **인증 불필요**")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "data: { userId }"),
-            @ApiResponse(responseCode = "400", description = "INVALID_REQUEST (입력 규칙 위반, 비밀번호 확인 불일치)"),
-            @ApiResponse(responseCode = "409", description = "DUPLICATED_LOGIN_ID · DUPLICATED_EMAIL")
+            @ApiResponse(responseCode = "400", description = "INVALID_REQUEST (입력 규칙 위반, 비밀번호 확인 불일치) · EMAIL_NOT_VERIFIED (이메일 인증이 켜진 서버에서 인증 토큰 없음·만료·다른 이메일)"),
+            @ApiResponse(responseCode = "409", description = "DUPLICATED_LOGIN_ID · DUPLICATED_EMAIL · DUPLICATED_NICKNAME")
     })
     @SecurityRequirements            // Swagger 에서 이 API 는 자물쇠(토큰) 없이 표시
     @PostMapping("/signup")
@@ -86,6 +86,68 @@ public class AuthController {
     @GetMapping("/check-id")
     public ResponseEntity<?> checkId(@org.springframework.web.bind.annotation.RequestParam(required = false) String loginId) {
         return ResponseUtil.SUCCESS(authService.checkLoginId(loginId));
+    }
+
+    @Operation(summary = "닉네임 중복 확인",
+            description = "가입 화면에서 닉네임을 쓸 수 있는지 미리 확인합니다. 앞뒤 공백은 빼고 비교합니다. **인증 불필요**")
+    @SecurityRequirements
+    @GetMapping("/check-nickname")
+    public ResponseEntity<?> checkNickname(@org.springframework.web.bind.annotation.RequestParam(required = false) String nickname) {
+        // [용성 · 12-05] 가입 전이라 토큰이 없다 → 본인 제외 없이 확인
+        return ResponseUtil.SUCCESS(authService.checkNickname(nickname, null));
+    }
+
+    // ------------------------------------------------------------------
+    // [용성 · 12-06] 이메일 인증 (가입 전, 토큰 불필요)
+    // ------------------------------------------------------------------
+
+    public record EmailCodeRequest(
+            @jakarta.validation.constraints.NotBlank(message = "이메일을 입력해 주세요.")
+            @jakarta.validation.constraints.Email(message = "올바른 이메일 형식으로 입력해 주세요.")
+            String email) {
+    }
+
+    public record EmailVerifyRequest(
+            @jakarta.validation.constraints.NotBlank(message = "이메일을 입력해 주세요.")
+            @jakarta.validation.constraints.Email(message = "올바른 이메일 형식으로 입력해 주세요.")
+            String email,
+            @jakarta.validation.constraints.NotBlank(message = "인증코드를 입력해 주세요.")
+            @jakarta.validation.constraints.Pattern(regexp = "^\\s*\\d{6}\\s*$", message = "인증코드는 숫자 6자리입니다.")
+            String code) {
+    }
+
+    @Operation(summary = "이메일 인증코드 보내기", description = """
+            가입할 이메일로 6자리 인증코드를 보냅니다 (5분 유효). **인증 불필요**
+
+            - 60초 안에는 다시 보낼 수 없고, 같은 이메일은 하루 10번까지입니다.
+            - 이 서버에서 이메일 인증이 꺼져 있으면 메일을 보내지 않고 `required: false` 를 돌려줍니다 (인증 없이 가입 가능).
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "data: { email, required, expiresInSeconds, resendAfterSeconds }"),
+            @ApiResponse(responseCode = "400", description = "INVALID_REQUEST (이메일 형식)"),
+            @ApiResponse(responseCode = "409", description = "DUPLICATED_EMAIL (이미 가입된 이메일)"),
+            @ApiResponse(responseCode = "429", description = "TOO_MANY_REQUESTS (60초 안 재요청, 하루 10번 초과)"),
+            @ApiResponse(responseCode = "503", description = "MAIL_UNAVAILABLE (메일 서버 설정 없음·발송 실패)")
+    })
+    @SecurityRequirements
+    @PostMapping("/email/send-code")
+    public ResponseEntity<?> sendEmailCode(@Valid @RequestBody EmailCodeRequest request) {
+        return ResponseUtil.SUCCESS(authService.sendEmailCode(request.email()));
+    }
+
+    @Operation(summary = "이메일 인증코드 확인", description = """
+            받은 6자리 코드를 확인합니다. 맞으면 `emailVerifyToken`(30분 유효)을 주고, 회원가입 요청에 그대로 넣습니다. **인증 불필요**
+
+            5번 틀리면 코드가 무효가 되어 다시 받아야 합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "data: { email, verified, emailVerifyToken, expiresInSeconds }"),
+            @ApiResponse(responseCode = "400", description = "EMAIL_CODE_MISMATCH (detail: 남은 시도) · EMAIL_CODE_EXPIRED · INVALID_REQUEST")
+    })
+    @SecurityRequirements
+    @PostMapping("/email/verify")
+    public ResponseEntity<?> verifyEmailCode(@Valid @RequestBody EmailVerifyRequest request) {
+        return ResponseUtil.SUCCESS(authService.verifyEmailCode(request.email(), request.code().strip()));
     }
 
     @Operation(summary = "토큰 재발급", description = """

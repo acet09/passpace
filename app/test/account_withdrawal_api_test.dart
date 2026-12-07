@@ -40,7 +40,7 @@ void main() {
     expect(sentBody!['deletePersonalData'], isTrue);
   });
 
-  test('이전 서버의 정확한 미지원 응답은 회원탈퇴 서버 연결을 안내한다', () async {
+  test('이전 서버의 정확한 미지원 응답은 이 서버에서 회원탈퇴를 쓸 수 없다고 안내한다', () async {
     final client = MockClient(
       (_) async => studyEnvelope({'code': 'METHOD_NOT_ALLOWED'}, 405),
     );
@@ -51,7 +51,7 @@ void main() {
       throwsA(
         isA<ApiError>()
             .having((e) => e.status, 'status', 405)
-            .having((e) => e.message, 'message', contains('1122jhg 서버')),
+            .having((e) => e.message, 'message', '이 서버에서는 회원탈퇴를 쓸 수 없어요.'),
       ),
     );
   });

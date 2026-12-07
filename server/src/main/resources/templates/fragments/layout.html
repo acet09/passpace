@@ -40,8 +40,6 @@
             <a th:href="@{/}">홈</a>
             <a th:href="@{/#exam-schedule}">시험 일정</a>
             <a data-pp-when="member" hidden th:href="@{/mypage}">마이페이지</a>
-            <!-- [JWT] 토큰의 role 이 ADMIN 일 때만 보인다 (auth.js renderHeader). 실제 권한 검사는 서버가 /admin/** 에서 한다 -->
-            <a data-pp-when="admin" hidden th:href="@{/admin/collect}">관리자 홈페이지</a>
         </nav>
 
         <nav class="account-nav" aria-label="회원 메뉴">

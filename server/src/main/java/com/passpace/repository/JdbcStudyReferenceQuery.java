@@ -22,8 +22,8 @@ import java.util.Optional;
  *
  * 1) 해당 전공 VERIFIED → 2) 전공 전체 VERIFIED → 3) PROVISIONAL 순서로 자격증 전체 시간을 고른다.
  * 과목별 시간은 VERIFIED 총시간(중앙값) × 잠정 과목 비율 (ReferenceMath.splitByRatio).
- * [11-16] 과목 비율은 동건 플래너가 정한다 (ReviewBasedPlannerController). 여기서는 기존 잠정 비율로만 나눈다.
- * 행 자체는 02_seed.sql(잠정값)과 StudyReferenceAggregator(후기 집계)가 만든다.
+ * [11-16] 과목 비율은 동건 플래너가 정한다 (PlanCatalogService). 여기서는 기존 잠정 비율로만 나눈다.
+ * 행 자체는 기준 데이터(잠정값)와 StudyReferenceAggregator(후기 집계)가 만든다.
  */
 @Component
 public class JdbcStudyReferenceQuery implements StudyReferenceQuery {
@@ -103,7 +103,7 @@ public class JdbcStudyReferenceQuery implements StudyReferenceQuery {
                 isVerified, note, List.copyOf(subjects)));
     }
 
-    /** [12-03] 과목 시간의 근거가 "수집한 과목별 공부시간 비율"임을 알리는 표시 (ReviewBasedPlannerController 가 본다). */
+    /** [12-03] 과목 시간의 근거가 "수집한 과목별 공부시간 비율"임을 알리는 표시 (PlanCatalogService 가 본다). */
     public static final String COLLECTED_RATIO = "수집 과목 비율";
 
     /**

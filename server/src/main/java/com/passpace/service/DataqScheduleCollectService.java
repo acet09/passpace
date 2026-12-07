@@ -6,7 +6,6 @@ import com.passpace.dto.collect.CollectDtos.ExamScheduleItem;
 import com.passpace.dto.collect.ManualScheduleResult;
 import com.passpace.error.exception.CollectException;
 import com.passpace.repository.ExamRoundRepository;
-import com.passpace.repository.ExamRoundRepository.StoredRound;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -14,7 +13,6 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -65,7 +63,7 @@ public class DataqScheduleCollectService {
                     examRoundRepository.insertWithNullableSource(certId.get(), null, r.code(), it);
                     saved++;
                 } else {
-                    String changed = changedFields(stored.get(), it);
+                    String changed = ExamRoundChanges.changedFields(stored.get(), it);
                     if (changed == null) {
                         examRoundRepository.touch(stored.get().examRoundId());
                         same++;
@@ -82,18 +80,8 @@ public class DataqScheduleCollectService {
         }
         String status = failed == 0 ? "SUCCESS" : (saved + updated > 0 ? "PARTIAL" : "FAILED");
         String msg = "dataq 일정 " + rounds.size() + "개 회차: 새로 저장 " + saved + ", 날짜 변경 " + updated + ", 변경 없음 " + same
-                + (unregistered > 0 ? ", 자격증 미등록 " + unregistered + "(ADsP 는 db/02_seed.sql 실행 필요)" : "")
+                + (unregistered > 0 ? ", 자격증 미등록 " + unregistered + "(ADsP 는 CERTIFICATIONS 등록 필요)" : "")
                 + (failed > 0 ? ", 실패 " + failed : "");
         return new ManualScheduleResult(status, saved, updated, same, unregistered, failed, lines, msg);
-    }
-
-    private static String changedFields(StoredRound b, ExamScheduleItem a) {
-        List<String> c = new ArrayList<>();
-        if (!Objects.equals(b.regStart(), a.regStart())) c.add("\"reg_start_at\"");
-        if (!Objects.equals(b.regEnd(), a.regEnd())) c.add("\"reg_end_at\"");
-        if (!Objects.equals(b.examStart(), a.examStart())) c.add("\"exam_start_date\"");
-        if (!Objects.equals(b.examEnd(), a.examEnd())) c.add("\"exam_end_date\"");
-        if (!Objects.equals(b.resultDate(), a.resultDate())) c.add("\"result_date\"");
-        return c.isEmpty() ? null : "[" + String.join(",", c) + "]";
     }
 }

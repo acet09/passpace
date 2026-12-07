@@ -45,4 +45,12 @@ public interface CertificationInfoQuery {
 
     /** 합격률이 있는 최근 회차 (최신순, limit 개) */
     List<PassRate> findPassRates(long certificationId, int limit);
+
+    /**
+     * [12-07] 한 자격증을 차수별 항목으로 나눠 보여 줄 때(리눅스마스터 2급 1차 LINUX2_1 · 2차 LINUX2_2) 원래 자격증(LINUX2)의 번호.
+     * 합격률은 원래 자격증 행에만 있어서, 차수 항목 화면에서 그 값을 빌려 보여 주는 데 쓴다. 해당 없으면 empty.
+     */
+    default Optional<Long> findParentCertification(long certificationId) {
+        return Optional.empty();
+    }
 }

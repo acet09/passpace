@@ -22,6 +22,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-thymeleaf'   // 화면(HTML 템플릿)
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'        // JdbcTemplate (DB 접속)
     implementation 'org.springframework.boot:spring-boot-starter-validation'  // 입력값 검증(@NotBlank 등)
+    implementation 'org.springframework.boot:spring-boot-starter-mail'        // [용성 · 12-06] 회원가입 이메일 인증코드 메일
     // [JWT] 강의안 12주차 기준 — 보안(Spring Security) + JWT 만들기·검증하기
     //   security 안에 BCrypt(비밀번호 해시)도 들어 있어서 예전 spring-security-crypto 한 줄은 뺐다
     implementation 'org.springframework.boot:spring-boot-starter-security'

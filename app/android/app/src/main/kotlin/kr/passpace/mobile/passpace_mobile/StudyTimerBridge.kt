@@ -48,6 +48,7 @@ class StudyTimerBridge(private val activity: Activity, messenger: BinaryMessenge
                         result.success(null)
                     }
                     "stop" -> { StudyTimerService.stopOwner(call.argument<String>("owner") ?: ""); result.success(null) }
+                    "dismissGoal" -> { StudyTimerService.dismissGoal(activity); result.success(null) }
                     "elapsed" -> result.success(StudyTimerService.elapsed(call.argument<String>("owner") ?: ""))
                     // [12-03] 집중 잠금에 쓰는 "다른 앱 위에 표시" 권한
                     "overlayAllowed" -> result.success(Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(activity))

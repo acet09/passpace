@@ -22,12 +22,21 @@ import java.util.concurrent.ConcurrentHashMap;
  * 불러 쓰기만 한다. 크롤링 영역(ReviewCollectServiceImpl)은 지금처럼 자기 코드로 처리하고 이 클래스를 쓰지 않는다.
  *  - source_id 는 NULL (DATA_SOURCES 행을 추가하지 않음, 사이트 구분은 source_url 주소)
  *  - 요약문 출처는 VALID 로 저장하지 않는다 (ReviewQualityChecker.checkSnippet)
- *  - CERTIFICATIONS 에 자격증 행이 없으면(db/02_seed.sql 실행 전) 저장하지 않고 UNREGISTERED 로 돌려준다
+ *  - CERTIFICATIONS 에 자격증 행이 없으면(자격증 기준 데이터 등록 전) 저장하지 않고 UNREGISTERED 로 돌려준다
  */
 @Service
 public class ReviewIngestService {
 
-    /** 처리 결과: SAVED_VALID·SAVED_PENDING·SAVED_EXCLUDED / DUPLICATE / NOT_TARGET / UNREGISTERED */
+    /** [12-06] PASS_REVIEWS.source_url 최대 길이 (varchar(500)). 넘으면 저장 시 SQL 오류가 나므로 저장 전에 건너뛴다 */
+    public static final int MAX_URL_LENGTH = 500;
+
+    /** 주소가 너무 길면 건너뛸 이유, 아니면 null */
+    public static String urlTooLong(String url) {
+        return url != null && url.length() > MAX_URL_LENGTH
+                ? "주소가 " + MAX_URL_LENGTH + "자를 넘음 (" + url.length() + "자)" : null;
+    }
+
+    /** 처리 결과: SAVED_VALID·SAVED_PENDING·SAVED_EXCLUDED / DUPLICATE / NOT_TARGET / UNREGISTERED / URL_TOO_LONG */
     public record Outcome(String result, String certCode, String reviewStatus, String reason) {
         public boolean saved() {
             return result.startsWith("SAVED");
@@ -66,18 +75,21 @@ public class ReviewIngestService {
      */
     public Outcome ingestSnippet(String url, String title, String snippet, LocalDate postedAt,
                                  String siteName, String authorKey) {
+        String tooLong = urlTooLong(url);
+        if (tooLong != null) return new Outcome("URL_TOO_LONG", null, null, tooLong);
         if (reviewRepository.existsByUrl(url)) return new Outcome("DUPLICATE", null, null, "이미 저장한 주소");
         Optional<String> code = CertificateDetector.detect(title, snippet);
         if (code.isEmpty()) return new Outcome("NOT_TARGET", null, null, "대상 자격증 판단 불가 또는 둘 이상 언급");
+        if (!com.passpace.crawler.CollectFocus.allowsCode(code.get())) {   // [12-07] 수집 대상 제한
+            return new Outcome("NOT_TARGET", null, null, "수집 대상 제한: " + code.get() + " 은 이번 수집 대상이 아님");
+        }
         Long certId = certId(code.get());
         if (certId == null) {
-            return new Outcome("UNREGISTERED", code.get(), null, "CERTIFICATIONS 에 " + code.get() + " 없음 (db/02_seed.sql 실행 필요)");
+            return new Outcome("UNREGISTERED", code.get(), null, "CERTIFICATIONS 에 " + code.get() + " 없음 (자격증 기준 데이터 등록 필요)");
         }
 
         ExtractedReview review = extractor.extract(title, snippet);
-        if (CertificateDetector.writtenOnly(code.get()) && review.examType() != ExamType.WRITTEN) {   // [11-26] 전산회계 포함
-            review = RuleBasedReviewExtractor.withExamType(review, ExamType.WRITTEN);
-        }
+        review = CertificateDetector.adjustExamType(code.get(), review, title, snippet);
         String text = (title == null ? "" : title) + " " + (snippet == null ? "" : snippet);
         QualityResult quality = qualityChecker.checkSnippet(review, text, postedAt);
         reviewRepository.insertWithNullableSource(null, certId, url, postedAt,

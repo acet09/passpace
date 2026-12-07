@@ -10,15 +10,27 @@ import '../data/study_models.dart';
 import '../data/study_timer.dart';
 import '../data/study_timer_notifications.dart';
 import 'design.dart';
+import 'home_study_summary.dart';
+import 'pace_colors.dart';
+import 'pace_insights.dart';
 import 'study_chart.dart';
 import 'study_record_form.dart';
 import 'study_delete_dialog.dart';
 import 'study_range_picker.dart';
 import 'study_timer_screen.dart';
+import 'study_timeline.dart';
+import 'subject_color_picker.dart' show StudySubjectColor;
 import 'view_switch.dart';
-import 'subject_color_picker.dart';
 
-typedef _SubjectTime = ({String name, int minutes, List<StudyRecord> sources});
+typedef _SubjectTime = ({
+  Object id,
+  String name,
+  int minutes,
+  // 통계를 읽지 못했을 때 기록으로 과목별 시간을 보여 주는 경우에만 채운다.
+  List<StudyRecord> sources,
+  // [12-06 병합] 서버가 합친 과목별 시간. 있으면 sources(기록)는 비어 있다.
+  StudySubjectTime? server,
+});
 
 class StudyRecordsScreen extends StatefulWidget {
   final Session session;
@@ -28,7 +40,13 @@ class StudyRecordsScreen extends StatefulWidget {
   final ValueChanged<StudyTimer?>? onTimerBound;
   final VoidCallback? onRecordsChanged;
   final StudySubjectColor? colorForSubject;
+  final TodayProgressSummary? dailySummary;
+  final SavedPlan? insightsPlan;
+  final bool insightsPlanReady;
   final Color? Function(StudyRecord)? colorForRecord;
+
+  /// [12-06 병합 · 동건] 자격증·과목 이름으로 찾는 과목 색 (서버가 합친 과목별 통계용).
+  final Color? Function(String? exam, String subject)? colorForNames;
   StudyRecordsScreen(
     this.session, {
     super.key,
@@ -38,7 +56,11 @@ class StudyRecordsScreen extends StatefulWidget {
     this.onTimerBound,
     this.onRecordsChanged,
     this.colorForSubject,
+    this.dailySummary,
+    this.insightsPlan,
+    this.insightsPlanReady = false,
     this.colorForRecord,
+    this.colorForNames,
   });
   @override
   State<StudyRecordsScreen> createState() => StudyRecordsScreenState();
@@ -333,13 +355,18 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
   Color? _recordColor(StudyRecord record) {
     final direct = widget.colorForRecord?.call(record);
     if (direct != null) return direct;
+    final task = _recordTask(record);
+    return task == null ? null : widget.colorForSubject?.call(task);
+  }
+
+  StudyTaskChoice? _recordTask(StudyRecord record) {
     final task = _matchingTask(record, _recordTaskChoices[record.taskId]);
     final name = record.subjectName?.trim();
     if (task == null ||
         name != null && name.isNotEmpty && name != task.subjectName?.trim()) {
       return null;
     }
-    return widget.colorForSubject?.call(task);
+    return task;
   }
 
   Set<int> _unresolvedColorTasks(Iterable<StudyRecord> history) => {
@@ -351,12 +378,17 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           id,
   };
 
-  Future<void> _loadRecordColors(
+  Future<void> _loadRecordDetails(
     PassApi api,
     int turn,
     List<StudyRecord> items,
   ) async {
-    final taskIds = _unresolvedColorTasks(items);
+    final taskIds = {
+      for (final record in items)
+        if (record.taskId case final id?
+            when !_recordTaskChoices.containsKey(id))
+          id,
+    };
     if (taskIds.isEmpty) return;
     try {
       final tasks = await readStudyTaskChoices(
@@ -372,7 +404,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         ),
       );
     } catch (_) {
-      // History remains usable when optional color metadata is unavailable.
+      // History remains usable when optional certification metadata is unavailable.
     }
   }
 
@@ -392,20 +424,50 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     }
     final turn = ++epoch, from = start, to = end;
     final range = (preset, from, to);
-    if (expansionRange != range) {
+    final sameRange = expansionRange == range;
+    if (!sameRange) {
       dayExpansion.clear();
       expansionRange = range;
     }
+    final keepHistory = view == 0 && sameRange && records.isNotEmpty;
+    final lastPage = keepHistory ? page : 0;
     setState(() {
-      clear();
+      if (!keepHistory) clear();
+      paging = false;
+      pageError = null;
+      recordError = null;
+      statsError = null;
       loadingRecords = true;
       loadingStats = true;
     });
-    await Future.wait([
-      if (view == 0) readRecords(api, turn, from, to),
-      readStats(api, turn, from, to),
-      if (view != 0) readSubjectTimes(api, turn, from, to),
-    ]);
+    if (view == 0) {
+      await Future.wait([
+        readHistory(api, turn, from, to, lastPage),
+        readStats(api, turn, from, to),
+      ]);
+      return;
+    }
+    // [12-06 병합] 과목별·날짜별 합계(계획 연결 시간 포함)는 서버가 합친 값을 그대로 쓴다.
+    await readStats(api, turn, from, to);
+    if (!current(api, turn)) return;
+    final server = stats?.subjects;
+    if (server != null) {
+      setState(() {
+        _subjectTimes = [
+          for (final s in server)
+            (
+              id: s.subjectId ?? (null, null, s.name),
+              name: s.name,
+              minutes: s.minutes,
+              sources: const <StudyRecord>[],
+              server: s,
+            ),
+        ];
+      });
+      return;
+    }
+    // 통계를 읽지 못했을 때만 기록으로 과목별 시간을 보여 준다.
+    await readSubjectTimes(api, turn, from, to);
   }
 
   Future<void> readSubjectTimes(
@@ -462,7 +524,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         }
       }
       if (!current(api, turn)) return;
-      final totals = <(int?, String), _SubjectTime>{};
+      final totals = <Object, _SubjectTime>{};
       for (final record in history) {
         final linked = missing.contains(record.taskId)
             ? _matchingTask(record, linkedTasks[record.taskId])
@@ -475,14 +537,17 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         final label =
             name ??
             (record.taskId == null && id == null ? '과목 미연결' : '과목 이름 없음');
-        final key = (id, id == null ? label : '');
+        // Older records without a subject ID use the saved subject name.
+        final Object key = id ?? (null, null, label);
         final prior = totals[key];
         final sources = prior?.sources ?? <StudyRecord>[];
         sources.add(record);
         totals[key] = (
+          id: key,
           name: name ?? prior?.name ?? label,
           minutes: (prior?.minutes ?? 0) + record.minutes,
           sources: sources,
+          server: null,
         );
       }
       final ordered = totals.values.toList()
@@ -504,38 +569,59 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     }
   }
 
-  Future<void> readRecords(
+  Future<void> readHistory(
     PassApi api,
     int turn,
     DateTime from,
     DateTime to,
+    int lastPage,
   ) async {
-    try {
-      final result = await api.studySessions(from, to);
-      if (!current(api, turn)) return;
-      if (result.page != 0 ||
-          result.items.any(
-            (r) => r.date.isBefore(from) || r.date.isAfter(to),
-          )) {
-        throw FormatException('Unexpected study page');
+    Future<({List<StudyRecord> items, int page, bool hasNext})?>
+    history() async {
+      final items = <int, StudyRecord>{};
+      for (var index = 0; index <= lastPage; index++) {
+        final result = await api.studySessions(from, to, page: index);
+        if (!current(api, turn)) return null;
+        if (result.page != index ||
+            result.items.any(
+              (r) => r.date.isBefore(from) || r.date.isAfter(to),
+            )) {
+          throw const FormatException('Unexpected study page');
+        }
+        for (final record in result.items) {
+          items.putIfAbsent(record.id, () => record);
+        }
+        if (!result.hasNext || index == lastPage) {
+          return (
+            items: items.values.toList(),
+            page: index,
+            hasNext: result.hasNext,
+          );
+        }
       }
+      return null;
+    }
+
+    try {
+      final result = await history();
+      if (!current(api, turn) || result == null) return;
       setState(() {
+        loadingRecords = false;
         records = result.items;
-        markInspectedDate(from, to, result.hasNext);
         page = result.page;
         hasNext = result.hasNext;
-        loadingRecords = false;
+        markInspectedDate(from, to, result.hasNext);
       });
-      unawaited(_loadRecordColors(api, turn, result.items));
-    } catch (e) {
+      unawaited(_loadRecordDetails(api, turn, result.items));
+    } catch (error) {
       if (!current(api, turn)) return;
-      if (permissionError(e)) {
+      if (permissionError(error)) {
         forbid();
         return;
       }
       setState(() {
         loadingRecords = false;
-        recordError = friendly(e);
+        recordError = friendly(error);
       });
     }
   }
@@ -563,6 +649,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         return;
       }
       setState(() {
+        stats = null;
         loadingStats = false;
         statsError = friendly(e);
       });
@@ -571,7 +658,14 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
 
   Future<void> more() async {
     final api = account;
-    if (api == null || denied || paging || !hasNext || page >= 10000) return;
+    if (api == null ||
+        denied ||
+        paging ||
+        loadingRecords ||
+        !hasNext ||
+        page >= 10000) {
+      return;
+    }
     final turn = epoch, next = page + 1;
     final from = start, to = end;
     setState(() {
@@ -595,7 +689,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         markInspectedDate(from, to, result.hasNext);
         paging = false;
       });
-      unawaited(_loadRecordColors(api, turn, result.items));
+      unawaited(_loadRecordDetails(api, turn, result.items));
     } catch (e) {
       if (!current(api, turn)) return;
       if (permissionError(e)) {
@@ -641,6 +735,17 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     load();
   }
 
+  String? _recordCertification(StudyRecord record) {
+    final id = record.taskId;
+    if (id == null) return null;
+    return _recordTaskChoices[id]?.certificationName ??
+        widget.insightsPlan?.byDay.values
+            .expand((tasks) => tasks)
+            .where((task) => task.id == id)
+            .firstOrNull
+            ?.exam;
+  }
+
   Future<void> add({StudyRecord? original}) async {
     final api = account;
     if (api == null || denied || covered || !canWrite) return;
@@ -657,6 +762,12 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         builder: (_) => StudyRecordForm(
           widget.session,
           record: original,
+          originalCertification: original == null
+              ? null
+              : _recordCertification(original),
+          originalSubjectColor: original == null
+              ? null
+              : widget.colorForRecord?.call(original),
           colorForSubject: widget.colorForSubject,
           onForbidden: forbid,
           onUncertain: (date, minutes) {
@@ -968,38 +1079,42 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
 
   Widget withViewSwitch(Widget body) => Column(
     children: [
-      WidthLimit(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(20, 12, 20, 4),
-          child: ViewSwitch(
-            key: ValueKey('study-pane-switch'),
-            selected: pane,
-            options: [
-              ViewSwitchOption(
-                '타이머',
-                ValueKey('study-timer-open'),
-                timer != null &&
-                        (uncertainDate == null ||
-                            timer?.phase == StudyTimerPhase.uncertain)
-                    ? showTimer
-                    : null,
-              ),
-              ViewSwitchOption(
-                '학습기록',
-                ValueKey('open-study-history'),
-                () =>
-                    measuring ? toast(context, lockedMessage) : openRecords(0),
-              ),
-              ViewSwitchOption(
-                '통계',
-                ValueKey('open-study-statistics'),
-                uncertainDate == null
-                    ? () => measuring
-                          ? toast(context, lockedMessage)
-                          : openRecords(1)
-                    : null,
-              ),
-            ],
+      ColoredBox(
+        color: PaceColors.of(context).canvas,
+        child: WidthLimit(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: ViewSwitch(
+              key: ValueKey('study-pane-switch'),
+              selected: pane,
+              options: [
+                ViewSwitchOption(
+                  '타이머',
+                  ValueKey('study-timer-open'),
+                  timer != null &&
+                          (uncertainDate == null ||
+                              timer?.phase == StudyTimerPhase.uncertain)
+                      ? showTimer
+                      : null,
+                ),
+                ViewSwitchOption(
+                  '학습기록',
+                  ValueKey('open-study-history'),
+                  () => measuring
+                      ? toast(context, lockedMessage)
+                      : openRecords(0),
+                ),
+                ViewSwitchOption(
+                  '통계',
+                  ValueKey('open-study-statistics'),
+                  uncertainDate == null
+                      ? () => measuring
+                            ? toast(context, lockedMessage)
+                            : openRecords(1)
+                      : null,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1033,6 +1148,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
             key: ObjectKey(clock),
             colorForSubject: widget.colorForSubject,
             embedded: true,
+            dailySummary: widget.dailySummary,
             active: widget.active,
             notificationNotice: notifications.notice,
             onNotificationSettings: notifications.enabled
@@ -1052,24 +1168,135 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         ),
       );
     }
-    final byDay = <DateTime, List<StudyRecord>>{};
-    if (view == 0 && !loadingRecords && recordError == null) {
+    final Widget content;
+    if (view == 0) {
+      final byDay = <DateTime, List<StudyRecord>>{};
       for (final record in records) {
         (byDay[record.date] ??= []).add(record);
       }
+      final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
+      final expanded = {
+        for (final day in days) day: dayExpansion[day] ?? day == days.first,
+      };
+      final recordById = {for (final record in records) record.id: record};
+      final totals = {
+        if (!loadingRecords && !loadingStats)
+          for (final day in stats?.days ?? <StudyDay>[]) day.date: day.minutes,
+      };
+      final today = widget.today();
+      DateTime monthOf(DateTime day) => DateTime(day.year, day.month);
+      final showMonths = monthOf(start) != monthOf(end);
+      final monthStarts = {
+        if (showMonths)
+          for (var index = 0; index < days.length; index++)
+            if (index == 0 || monthOf(days[index - 1]) != monthOf(days[index]))
+              days[index],
+      };
+      final more = hasNext;
+      final colors = historyColors;
+      content = Theme(
+        data: athleticWhiteTheme(Theme.of(context)),
+        child: ColoredBox(
+          color: colors.canvas,
+          child: StudyTimeline(
+            key: const ValueKey('study-view-0'),
+            controller: recordsScroll,
+            range: (preset, start, end),
+            header: header(),
+            footer: historyFooter(),
+            rows: [
+              for (final day in days) ...[
+                if (monthStarts.contains(day))
+                  (date: monthOf(day), recordId: null, month: true),
+                (date: day, recordId: null, month: false),
+                if (expanded[day]!)
+                  for (final record in byDay[day]!)
+                    (date: day, recordId: record.id, month: false),
+              ],
+            ],
+            rowBuilder: (row) {
+              final day = row.date;
+              if (row.month) {
+                return Padding(
+                  padding: EdgeInsets.only(
+                    top: day == monthOf(days.first) ? 6 : 15,
+                    bottom: 4,
+                  ),
+                  child: Row(
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          '${day.year}년 ${day.month}월',
+                          key: ValueKey('history-month-${isoDay(day)}'),
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: colors == PaceColors.dark
+                              ? colors.divider
+                              : const Color(0xffdfe5ed),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              final items = byDay[day]!;
+              if (row.recordId case final id?) {
+                return recordRow(
+                  recordById[id]!,
+                  first: items.first.id == id,
+                  last: items.last.id == id,
+                );
+              }
+              final isOpen = expanded[day]!;
+              final loadedMinutes = items.fold(
+                0,
+                (sum, record) => sum + record.minutes,
+              );
+              final totalMinutes = totals[day];
+              final lastPageBoundary = more && day == days.last;
+              return StudyTimelineDay(
+                date: day,
+                minutes: totalMinutes ?? loadedMinutes,
+                recordCount: items.length,
+                colors: colors,
+                expanded: isOpen,
+                today: day == today,
+                divider: day != days.first && !monthStarts.contains(day),
+                partial: totalMinutes == null && lastPageBoundary,
+                partialCount:
+                    lastPageBoundary &&
+                    (totalMinutes == null || totalMinutes > loadedMinutes),
+                onTap: () => setState(() => dayExpansion[day] = !isOpen),
+              );
+            },
+          ),
+        ),
+      );
+    } else {
+      content = Theme(
+        data: athleticWhiteTheme(Theme.of(context)),
+        child: Material(
+          color: historyColors.canvas,
+          child: ListView(
+            key: const ValueKey('study-view-1'),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [header(), statistics()],
+          ),
+        ),
+      );
     }
-    final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
-    bool isExpanded(DateTime day) => dayExpansion[day] ?? (day == days.first);
-    final totals = {
-      for (final day in stats?.days ?? <StudyDay>[]) day.date: day.minutes,
-    };
-    final rows = <(DateTime, StudyRecord?)>[
-      for (final day in days) ...[
-        (day, null),
-        if (isExpanded(day))
-          for (final record in byDay[day]!) (day, record),
-      ],
-    ];
     return withViewSwitch(
       PopScope(
         canPop: !widget.active,
@@ -1077,36 +1304,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           if (!didPop && widget.active) showTimer();
         },
         child: WidthLimit(
-          child: RefreshIndicator(
-            onRefresh: load,
-            child: ListView.builder(
-              key: ValueKey('study-view-$view'),
-              controller: view == 0 ? recordsScroll : null,
-              padding: EdgeInsets.fromLTRB(20, 12, 20, 28),
-              physics: AlwaysScrollableScrollPhysics(),
-              itemCount: rows.length + 2,
-              itemBuilder: (context, index) {
-                if (index == 0) return header();
-                if (index <= rows.length) {
-                  final (day, record) = rows[index - 1];
-                  // [12-03] 날짜 묶음을 카드처럼 보이게: 묶음의 마지막 줄만 아래를 둥글게 한다.
-                  final last = index == rows.length || rows[index].$2 == null;
-                  if (record != null) return recordRow(record, last: last);
-                  final minutes =
-                      totals[day] ??
-                      byDay[day]!.fold<int>(0, (n, r) => n + r.minutes);
-                  return dayRow(
-                    day,
-                    minutes,
-                    last: last,
-                    expanded: isExpanded(day),
-                    partial: totals[day] == null && hasNext && day == days.last,
-                  );
-                }
-                return view == 0 ? historyFooter() : statistics();
-              },
-            ),
-          ),
+          child: RefreshIndicator(onRefresh: load, child: content),
         ),
       ),
     );
@@ -1250,38 +1448,20 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           child: Text('기록 확인 완료'),
         ),
       ],
-      if (view == 0) ...[
-        historyToolbar(),
-        ?historySummary(),
-      ] else ...[
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final n in [7, 30])
-              ChoiceChip(
-                label: Text('최근 $n일'),
-                selected: preset == n,
-                onSelected: uncertainDate != null ? null : (_) => period(n),
-              ),
-            ChoiceChip(
-              label: Text('기간 선택'),
-              selected: preset == 0,
-              onSelected: uncertainDate != null ? null : (_) => custom(),
-            ),
-          ],
-        ),
-        SizedBox(height: 8),
-        Text(
-          '${isoDay(start)} ~ ${isoDay(end)}',
-          style: TextStyle(color: muted, fontSize: 13),
-        ),
-        SizedBox(height: 18),
-      ],
+      historyToolbar(),
+      if (view == 0) ?historySummary(),
     ],
   );
 
-  Widget historyToolbar() {
+  PaceColors get historyColors =>
+      Theme.of(context).brightness == Brightness.dark
+      ? PaceColors.dark
+      : PaceColors.homeLight;
+
+  bool get historyIsEmpty =>
+      records.isEmpty && !loadingRecords && recordError == null;
+
+  String get historyDateRange {
     final includeYear =
         start.year != end.year || end.year != widget.today().year;
     String date(DateTime day) {
@@ -1289,269 +1469,255 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
       return (includeYear ? iso : iso.substring(5)).replaceAll('-', '.');
     }
 
-    final range = start == end ? date(start) : '${date(start)} – ${date(end)}';
-    final label = preset == 0 ? range : '최근 $preset일';
+    return start == end ? date(start) : '${date(start)} – ${date(end)}';
+  }
+
+  Widget historyToolbar() {
+    final colors = historyColors;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
     return Padding(
-      padding: EdgeInsets.only(bottom: 4),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 4,
+      padding: const EdgeInsets.only(bottom: 17),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          PopupMenuButton<int>(
-            key: ValueKey('history-period'),
-            tooltip: '조회 기간 변경',
-            enabled: uncertainDate == null,
-            initialValue: preset,
-            onSelected: (days) {
-              if (uncertainDate != null) return;
-              if (days == 0) {
-                custom();
-              } else if (days != preset) {
-                period(days);
-              }
-            },
-            itemBuilder: (_) => [
-              for (final days in [7, 30, 0])
-                CheckedPopupMenuItem<int>(
-                  key: ValueKey('history-days-$days'),
-                  value: days,
-                  checked: days == preset,
-                  child: Text(days == 0 ? '직접 선택' : '최근 $days일'),
+          Flexible(
+            child: PopupMenuButton<int>(
+              key: const ValueKey('history-period'),
+              tooltip: '조회 기간 변경',
+              enabled: uncertainDate == null,
+              initialValue: preset,
+              color: colors.surface,
+              shape: shape,
+              onSelected: (days) {
+                if (uncertainDate != null) return;
+                if (days == 0) {
+                  custom();
+                } else if (days != preset) {
+                  period(days);
+                }
+              },
+              itemBuilder: (_) => [
+                for (final days in [7, 30, 0])
+                  CheckedPopupMenuItem<int>(
+                    key: ValueKey('history-days-$days'),
+                    value: days,
+                    checked: days == preset,
+                    child: Text(days == 0 ? '직접 선택' : '최근 $days일'),
+                  ),
+              ],
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                decoration: ShapeDecoration(
+                  color: colors.surfaceSecondary,
+                  shape: shape,
                 ),
-            ],
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: 48),
-              child: Center(
-                widthFactor: 1,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: pale,
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(10, 7, 6, 7),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            label,
-                            style: TextStyle(
-                              color: blue,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        Icon(Icons.expand_more, size: 17, color: blue),
-                      ],
+                padding: const EdgeInsets.fromLTRB(12, 8, 9, 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.calendar_month_outlined,
+                      size: 18,
+                      color: colors.textSecondary,
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        preset == 0 ? historyDateRange : '최근 $preset일',
+                        style: TextStyle(
+                          color: colors.text,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 3),
+                    Icon(
+                      Icons.expand_more,
+                      size: 18,
+                      color: colors.textSecondary,
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-          Tooltip(
-            message: '공부시간 추가',
-            child: TextButton.icon(
-              key: ValueKey('history-add'),
-              onPressed: canWrite ? add : null,
-              icon: Icon(Icons.add, size: 18),
-              label: Text('추가'),
-            ),
-          ),
+          if (view == 0) ...[
+            const SizedBox(width: 12),
+            historyAddButton(secondary: historyIsEmpty),
+          ],
         ],
       ),
     );
   }
 
-  /// [12-03] 시안: 선택한 기간의 공부시간 요약 (목록 위의 옅은 카드). 보여 줄 기록이 없으면 null.
-  Widget? historySummary() {
-    if (loadingRecords || recordError != null || records.isEmpty) return null;
-    final known = stats != null && !loadingStats && statsError == null;
-    final minutes = known
-        ? stats!.totalMinutes
-        : records.fold<int>(0, (n, r) => n + r.minutes);
-    final open = !known && hasNext;
-    return Padding(
-      padding: EdgeInsets.only(bottom: 5),
-      child: Pane(
-        key: ValueKey('history-summary'),
-        color: pale,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('선택 기간의 공부시간', style: TextStyle(color: muted, fontSize: 12)),
-            SizedBox(height: 3),
-            Text(
-              '합계 ${durationLabel(minutes)}${open ? ' 이상' : ''}',
-              style: TextStyle(
-                fontSize: 26,
-                height: 1.3,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -1.2,
-              ),
-            ),
-            SizedBox(height: 3),
-            Text(
-              '${records.length}${hasNext ? '개 이상의' : '개'} 학습기록',
-              style: TextStyle(color: muted, fontSize: 12),
-            ),
-          ],
+  Widget historyAddButton({bool empty = false, bool secondary = false}) {
+    final colors = historyColors;
+    return TextButton.icon(
+      key: ValueKey(empty ? 'history-empty-add' : 'history-add'),
+      onPressed: canWrite ? add : null,
+      style: TextButton.styleFrom(
+        minimumSize: empty ? const Size(154, 50) : const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        backgroundColor: secondary ? colors.surfaceSecondary : colors.brand,
+        disabledBackgroundColor: colors.surfaceSecondary,
+        foregroundColor: secondary ? colors.text : colors.onBrand,
+        disabledForegroundColor: colors.textSecondary,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: TextStyle(
+          fontSize: empty ? 14 : 13,
+          fontWeight: FontWeight.w800,
         ),
       ),
+      icon: const Icon(Icons.add, size: 18),
+      label: const Text('기록 추가'),
     );
   }
 
-  ShapeBorder _groupShape({required bool top, required bool bottom}) =>
-      RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: top ? Radius.circular(18) : Radius.zero,
-          bottom: bottom ? Radius.circular(18) : Radius.zero,
-        ),
-      );
-
-  Widget dayRow(
-    DateTime day,
-    int minutes, {
-    required bool partial,
-    required bool expanded,
-    bool last = true,
-  }) {
-    final date = start.year == end.year
-        ? shortDay(day)
-        : '${day.year}년 ${shortDay(day)}';
-    return Padding(
-      padding: EdgeInsets.only(top: 8),
-      child: Material(
-        color: surface,
-        shape: _groupShape(top: true, bottom: last),
-        clipBehavior: Clip.antiAlias,
-        child: Semantics(
-          expanded: expanded,
-          child: ListTile(
-            key: ValueKey('history-day-${isoDay(day)}'),
-            contentPadding: EdgeInsets.symmetric(horizontal: 13),
-            onTap: () => setState(() {
-              dayExpansion[day] = !expanded;
-            }),
-            title: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              children: [
-                Text(
-                  '$date · ${weekdays[day.weekday - 1]}',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-                Text(
-                  '총 ${durationLabel(minutes)}${partial ? ' 이상' : ''}',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
-            trailing: Icon(
-              expanded ? Icons.expand_less : Icons.expand_more,
-              size: 18,
-              color: muted,
+  Widget? historySummary() {
+    if (records.isEmpty) return null;
+    final colors = historyColors;
+    final summary = loadingRecords || loadingStats ? null : stats;
+    final minutes =
+        summary?.totalMinutes ??
+        records.fold<int>(0, (total, record) => total + record.minutes);
+    final studyDays =
+        summary?.days.where((day) => day.minutes > 0).length ??
+        records.map((record) => record.date).toSet().length;
+    final partial = summary == null && hasNext;
+    final time = durationLabel(minutes);
+    final labelStyle = TextStyle(
+      color: colors.textSecondary,
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+    );
+    final includeYear =
+        start.year != end.year || end.year != widget.today().year;
+    String displayDay(DateTime day) =>
+        includeYear ? '${day.year}년 ${shortDay(day)}' : shortDay(day);
+    final range = start == end
+        ? displayDay(start)
+        : '${displayDay(start)} ~ ${displayDay(end)}';
+    Widget metric(String label, String value, String id) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: labelStyle),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            key: ValueKey(id),
+            style: TextStyle(
+              color: colors.text,
+              fontSize: 21,
+              height: 1.13,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-        ),
+        ],
       ),
     );
-  }
-
-  Widget recordRow(StudyRecord record, {bool last = false}) {
-    final hasName = record.subjectName?.trim().isNotEmpty == true;
-    final color = hasName ? _recordColor(record) : null;
-    final name = hasName
-        ? record.subjectName!
-        : record.taskId == null
-        ? '과목 미연결'
-        : '연결된 과목 이름 없음';
-    final editable = record.inputMethod == 'MANUAL';
-    final entry = DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: line)),
-      ),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: 52),
-        child: Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(13, 8, 13, 8),
-          child: Row(
+    return Padding(
+      key: const ValueKey('history-summary'),
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '누적 공부시간',
+            style: labelStyle.copyWith(
+              color: colors.text,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text.rich(
+            TextSpan(
+              children: [
+                for (final match in RegExp(r'\d+|\D+').allMatches(time))
+                  TextSpan(
+                    text: match.group(0),
+                    style: RegExp(r'^\d').hasMatch(match.group(0)!)
+                        ? null
+                        : TextStyle(
+                            color: colors.text,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w700,
+                          ),
+                  ),
+                if (partial) TextSpan(text: ' 이상', style: labelStyle),
+              ],
+            ),
+            style: TextStyle(
+              color: colors.text,
+              fontSize: 40,
+              height: 1.13,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            range,
+            key: const ValueKey('history-summary-range'),
+            style: labelStyle,
+          ),
+          const SizedBox(height: 13),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width: 10,
-                child: color == null
-                    ? null
-                    : SubjectColorDot(
-                        color,
-                        markerKey: ValueKey('study-record-color-${record.id}'),
-                      ),
+              metric(
+                '학습한 날',
+                '$studyDays일${partial ? ' 이상' : ''}',
+                'history-day-count',
               ),
-              SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  name,
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-              ),
-              SizedBox(width: 8),
-              Flexible(
-                fit: FlexFit.tight,
-                child: Text(
-                  durationLabel(record.minutes),
-                  textAlign: TextAlign.end,
-                  style: TextStyle(color: muted, fontSize: 13),
-                ),
-              ),
-              SizedBox(width: 6),
-              SizedBox(
-                width: 18,
-                child: editable
-                    ? Icon(Icons.more_horiz, size: 18, color: muted)
-                    : null,
+              const SizedBox(width: 12),
+              metric(
+                '학습기록',
+                '${records.length}개${hasNext ? ' 이상' : ''}',
+                'history-record-count',
               ),
             ],
           ),
-        ),
+          if (recordError case final error?) AlertText(error),
+        ],
       ),
     );
-    return Material(
+  }
+
+  Widget recordRow(
+    StudyRecord record, {
+    required bool first,
+    required bool last,
+  }) {
+    final subject = record.subjectName?.trim();
+    final hasName = subject != null && subject.isNotEmpty;
+    final free = !hasName && record.taskId == null && record.subjectId == null;
+    final certification = hasName
+        ? _recordTask(record)?.certificationName?.trim()
+        : null;
+    return StudyTimelineRecord(
       key: ValueKey('study-record-${record.id}'),
-      color: surface,
-      shape: _groupShape(top: false, bottom: last),
-      clipBehavior: Clip.antiAlias,
-      child: editable
-          ? PopupMenuButton<bool>(
-              key: ValueKey('study-actions-${record.id}'),
-              tooltip: '기록 관리',
-              enabled: canWrite,
-              onSelected: (edit) {
-                if (!canWrite) return;
-                if (edit) {
-                  add(original: record);
-                } else {
-                  remove(record);
-                }
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: true,
-                  key: ValueKey('study-edit-${record.id}'),
-                  child: Text('기록 수정'),
-                ),
-                PopupMenuItem(
-                  value: false,
-                  key: ValueKey('study-delete-${record.id}'),
-                  child: Text('기록 삭제'),
-                ),
-              ],
-              child: entry,
-            )
-          : entry,
+      record: record,
+      name: hasName
+          ? subject
+          : free
+          ? '자유 학습'
+          : record.taskId == null
+          ? '과목 미연결'
+          : '연결된 과목 이름 없음',
+      certification: certification?.isNotEmpty == true ? certification : null,
+      accent: hasName ? _recordColor(record) : null,
+      free: free,
+      first: first,
+      last: last,
+      colors: historyColors,
+      canWrite: canWrite,
+      onEdit: () => add(original: record),
+      onDelete: () => remove(record),
     );
   }
 
@@ -1568,7 +1734,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
   );
 
   Widget historyFooter() {
-    if (loadingRecords) {
+    if (loadingRecords && records.isEmpty) {
       return Padding(
         padding: EdgeInsets.all(28),
         child: Center(
@@ -1576,12 +1742,60 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         ),
       );
     }
-    if (recordError != null) return failure(recordError!);
-    if (records.isEmpty) {
-      return EmptyPanel(
-        Icons.history_rounded,
-        '이 기간에 저장한 기록이 없어요',
-        '공부한 날짜와 시간을 추가하면 이곳에 모여요.',
+    if (recordError != null) {
+      return records.isEmpty
+          ? failure(recordError!)
+          : OutlinedButton.icon(
+              onPressed: load,
+              icon: const Icon(Icons.refresh),
+              label: const Text('다시 불러오기'),
+            );
+    }
+    if (historyIsEmpty) {
+      final colors = historyColors;
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          10,
+          (MediaQuery.sizeOf(context).height * .12).clamp(42.0, 112.0),
+          10,
+          32,
+        ),
+        child: Column(
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surfaceSecondary,
+                borderRadius: BorderRadius.circular(19),
+              ),
+              child: SizedBox.square(
+                dimension: 60,
+                child: Icon(
+                  Icons.history_edu_outlined,
+                  color: colors.textSecondary,
+                  size: 27,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '이 기간에 저장한 기록이 없어요',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: colors.text,
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '공부한 시간을 기록해 보세요.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colors.textSecondary, fontSize: 13),
+            ),
+            const SizedBox(height: 19),
+            historyAddButton(empty: true),
+          ],
+        ),
       );
     }
     return Column(
@@ -1592,7 +1806,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
           Padding(
             padding: EdgeInsets.only(top: 16),
             child: OutlinedButton(
-              onPressed: paging ? null : more,
+              onPressed: paging || loadingRecords ? null : more,
               child: Text(paging ? '불러오는 중…' : '이전 기록 더 보기'),
             ),
           ),
@@ -1601,32 +1815,60 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
   }
 
   Widget statistics() {
-    if (subjectTimesError != null && subjectTimesError == statsError) {
-      return failure(subjectTimesError!);
-    }
-    final breakdown = subjectBreakdown();
-    if (stats case final value? when !loadingStats && statsError == null) {
-      return StudyChart(
-        value,
-        breakdown: breakdown,
-        subjectsByDay: _dailySubjects(),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (loadingStats)
-          Padding(
-            padding: EdgeInsets.all(28),
-            child: Center(
-              child: CircularProgressIndicator(semanticsLabel: '개인 통계 불러오는 중'),
+    final api = account;
+    if (api == null) return const SizedBox.shrink();
+    final subjects = _subjectTimes;
+    InsightsSubject insight(_SubjectTime subject) => (
+      id: subject.id,
+      name: subject.name == '과목 미연결' ? '자유 학습' : subject.name,
+      minutes: subject.minutes,
+      color: _subjectColor(subject),
+    );
+    // 날짜별 값은 서버가 합친 과목에만 있다 (통계를 읽지 못했으면 null).
+    final subjectRecords =
+        subjects == null || subjects.any((subject) => subject.server == null)
+        ? null
+        : <InsightsSubjectRecords>[
+            for (final subject in subjects)
+              (
+                subject: insight(subject),
+                daily: {
+                  for (final MapEntry(:key, :value)
+                      in subject.server!.byDay.entries)
+                    key: (
+                      minutes: value,
+                      onPlan: subject.server!.onPlanByDay[key] ?? 0,
+                    ),
+                },
+              ),
+          ];
+    final value = stats;
+    return PaceInsights(
+      key: ObjectKey(api),
+      stats: value,
+      today: widget.today(),
+      presetDays: preset,
+      readRange: api.studyStats,
+      plan: widget.insightsPlan,
+      planReady: widget.insightsPlanReady,
+      loading: loadingStats,
+      failure: statsError == null ? null : failure(statsError!),
+      subjectFailure: subjectTimesError == null
+          ? null
+          : failure(subjectTimesError!),
+      onHistory: () => openRecords(0),
+      onUnlinked: subjects?.any((subject) => subject.name == '과목 미연결') == true
+          ? () => openRecords(0)
+          : null,
+      subjects: subjects?.map(insight).toList(),
+      subjectRecords: subjectRecords,
+      details: value == null
+          ? null
+          : StudyChart(
+              value,
+              showSummary: false,
+              subjectsByDay: _dailySubjects(),
             ),
-          )
-        else if (statsError != null)
-          failure(statsError!),
-        SizedBox(height: 18),
-        breakdown,
-      ],
     );
   }
 
@@ -1636,14 +1878,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     final days = <DateTime, List<StudySubjectSlice>>{};
     for (final subject in times) {
       final color = _subjectColor(subject);
-      final minutesByDay = <DateTime, int>{};
-      for (final record in subject.sources) {
-        minutesByDay.update(
-          record.date,
-          (minutes) => minutes + record.minutes,
-          ifAbsent: () => record.minutes,
-        );
-      }
+      final minutesByDay = subject.server?.byDay ?? const <DateTime, int>{};
       for (final entry in minutesByDay.entries) {
         (days[entry.key] ??= []).add((
           name: subject.name,
@@ -1656,85 +1891,13 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
   }
 
   Color? _subjectColor(_SubjectTime subject) {
+    // [12-06 병합] 서버 합계에는 기록이 없으니 자격증·과목 이름으로 색을 찾는다 (동건 방식).
+    if (subject.server case final server?) {
+      return server.linked
+          ? widget.colorForNames?.call(server.exam, server.name)
+          : null;
+    }
     final colors = subject.sources.map(_recordColor).toSet();
     return colors.length == 1 ? colors.single : null;
-  }
-
-  Widget subjectBreakdown() {
-    final times = _subjectTimes;
-    final longest = times?.firstOrNull?.minutes ?? 1;
-    return Column(
-      key: ValueKey('study-subject-breakdown'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Heading('과목별 공부시간'),
-        if (subjectTimesError != null)
-          failure(subjectTimesError!)
-        else if (times == null)
-          HelpText('과목별 공부시간을 불러오는 중이에요.')
-        else if (times.isEmpty)
-          HelpText('선택한 기간에 저장한 학습기록이 없어요.')
-        else ...[
-          for (final (index, subject) in times.indexed) ...[
-            if (index != 0) const Divider(height: 1),
-            _subjectTimeRow(index, subject, longest),
-          ],
-        ],
-        if (times?.any((subject) => subject.name == '과목 미연결') == true)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: () => openRecords(0),
-              icon: const Icon(Icons.link_outlined, size: 18),
-              label: const Text('미연결 기록 확인'),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _subjectTimeRow(int index, _SubjectTime subject, int longest) {
-    final color = _subjectColor(subject);
-    final time = durationLabel(subject.minutes);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              if (color != null) ...[
-                SubjectColorDot(
-                  color,
-                  markerKey: ValueKey('study-subject-color-$index'),
-                ),
-                const SizedBox(width: 8),
-              ],
-              Expanded(flex: 3, child: Text(subject.name)),
-              const SizedBox(width: 12),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  time,
-                  textAlign: TextAlign.end,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          ExcludeSemantics(
-            child: LinearProgressIndicator(
-              key: ValueKey('study-subject-bar-$index'),
-              value: longest > 0 ? subject.minutes / longest : 0,
-              minHeight: 5,
-              borderRadius: BorderRadius.circular(8),
-              color: color ?? muted,
-              backgroundColor: color == null ? line : subjectColorTrack(color),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }

@@ -62,7 +62,7 @@ public class SecurityConfig {
                         //    목록은 jwt/SecurityPaths 한 곳에서만 고친다
                         .requestMatchers(SecurityPaths.PUBLIC).permitAll()
                         // ② [용성] 관리자 수집 API — ADMIN 토큰만 (USER 토큰이면 403)
-                        //    화면 껍데기 GET /admin/collect 는 ①에서 이미 열렸으므로 여기에 걸리지 않는다
+                        //    [12-06] 웹 관리자 화면은 없앴다. 관리는 앱 관리자 화면에서 이 API 로 한다
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         // ③ 나머지(챗봇 /api/chat/**, 마이페이지 /users/me/**, /auth/user-info)는 로그인한 사람(토큰 있음)만
                         //    "본인 대화방인가" 같은 검사는 주소로 알 수 없어서 Service·Controller 에서 DB 를 보고 한다

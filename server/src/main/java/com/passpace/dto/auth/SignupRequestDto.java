@@ -37,5 +37,14 @@ public record SignupRequestDto(
         String email,
 
         @NotNull(message = "전공 구분을 선택해 주세요.")
-        MajorType majorType
-) {}
+        MajorType majorType,
+
+        /** [용성 · 12-06] 이메일 인증을 마치면 받는 토큰 (POST /auth/email/verify). 인증이 꺼진 서버에서는 비워도 된다 */
+        String emailVerifyToken
+) {
+    /** 이메일 인증 토큰 없이 만든다 (기존 호출·테스트용) */
+    public SignupRequestDto(String loginId, String password, String passwordConfirm, String nickname,
+                            String email, MajorType majorType) {
+        this(loginId, password, passwordConfirm, nickname, email, majorType, null);
+    }
+}

@@ -7,7 +7,6 @@ import com.passpace.error.exception.CollectException;
 import com.passpace.dto.collect.CollectDtos.CollectResult;
 import com.passpace.dto.collect.CollectDtos.ExamScheduleItem;
 import com.passpace.repository.ExamRoundRepository;
-import com.passpace.repository.ExamRoundRepository.StoredRound;
 import com.passpace.repository.SyncJobRepository;
 import com.passpace.constant.ExamType;
 import org.slf4j.Logger;
@@ -29,7 +28,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -94,7 +92,7 @@ public class SqldScheduleCollectService {
                     "application-local.yml 에 data-go-kr-key 가 없습니다. 공공데이터포털 15062838 활용신청 후 같은 인증키를 쓰면 됩니다.");
         }
         long certId = examRoundRepository.findCertificationId(SQLD_CODE)
-                .orElseThrow(() -> new IllegalStateException("CERTIFICATIONS 에 SQLD 가 없습니다 (db/02_seed.sql)."));
+                .orElseThrow(() -> new IllegalStateException("CERTIFICATIONS 에 SQLD 가 없습니다 (자격증 미등록)."));
 
         long jobId = syncJobRepository.start(CollectSources.SQLD_SCHEDULE_API, "SQLD_SCHEDULE");
         int success = 0, skipped = 0;
@@ -112,7 +110,7 @@ public class SqldScheduleCollectService {
                     examRoundRepository.insert(certId, CollectSources.SQLD_SCHEDULE_API, SQLD_CODE, item);
                     success++;
                 } else {
-                    String changed = changedFields(stored.get(), item);
+                    String changed = ExamRoundChanges.changedFields(stored.get(), item);
                     if (changed == null) {
                         examRoundRepository.touch(stored.get().examRoundId());
                         skipped++;
@@ -170,7 +168,7 @@ public class SqldScheduleCollectService {
                     examRoundRepository.insert(certId.get(), CollectSources.SQLD_SCHEDULE_API, code, item);
                     saved++;
                 } else {
-                    String changed = changedFields(stored.get(), item);
+                    String changed = ExamRoundChanges.changedFields(stored.get(), item);
                     if (changed == null) {
                         examRoundRepository.touch(stored.get().examRoundId());
                         same++;
@@ -293,14 +291,5 @@ public class SqldScheduleCollectService {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    private static String changedFields(StoredRound b, ExamScheduleItem a) {
-        List<String> c = new ArrayList<>();
-        if (!Objects.equals(b.regStart(), a.regStart())) c.add("\"reg_start_at\"");
-        if (!Objects.equals(b.regEnd(), a.regEnd())) c.add("\"reg_end_at\"");
-        if (!Objects.equals(b.examStart(), a.examStart())) c.add("\"exam_start_date\"");
-        if (!Objects.equals(b.resultDate(), a.resultDate())) c.add("\"result_date\"");
-        return c.isEmpty() ? null : "[" + String.join(",", c) + "]";
     }
 }

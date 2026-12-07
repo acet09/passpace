@@ -17,7 +17,6 @@ public class HomeController {
 
     @GetMapping("/")
     public String home(Model model) {
-        // TODO(한결): 구현
         model.addAttribute("exams", homeService.getUpcomingExams());
 
         return "home";

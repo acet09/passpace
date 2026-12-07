@@ -9,6 +9,7 @@ if (-not $ProjectDir) {
     $appParent = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     $ProjectDir = @(
         $env:PASSPACE_SERVER_DIR
+        (Join-Path $appParent 'server')
         (Join-Path $appParent 'backend')
         (Join-Path $appParent 'passpace-backend-hangyeol')
         (Join-Path $appParent 'passpace-develop')

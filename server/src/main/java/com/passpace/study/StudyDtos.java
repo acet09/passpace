@@ -2,6 +2,7 @@ package com.passpace.study;
 
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
@@ -135,9 +136,19 @@ public final class StudyDtos {
         }
     }
 
+    /**
+     * 날짜별 공부시간.
+     *  onPlanMinutes [12-06 병합] 과목별 날짜 조각에만 있다: 그날 배정된 할 일(진행 중인 계획)에 연결한 기록의 시간.
+     *                앱 통계 화면의 "계획 연결 시간"에 쓴다. 전체 날짜별 합계에는 없다(null → 응답에서 빠진다).
+     */
     public record DailyStudyMinutes(
             @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd") LocalDate studyDate,
-            long durationMinutes) { }
+            long durationMinutes,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Long onPlanMinutes) {
+        public DailyStudyMinutes(LocalDate studyDate, long durationMinutes) {
+            this(studyDate, durationMinutes, null);
+        }
+    }
 
     public record StudyStatsResponse(String period,
                                      @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
@@ -147,9 +158,38 @@ public final class StudyDtos {
                                      String timezone, long totalMinutes,
                                      List<DailyStudyMinutes> dailyStudyMinutes,
                                      @Schema(description = "진도 기준 미확정으로 항상 null", nullable = true)
-                                     Double completionRate) {
+                                     Double completionRate,
+                                     // [12-05] 과목별 공부시간 (많은 순). 예전에는 앱이 기록을 전부 내려받아 직접 합산했다.
+                                     List<SubjectStudyMinutes> subjectStudyMinutes) {
         public StudyStatsResponse {
             dailyStudyMinutes = List.copyOf(dailyStudyMinutes);
+            subjectStudyMinutes = List.copyOf(subjectStudyMinutes);
+        }
+    }
+
+    /**
+     * [12-05] 한 과목의 공부시간.
+     *  name              과목 이름. 할 일에 연결하지 않은 기록은 "과목 미연결", 연결했지만 이름이 없으면 "과목 이름 없음"
+     *  linked            할 일에 연결한 기록인가 (false = 과목 미연결 묶음)
+     *  certificationName 이 과목의 자격증 (앱이 과목 색을 찾는 데 쓴다. 여러 자격증이 섞였거나 모르면 null)
+     *  dailyStudyMinutes 공부한 날짜별 시간 (공부하지 않은 날은 없다)
+     */
+    public record SubjectStudyMinutes(Long subjectId, String name, boolean linked, String certificationName,
+                                      long durationMinutes, List<DailyStudyMinutes> dailyStudyMinutes) {
+        public SubjectStudyMinutes {
+            dailyStudyMinutes = List.copyOf(dailyStudyMinutes);
+        }
+    }
+
+    /**
+     * 저장소 조회 결과: 날짜·과목별 합계 (taskLinked = 할 일에 연결한 기록)
+     *  onPlanMinutes [12-06 병합] 그중 그날 배정된 할 일(진행 중인 계획)에 연결한 기록의 시간
+     */
+    public record SubjectDayTotal(LocalDate studyDate, boolean taskLinked, Long subjectId, String subjectName,
+                                  String certificationName, long durationMinutes, long onPlanMinutes) {
+        public SubjectDayTotal(LocalDate studyDate, boolean taskLinked, Long subjectId, String subjectName,
+                               String certificationName, long durationMinutes) {
+            this(studyDate, taskLinked, subjectId, subjectName, certificationName, durationMinutes, 0);
         }
     }
 

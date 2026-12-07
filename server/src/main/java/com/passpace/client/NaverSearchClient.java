@@ -3,6 +3,7 @@ package com.passpace.client;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.passpace.error.exception.CollectException;
+import com.passpace.util.SleepUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -116,7 +117,7 @@ public class NaverSearchClient {
             }
             if (code >= 500 && attempt < RETRIES) {
                 log.info("네이버 검색 API {} → {}초 뒤 다시 시도 ({})", code, RETRY_WAIT_MS * (attempt + 1) / 1000, errorCode(res.body()));
-                sleep(RETRY_WAIT_MS * (attempt + 1));
+                SleepUtil.sleep(RETRY_WAIT_MS * (attempt + 1));
                 continue;
             }
             throw new CollectException("HTTP_" + code, "네이버 검색 API 호출 실패(" + code + ", errorCode " + errorCode(res.body()) + ")");
@@ -131,7 +132,7 @@ public class NaverSearchClient {
                 throw new CollectException("NAVER_DAILY_LIMIT", "오늘 사용량이 설정 한도(" + dailyLimit + "회)에 도달해 중단합니다.");
             }
             long wait = lastCallAt + callDelayMs - System.currentTimeMillis();
-            if (wait > 0) sleep(wait);
+            if (wait > 0) SleepUtil.sleep(wait);
             lastCallAt = System.currentTimeMillis();
             usedToday++;
         }
@@ -185,14 +186,6 @@ public class NaverSearchClient {
         if (!today.equals(counterDate)) {
             counterDate = today;
             usedToday = 0;
-        }
-    }
-
-    private static void sleep(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
     }
 }

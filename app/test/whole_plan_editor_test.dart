@@ -33,6 +33,7 @@ void main() {
                   'certificationName': 'SAMPLE 기사',
                   'subjectName': '데이터베이스',
                   'minutes': minutes,
+                  'creditedMinutes': 0,
                 },
               ],
             },
@@ -91,8 +92,8 @@ void main() {
     addTearDown(fixture.dispose);
     await boot(t, fixture);
     await nav(t, '학습계획');
-    await tapStudy(t, find.byTooltip('학습계획 메뉴'));
-    await tapStudy(t, find.text('전체 계획 수정'));
+    await tapStudy(t, find.byTooltip('학습계획 관리'));
+    await tapStudy(t, find.byKey(const ValueKey('plan-menu-whole')));
     Finder field(String label) => find.byWidgetPredicate(
       (widget) => widget is TextField && widget.decoration?.labelText == label,
     );

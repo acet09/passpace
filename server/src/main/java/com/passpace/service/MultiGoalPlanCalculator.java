@@ -22,15 +22,22 @@ public class MultiGoalPlanCalculator {
                                Integer progressPercent, Integer actualMinutes) {}
     /** dailyMinutes: 이 자격증에 하루에 쓸 수 있는 최대 시간(분). null이면 하루 총 시간만 적용한다. */
     public record GoalInput(String key, String certificationName, LocalDate examDate,
-                            List<SubjectInput> subjects, LocalDate startDate, Integer dailyMinutes) {
+                            List<SubjectInput> subjects, LocalDate startDate, Integer dailyMinutes,
+                            // [12-05] true = 시험 전 여유를 다시 두지 않는다. 재편성이 쓴다: 저장된 계획의 마지막 공부일은
+                            //         이미 여유를 뺀 날짜라, 또 빼면 재편성할 때마다 기간이 줄어든다.
+                            Boolean noBuffer) {
+        public GoalInput(String key, String certificationName, LocalDate examDate,
+                         List<SubjectInput> subjects, LocalDate startDate, Integer dailyMinutes) {
+            this(key, certificationName, examDate, subjects, startDate, dailyMinutes, null);
+        }
         public GoalInput(String key, String certificationName, LocalDate examDate,
                          List<SubjectInput> subjects, LocalDate startDate) {
-            this(key, certificationName, examDate, subjects, startDate, null);
+            this(key, certificationName, examDate, subjects, startDate, null, null);
         }
         // 이전 4개 인자 생성 방식 유지: 시작일을 지정하지 않으면 계획 생성일을 사용한다.
         public GoalInput(String key, String certificationName, LocalDate examDate,
                          List<SubjectInput> subjects) {
-            this(key, certificationName, examDate, subjects, null, null);
+            this(key, certificationName, examDate, subjects, null, null, null);
         }
     }
     /**
@@ -77,7 +84,41 @@ public class MultiGoalPlanCalculator {
                                //         부족분이 이 값 이하면 "올림 때문에 생긴 부족"으로 안내한다.
                                int roundingMinutes,
                                // [12-02] 사용자가 동의해서 하루 상한 위로 더 배정한 시간(분)과 그 날짜들.
-                               int stretchMinutes, List<LocalDate> stretchedDates) {}
+                               int stretchMinutes, List<LocalDate> stretchedDates,
+                               // [12-05] 부족할 때 화면이 그대로 보여 줄 값 (앱이 같은 규칙·문장을 따로 만들지 않게 서버가 정한다).
+                               //   shortByRounding   부족분이 전부 30분 올림 때문인가 (올림이 없었다면 기간 안에 들어갔을 일정)
+                               //   stretchDaysNeeded 그럴 때 30분씩 더 해야 하는 날 수 (아니면 0)
+                               //   shortageAdvice    부족 안내 문장 (부족하지 않으면 null)
+                               //   shortageDetails   자격증별 하루 시간을 정했을 때 자격증별 최소 시간 안내
+                               boolean shortByRounding, int stretchDaysNeeded, String shortageAdvice,
+                               List<String> shortageDetails,
+                               // [12-05] 지금 쓰는 계획과의 차이 (계산기는 모른다 → null, 미리보기 API 가 채운다)
+                               ScheduleComparison comparison) {
+        public PlanResponse withComparison(ScheduleComparison value) {
+            return new PlanResponse(calculatedOn, dailyMinutes, totalRemainingMinutes, totalShortfallMinutes,
+                    minimumDailyMinutes, additionalDailyMinutes, feasible, goals, deadlineChecks, days, notices,
+                    weekdayMinutes, roundingMinutes, stretchMinutes, stretchedDates, shortByRounding,
+                    stretchDaysNeeded, shortageAdvice, shortageDetails, value);
+        }
+    }
+
+    /** 날짜·자격증·과목 한 칸의 배정 시간이 어떻게 바뀌는가 (before 0 = 추가, after 0 = 제외) */
+    public record ScheduleChange(LocalDate date, String certificationName, String subjectName, int before, int after) {}
+
+    /**
+     * [12-05] 지금 쓰는 계획과 새로 계산한 계획의 차이 (예전에는 앱이 두 계획을 맞대어 계산했다).
+     *  planId·versionNo  비교한 "지금 쓰는 계획" (없으면 둘 다 null). 저장할 때 compared 로 돌려보내면
+     *                    그사이 계획이 바뀌었는지 서버가 확인한다.
+     *  changes           날짜 → 자격증 → 과목 순
+     */
+    public record ScheduleComparison(Long planId, Integer versionNo, int beforeMinutes, int afterMinutes,
+                                     int added, int removed, int adjusted, List<ScheduleChange> changes) {
+        /** 저장할 때 돌려보내는 값: "계획번호:판번호", 지금 쓰는 계획이 없으면 "none" */
+        @com.fasterxml.jackson.annotation.JsonProperty("token")
+        public String token() {
+            return planId == null ? "none" : planId + ":" + versionNo;
+        }
+    }
 
     private static final int MAX_HORIZON_DAYS = 540;
     // [12-02] 배정 단위. 과목별 필요시간·하루 가능시간·하루 배정량을 모두 이 단위로 맞춘다.
@@ -90,7 +131,9 @@ public class MultiGoalPlanCalculator {
     // 시험 직전 1주일은 재점검/복습을 위한 여유로 남긴다(해당 시간은 임의 생성하지 않음).
     private static final int MAX_BUFFER_DAYS = 7;
     private static final double MAX_BASE_HOURS = 2000;
-    private static final int MAX_GOALS = 12;
+    // [12-06] 자격증 수는 제한하지 않는다. 이 값은 잘못된 요청을 막는 안전 한도일 뿐이다
+    //         (지원 자격증 전부의 필기·실기를 합쳐도 이보다 적다). 시간이 모자라면 feasible=false 로 알린다.
+    private static final int MAX_GOALS = 100;
     private static final int MAX_SUBJECTS = 35;
 
     /** today는 테스트할 수 있도록 인자로 전달한다. 시험 당일은 학습일에서 제외한다. */
@@ -103,7 +146,7 @@ public class MultiGoalPlanCalculator {
                 request.dailyMinutes() < 30 || request.dailyMinutes() > 960))
             throw new IllegalArgumentException("하루 총 공부시간은 30~960분으로 입력해 주세요.");
         if (request.goals() == null || request.goals().isEmpty() || request.goals().size() > MAX_GOALS)
-            throw new IllegalArgumentException("자격증 목표는 1~12개 선택해 주세요.");
+            throw new IllegalArgumentException("계획할 자격증을 1개 이상 선택해 주세요.");
 
         Set<Integer> allowedWeekdays = byWeekday == null
                 ? normalizeWeekdays(request.studyWeekdays()) : byWeekday.keySet();
@@ -177,7 +220,8 @@ public class MultiGoalPlanCalculator {
             subjects.sort(Comparator.comparingInt(s -> s.input.familiarity()));
             int studyWindowDays = (int) ChronoUnit.DAYS.between(effectiveStart, goal.examDate());
             // 긴 구간에서만 최대 7일의 시험 전 여유를 둔다. 시작일을 지정한 목표만 그 이후에 시작한다.
-            int bufferDays = studyWindowDays >= 14 ? Math.min(MAX_BUFFER_DAYS, studyWindowDays / 10) : 0;
+            int bufferDays = Boolean.TRUE.equals(goal.noBuffer()) || studyWindowDays < 14 ? 0
+                    : Math.min(MAX_BUFFER_DAYS, studyWindowDays / 10);
             LocalDate pacedEnd = goal.examDate().minusDays(bufferDays + 1);
             // 시험 전 여유기간 때문에 실제 선택한 학습 요일이 모두 없어질 경우,
             // 최소한 시험 전날까지는 계획할 수 있게 완화한다.
@@ -383,15 +427,24 @@ public class MultiGoalPlanCalculator {
         notices.add("하루 가용시간은 상한이며 매일 전부 채우지 않습니다. 목표당 1회 학습량은 하루 시간이 60분 이상일 때 60분부터입니다(마지막 30분 제외).");
         notices.add("모든 배정은 30분 단위입니다. 과목별 필요시간은 30분 단위로 올리고, 하루 가능시간은 30분 단위로 내려서 씁니다.");
         notices.add("예상 학습량은 임시 기준시간을 활용합니다. 기출·복습/모의고사 추가 시간을 사실인 것처럼 자동 생성하지 않습니다.");
+        // [12-05] 마지막 학습일이 끝낼 날짜보다 며칠 앞서는 이유를 알린다 (저장한 계획의 기간이 미리보기의 끝낼 날짜와 달라 보이던 것).
+        for (GoalWork g : goals) {
+            long spare = ChronoUnit.DAYS.between(g.pacedEnd, g.input.examDate()) - 1;
+            if (spare > 0 && g.scheduled > 0 && g.remaining == 0)
+                notices.add(g.input.certificationName() + ": 끝낼 날짜(" + g.input.examDate() + ") 직전 " + spare
+                        + "일은 복습 여유로 비워 두어, 배정은 " + g.pacedEnd + "까지입니다. 저장한 계획의 기간도 마지막 배정일까지로 표시됩니다.");
+        }
+        List<String> shortageDetails = new ArrayList<>();
         for (GoalWork g : goals) {
             if (g.input.dailyMinutes() == null) continue;
             notices.add(g.input.certificationName() + ": 하루 최대 " + g.dailyCap
                     + "분까지만 배정했습니다 (자격증별 하루 시간 지정).");
             int studyDays = countStudyDays(g.effectiveStart, g.input.examDate(), allowedWeekdays);
             if (g.remaining > 0 && studyDays > 0)
-                notices.add(g.input.certificationName() + ": 이 시간으로는 시험 전까지 끝내기 어렵습니다. 최소 하루 "
+                shortageDetails.add(g.input.certificationName() + ": 이 시간으로는 시험 전까지 끝내기 어렵습니다. 최소 하루 "
                         + ceilBlock((g.originalMinutes + studyDays - 1) / studyDays) + "분이 필요합니다.");
         }
+        notices.addAll(shortageDetails);
         if (hasNoAvailableWindow)
             notices.add("어떤 목표의 시작일~시험일 사이에 선택한 학습 요일이 없습니다. 요일 또는 시작일·시험일을 조정해 주세요.");
         if (stretchMinutes > 0)
@@ -403,12 +456,47 @@ public class MultiGoalPlanCalculator {
                     + "분이 기간 안에 들어가지 못했습니다. 하루 시간을 조금 더 배정하면 모두 들어갑니다.");
         if (shortage > 0)
             notices.add("선택한 요일·가능시간·시험일로는 일부 학습량이 남습니다. 요일 추가, 하루 시간 증가 또는 목표일 조정이 필요합니다.");
+        int additional = byWeekday == null ? Math.max(0, minimumDailyMinutes - longestDay) : extraPerDay;
+        boolean shortByRounding = shortage > 0 && shortage <= roundingMinutes;
         return new PlanResponse(today, longestDay, allMinutes, shortage,
-                minimumDailyMinutes,
-                byWeekday == null ? Math.max(0, minimumDailyMinutes - longestDay) : extraPerDay,
+                minimumDailyMinutes, additional,
                 shortage == 0, List.copyOf(summaries), List.copyOf(checks),
                 List.copyOf(days), List.copyOf(notices), byWeekday, roundingMinutes,
-                stretchMinutes, List.copyOf(stretchedDates));
+                stretchMinutes, List.copyOf(stretchedDates),
+                shortByRounding, shortByRounding ? ceilBlock(shortage) / BLOCK_MINUTES : 0,
+                shortageAdvice(shortage, roundingMinutes, minimumDailyMinutes, additional, byWeekday != null),
+                List.copyOf(shortageDetails), null);
+    }
+
+    /**
+     * [12-05] 부족 안내 문장 (예전에는 앱이 같은 조건으로 따로 만들었다). 부족하지 않으면 null.
+     * 올림 때문에 모자란 일정은 내리지 않고 하루 시간을 더 배정하도록 권한다.
+     */
+    static String shortageAdvice(int shortage, int roundingMinutes, int minimumDailyMinutes, int additional,
+                                 boolean byWeekday) {
+        // 전부 배정됐으면 부족 안내는 없다 (30분씩 더 배정하기로 해서 다 들어간 일정에 "부족"이 뜨던 것을 막는다).
+        if (shortage <= 0) return null;
+        if (shortage > 0 && shortage <= roundingMinutes)
+            return "과목별 시간 30분 단위 올림으로 " + durationLabel(roundingMinutes) + " 증가 · 그중 "
+                    + durationLabel(shortage) + " 미배정\n"
+                    + (byWeekday && additional > 0 ? "공부하는 날마다 " + durationLabel(additional) + "씩 더 배정 권장"
+                    : minimumDailyMinutes > 0 ? "하루 " + durationLabel(minimumDailyMinutes) + "으로 늘리면 전부 배정 가능"
+                    : "하루 시간을 30분 더 배정 권장");
+        if (additional > 0)
+            return byWeekday
+                    ? "현재 일정은 학습시간이 부족합니다. 공부하는 날마다 약 " + additional + "분씩 더 필요해요."
+                    : "현재 일정은 학습시간이 부족합니다. 하루 합계로 최소 " + minimumDailyMinutes + "분이 필요합니다.";
+        if (shortage > 0)
+            return "현재 입력으로는 " + durationLabel(shortage)
+                    + "을 배정하지 못했어요. 하루 시간을 늘리거나 끝낼 날짜를 조정해 주세요.";
+        return null;
+    }
+
+    /** "90" → "1시간 30분" (화면에 보여 줄 시간 표기) */
+    static String durationLabel(int minutes) {
+        if (minutes < 60) return minutes + "분";
+        int rest = minutes % 60;
+        return minutes / 60 + "시간" + (rest == 0 ? "" : " " + rest + "분");
     }
 
     /** 요일 → 분. null·빈 값이면 null(요일별 시간 안 씀). 0분인 요일은 쉬는 날로 보고 뺀다. */

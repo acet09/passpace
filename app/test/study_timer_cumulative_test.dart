@@ -102,6 +102,47 @@ void main() {
     expect(progress(t), 1);
   });
 
+  testWidgets('저장 후 조회 중에도 직전 누적 수위를 유지한다', (t) async {
+    late StudyFixture f;
+    Completer<http.Response>? delayed;
+    f = StudyFixture(
+      empty: true,
+      override: (r) async {
+        if (r.url.path == '$plannerPath/saved') {
+          return studyEnvelope({'plan': planFor(f)});
+        }
+        if (r.url.path == '/study/sessions') return delayed?.future;
+        return null;
+      },
+    );
+    addTearDown(f.dispose);
+    f.history.add(saved(f, 1, 10));
+    await showProgress(t, f);
+    expect(progress(t), closeTo(25 / 30, .00001));
+    await showProgress(t, f, phase: StudyTimerPhase.saving);
+    delayed = Completer<http.Response>();
+    await showProgress(t, f, phase: StudyTimerPhase.saved);
+    expect(progress(t), closeTo(25 / 30, .00001));
+    await showProgress(
+      t,
+      f,
+      phase: StudyTimerPhase.idle,
+      elapsed: Duration.zero,
+    );
+    expect(progress(t), closeTo(25 / 30, .00001));
+    delayed.complete(
+      studyEnvelope({
+        'items': [saved(f, 1, 10), saved(f, 2, 15)],
+        'page': 0,
+        'pageSize': 20,
+        'hasNext': false,
+      }),
+    );
+    await t.pumpAndSettle();
+    expect(progress(t), closeTo(25 / 30, .00001));
+    expect(find.text('저장 25분 + 이번 측정 0초'), findsOneWidget);
+  });
+
   testWidgets('저장 결과가 불명확하면 기록 재조회로 현재 시간을 중복 합산하지 않는다', (t) async {
     late StudyFixture f;
     f = StudyFixture(

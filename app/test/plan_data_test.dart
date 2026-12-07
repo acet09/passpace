@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passpace_mobile/data/models.dart';
 import 'package:passpace_mobile/data/plan_draft.dart';
-import 'package:passpace_mobile/data/plan_comparison.dart';
 
 import 'support/draft_storage.dart';
 
@@ -90,91 +89,64 @@ void main() {
     await expectLater(repo.read(), throwsFormatException);
     expect(storage.values, contains(repo.key));
   });
-  test('계획 비교는 중복 과목 합산과 날짜별 추가·제외·시간 변경을 구분한다', () {
-    final old = SavedPlan.from({
-      'planId': 1,
-      'planName': '기존',
-      'versionNo': 1,
-      'startDate': '2026-11-15',
-      'endDate': '2026-11-20',
-      'tasks': [
-        {
-          'date': '2026-11-15',
-          'certificationName': 'SQLD',
-          'subjectName': '모델링',
-          'minutes': 20,
-        },
-        {
-          'date': '2026-11-15',
-          'certificationName': 'SQLD',
-          'subjectName': '모델링',
-          'minutes': 40,
-        },
-        {
-          'date': '2026-11-15',
-          'certificationName': 'SQLD',
-          'subjectName': 'SQL 활용',
-          'minutes': 30,
-        },
-        {
-          'date': '2026-11-16',
-          'certificationName': '정보처리기사',
-          'subjectName': '소프트웨어',
-          'minutes': 45,
-        },
-      ],
-    });
+  test('계획 비교는 서버가 계산한 값을 그대로 읽는다', () {
     final next = Preview.from({
       'totalRemainingMinutes': 200,
       'totalShortfallMinutes': 10,
       'feasible': false,
       'notices': [],
-      'days': [
-        {
-          'date': '2026-11-15',
-          'allocations': [
-            {'certificationName': 'SQLD', 'subjectName': '모델링', 'minutes': 60},
-            {
-              'certificationName': 'SQLD',
-              'subjectName': 'SQL 활용',
-              'minutes': 50,
-            },
-          ],
-        },
-        {
-          'date': '2026-11-17',
-          'allocations': [
-            {
-              'certificationName': '정보처리기사',
-              'subjectName': '소프트웨어',
-              'minutes': 45,
-            },
-          ],
-        },
-      ],
+      'days': [],
+      'comparison': {
+        'planId': 1,
+        'versionNo': 4,
+        'token': '1:4',
+        'beforeMinutes': 135,
+        'afterMinutes': 155,
+        'added': 1,
+        'removed': 1,
+        'adjusted': 1,
+        'changes': [
+          {
+            'date': '2026-11-15',
+            'certificationName': 'SQLD',
+            'subjectName': 'SQL 활용',
+            'before': 30,
+            'after': 50,
+          },
+          {
+            'date': '2026-11-16',
+            'certificationName': '정보처리기사',
+            'subjectName': '소프트웨어',
+            'before': 45,
+            'after': 0,
+          },
+          {
+            'date': '2026-11-17',
+            'certificationName': null,
+            'subjectName': '소프트웨어',
+            'before': 0,
+            'after': 45,
+          },
+        ],
+      },
     });
-    final diff = PlanComparison(old, next);
-    expect(diff.beforeMinutes, 135);
-    expect(diff.afterMinutes, 155);
-    expect(diff.added, 1);
-    expect(diff.removed, 1);
-    expect(diff.adjusted, 1);
-    expect(diff.changes.map((v) => v.key.date), [
-      '2026-11-15',
-      '2026-11-16',
-      '2026-11-17',
-    ]);
-    expect(diff.changes.first.before, 30);
-    expect(PlanComparison.samePlan(old, old), true);
-    final another = SavedPlan.from({
-      'planId': 2,
-      'planName': '기존',
-      'versionNo': 2,
-      'startDate': '2026-11-15',
-      'endDate': '2026-11-20',
-      'tasks': [],
-    });
-    expect(PlanComparison.samePlan(old, another), false);
-    expect(PlanComparison(null, next).afterMinutes, 155);
+    final diff = next.comparison!;
+    expect(diff.hasPrevious, true);
+    expect(diff.token, '1:4');
+    expect([diff.beforeMinutes, diff.afterMinutes], [135, 155]);
+    expect([diff.added, diff.removed, diff.adjusted], [1, 1, 1]);
+    expect(diff.changes.map((v) => v.label), ['시간 변경', '제외', '추가']);
+    expect(diff.changes.last.key.exam, '');
+    // 예전 서버·상담 카드의 계산 결과에는 비교가 없다.
+    expect(
+      Preview.from({
+        'totalRemainingMinutes': 0,
+        'totalShortfallMinutes': 0,
+        'feasible': true,
+        'notices': [],
+        'days': [],
+      }).comparison,
+      isNull,
+    );
   });
 }

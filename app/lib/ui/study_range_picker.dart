@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../data/models.dart';
 import 'design.dart';
+import 'pace_colors.dart';
 
 Future<DateTimeRange?> pickStudyRange(
   BuildContext context, {
@@ -204,6 +205,7 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
   }
 
   Widget _dayCell(DateTime day) {
+    final colors = PaceColors.of(context);
     final enabled = !day.isAfter(widget.today);
     final endpoint = day == start || day == end;
     final inside = end != null && day.isAfter(start) && day.isBefore(end!);
@@ -224,7 +226,7 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
       child: ExcludeSemantics(
         child: Material(
           color: endpoint
-              ? blue
+              ? colors.brand
               : inside
               ? pale
               : Colors.transparent,
@@ -241,7 +243,7 @@ class _StudyRangePickerState extends State<_StudyRangePicker> {
                 '${day.day}',
                 style: TextStyle(
                   color: endpoint
-                      ? Colors.white
+                      ? colors.onBrand
                       : enabled
                       ? ink
                       : muted.withValues(alpha: .5),

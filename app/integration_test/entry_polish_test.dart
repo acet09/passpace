@@ -93,6 +93,7 @@ void main() {
                 'certificationName': 'SQLD',
                 'subjectName': 'SQL 활용',
                 'minutes': 45,
+                'creditedMinutes': 0,
               },
             ],
           },
@@ -127,7 +128,7 @@ void main() {
     }
 
     await capture('login');
-    await tap(find.widgetWithText(OutlinedButton, '회원가입'));
+    await tap(find.byKey(const ValueKey('auth-signup-link')));
     await capture('signup');
     await tap(find.byType(BackButton));
     await t.enterText(find.byType(TextFormField).first, 'SAMPLE');

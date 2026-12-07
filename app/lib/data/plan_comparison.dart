@@ -13,73 +13,35 @@ class ScheduleChange {
       : '시간 변경';
 }
 
+/// 지금 쓰는 계획과 새로 계산한 계획의 차이.
+/// [12-05] 서버가 계산해 미리보기 응답에 넣어 준다 (앱은 두 계획을 직접 맞대지 않는다).
 class PlanComparison {
-  final SavedPlan? previous;
-  final Map<ScheduleKey, int> before, after;
-  late final List<ScheduleChange> changes = _changes();
-  PlanComparison(this.previous, Preview preview)
-    : before = savedSchedule(previous),
-      after = previewSchedule(preview);
-  int get beforeMinutes => before.values.fold(0, (a, b) => a + b);
-  int get afterMinutes => after.values.fold(0, (a, b) => a + b);
-  int get added => changes.where((c) => c.before == 0).length;
-  int get removed => changes.where((c) => c.after == 0).length;
-  int get adjusted => changes.length - added - removed;
-  List<ScheduleChange> _changes() {
-    final keys = {...before.keys, ...after.keys}.toList()
-      ..sort((a, b) {
-        final date = a.date.compareTo(b.date);
-        if (date != 0) return date;
-        final exam = a.exam.compareTo(b.exam);
-        return exam != 0 ? exam : a.subject.compareTo(b.subject);
-      });
-    return [
-      for (final key in keys)
-        if ((before[key] ?? 0) != (after[key] ?? 0))
-          ScheduleChange(key, before[key] ?? 0, after[key] ?? 0),
-    ];
-  }
+  /// 비교할 "지금 쓰는 계획"이 있는가 (없으면 첫 학습계획).
+  final bool hasPrevious;
 
-  static Map<ScheduleKey, int> savedSchedule(SavedPlan? plan) {
-    final result = <ScheduleKey, int>{};
-    for (final task in plan?.byDay.values.expand((v) => v) ?? <StudyTask>[]) {
-      final key = (
-        date: isoDay(task.date),
-        exam: task.exam,
-        subject: task.subject,
-      );
-      result.update(key, (n) => n + task.minutes, ifAbsent: () => task.minutes);
-    }
-    return result;
-  }
+  /// 저장할 때 서버에 돌려보내는 값. 그사이 쓰던 계획이 바뀌었으면 서버가 저장을 막는다.
+  final String token;
+  final int beforeMinutes, afterMinutes, added, removed, adjusted;
+  final List<ScheduleChange> changes;
 
-  static Map<ScheduleKey, int> previewSchedule(Preview preview) {
-    final result = <ScheduleKey, int>{};
-    for (final day in preview.days) {
-      for (final a in rows(day['allocations'])) {
-        final key = (
-          date: day['date'] as String,
-          exam: a['certificationName'] as String? ?? '',
-          subject: a['subjectName'] as String,
-        );
-        final minutes = a['minutes'] as int;
-        result.update(key, (n) => n + minutes, ifAbsent: () => minutes);
-      }
-    }
-    return result;
-  }
-
-  static bool samePlan(SavedPlan? a, SavedPlan? b) {
-    if (a == null || b == null) return a == null && b == null;
-    if (a.id != b.id ||
-        a.version != b.version ||
-        a.name != b.name ||
-        a.start != b.start ||
-        a.end != b.end) {
-      return false;
-    }
-    final left = savedSchedule(a), right = savedSchedule(b);
-    return left.length == right.length &&
-        left.entries.every((e) => right[e.key] == e.value);
-  }
+  PlanComparison.from(Json j)
+    : hasPrevious = j['planId'] != null,
+      token = j['token'] as String,
+      beforeMinutes = j['beforeMinutes'] as int,
+      afterMinutes = j['afterMinutes'] as int,
+      added = j['added'] as int,
+      removed = j['removed'] as int,
+      adjusted = j['adjusted'] as int,
+      changes = List.unmodifiable([
+        for (final c in rows(j['changes']))
+          ScheduleChange(
+            (
+              date: c['date'] as String,
+              exam: c['certificationName'] as String? ?? '',
+              subject: c['subjectName'] as String,
+            ),
+            c['before'] as int,
+            c['after'] as int,
+          ),
+      ]);
 }

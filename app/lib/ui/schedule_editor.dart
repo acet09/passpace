@@ -7,7 +7,7 @@ import 'design.dart';
 
 enum ScheduleEditResult { saved, reload }
 
-final scheduleServerMessage = '일정을 수정하려면 1122jhg 서버에 연결해 주세요.';
+final scheduleServerMessage = '일정을 수정하려면 서버에 연결해 주세요.';
 
 bool canEditTask(SavedPlan plan, StudyTask task) =>
     plan.id != null && task.id != null && !task.date.isBefore(dayInSeoul());
@@ -201,11 +201,25 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
                 HelpText(
                   '현재 ${isoDay(task.date)} · ${durationLabel(task.minutes)}',
                 ),
-              ] else
-                HelpText('기존 학습 항목은 그대로 유지돼요.'),
+              ] else ...[
+                Text(
+                  widget.plan.name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                HelpText(
+                  '현재 기간 · ${isoDay(widget.plan.start)} ~ ${isoDay(widget.plan.end)}',
+                ),
+              ],
               const SizedBox(height: 14),
               dateField(task == null ? '시작일' : '학습 날짜', start, endDate: false),
-              if (task == null) dateField('종료일', end, endDate: true),
+              if (task == null) ...[
+                const SizedBox(height: 8),
+                dateField('종료일', end, endDate: true),
+              ],
               if (task != null && !widget.moveOnly) ...[
                 const SizedBox(height: 12),
                 TextField(
@@ -239,7 +253,8 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
             FilledButton(
               onPressed: () =>
                   Navigator.pop(context, ScheduleEditResult.reload),
-              child: const Text('최신 일정 불러오기'),
+              // [12-06] 409는 다른 곳에서 바뀐 일정과 "다 채운 항목" 거절 둘 다다. 어느 쪽이든 닫고 최신 일정을 다시 읽는다.
+              child: const Text('확인'),
             )
           else
             FilledButton(
