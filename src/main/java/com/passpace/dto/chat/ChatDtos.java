@@ -133,12 +133,6 @@ public final class ChatDtos {
                          String startDate, String endDate, Integer budgetHours) {
             this(exams, dailyMinutes, examMinutes, weekdays, weekdayMinutes, startDate, endDate, budgetHours, null);
         }
-
-        /** [12-07] 시험마다 공부 기간을 따로 정한 사본 (시험 이름 → 기간. 리눅스마스터 2급 "둘 다"의 2단계 계획) */
-        public PlanSetup withExamPeriods(Map<String, PlanPeriod> periods) {
-            return new PlanSetup(exams, dailyMinutes, examMinutes, weekdays, weekdayMinutes, startDate, endDate,
-                    budgetHours, periods == null || periods.isEmpty() ? null : Map.copyOf(periods));
-        }
     }
 
     /** 과목 하나의 이해도 변경 (level: 1=낯섦, 2=보통, 3=익숙함) */

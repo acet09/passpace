@@ -1,5 +1,6 @@
 package com.passpace.service;
 
+import com.passpace.constant.CertScope;
 import com.passpace.constant.ExamType;
 import com.passpace.domain.ExtractedReview;
 
@@ -13,9 +14,9 @@ import java.util.Set;
  * 결과는 CERTIFICATIONS.source_exam_code 값: "1320"(정보처리기사) / "SQLD" / "CA1"(컴활 1급) / "ADSP".
  * 둘 이상 나오면 제목 기준으로, 제목에도 둘 이상 있거나 없으면 판단 보류(Optional.empty).
  * "정보처리산업기사·기능사", "컴활 2급", "SQLP", "ADP"(데이터분석 전문가), 리눅스마스터는 다른 자격증이므로 제외한다.
- * [11-14] 컴활 1급·ADsP 추가. CA1·ADSP 코드는 팀 합의 전 임시값 (db/02_seed.sql 과 같아야 한다)
+ * [11-14] 컴활 1급·ADsP 추가. CA1·ADSP 코드는 팀 합의 전 임시값 (DB 의 CERTIFICATIONS 코드와 같아야 한다)
  * [11-26] 빅데이터분석기사(BIGDATA)·전산회계 1급(ACC1)·2급(ACC2) 추가. 다른 자격증과 함께 쓴 후기가 많아 그 자격증 구간만 잘라 판정(textFor).
- * [11-26] 산업안전기사(SAFETY)·컴활 2급(CA2) 추가 (db/02_seed.sql 과 같아야 한다).
+ * [11-26] 산업안전기사(SAFETY)·컴활 2급(CA2) 추가 (DB 의 CERTIFICATIONS 코드와 같아야 한다).
  *         산업안전산업기사·건설안전기사는 다른 자격증이므로 지운 뒤 찾는다. 제목에 자격증이 둘 이상이면 판단 보류(기존 규칙).
  * [12-03] IT 자격증 11종 추가 (수기 자료 파일 manual_certs.json 의 코드와 같아야 한다):
  *         정보보안기사(SECENG)·정보처리산업기사(INFOIND)·사무자동화산업기사(OFFICEIND)·웹디자인개발기능사(WEBDESIGN)·
@@ -28,11 +29,11 @@ public final class CertificateDetector {
     static final String SQLD = "SQLD";
     static final String COMPUTER1 = "CA1";
     static final String ADSP = "ADSP";
-    static final String SAFETY = "SAFETY";
+    static final String SAFETY = CertScope.SAFETY;
     static final String COMPUTER2_CODE = "CA2";
     static final String BIGDATA = "BIGDATA";
-    static final String ACCOUNTING1 = "ACC1";
-    static final String ACCOUNTING2 = "ACC2";
+    static final String ACCOUNTING1 = CertScope.ACCOUNTING1;
+    static final String ACCOUNTING2 = CertScope.ACCOUNTING2;
     // [12-03] IT 자격증 11종
     static final String SECENG = "SECENG";
     static final String INFOIND = "INFOIND";
@@ -51,7 +52,7 @@ public final class CertificateDetector {
      * [12-07] IT 자격증이 아니라 대상에서 뺀 자격증 (산업안전기사·전산회계 1·2급).
      * 찾기는 계속한다: 다른 자격증과 함께 쓴 글은 지금처럼 보류하고, 구간을 자를 때 경계로 쓴다. 판정 결과로는 내지 않는다.
      */
-    static final java.util.Set<String> OUT_OF_SCOPE = java.util.Set.of(SAFETY, ACCOUNTING1, ACCOUNTING2);
+    static final java.util.Set<String> OUT_OF_SCOPE = java.util.Set.copyOf(CertScope.OUT_OF_SCOPE_CODES);
     /** [11-26] 다른 자격증과 섞인 후기에서 그 자격증 구간만 잘라 판정하는 자격증 (기존 4종 판정은 바꾸지 않음) */
     public static final java.util.Set<String> SEGMENTED = java.util.Set.of(BIGDATA,
             SQLP, ADP, DASP);   // [12-03] SQLD·ADsP 와 함께 쓴 후기가 많은 상위·인접 자격증

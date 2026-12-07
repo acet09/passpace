@@ -1,5 +1,6 @@
 package com.passpace.repository;
 
+import com.passpace.constant.CollectSources;
 import com.passpace.dto.collect.CollectDataView.CountRow;
 import com.passpace.dto.collect.CollectDataView.ReviewPage;
 import com.passpace.dto.collect.CollectDataView.ReviewRow;
@@ -23,14 +24,14 @@ import java.util.Set;
 @Repository
 public class JdbcCollectDataQuery {
 
-    static final String SOURCE_CASE = """
-            CASE
-              WHEN p.source_id = 3 THEN 'VELOG'
-              WHEN p.source_id = 7 THEN 'TISTORY'
-              WHEN p.source_id = 4 THEN 'DUMMY'
-              WHEN p.source_id IS NULL AND p.source_url LIKE 'https://blog.naver.com/%' THEN 'NAVER_BLOG'
-              WHEN p.source_id IS NULL AND p.source_url LIKE 'https://cafe.naver.com/%' THEN 'NAVER_CAFE'
-              ELSE 'OTHER' END""";
+    // 출처 번호는 CollectSources 의 값을 이어 붙인다 (SQL 에 숫자를 직접 적지 않는다)
+    static final String SOURCE_CASE = "CASE\n"
+            + "  WHEN p.source_id = " + CollectSources.VELOG_REVIEW + " THEN 'VELOG'\n"
+            + "  WHEN p.source_id = " + CollectSources.TISTORY_REVIEW + " THEN 'TISTORY'\n"
+            + "  WHEN p.source_id = " + CollectSources.DUMMY_REVIEW + " THEN 'DUMMY'\n"
+            + "  WHEN p.source_id IS NULL AND p.source_url LIKE 'https://blog.naver.com/%' THEN 'NAVER_BLOG'\n"
+            + "  WHEN p.source_id IS NULL AND p.source_url LIKE 'https://cafe.naver.com/%' THEN 'NAVER_CAFE'\n"
+            + "  ELSE 'OTHER' END";
 
     private static final Set<String> SOURCES = Set.of("VELOG", "TISTORY", "NAVER_BLOG", "NAVER_CAFE", "DUMMY", "OTHER");
     private static final Set<String> STATUSES = Set.of("VALID", "PENDING", "EXCLUDED");

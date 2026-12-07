@@ -24,8 +24,6 @@ server:
     encoding:
       charset: UTF-8
       force: true
-    session:
-      timeout: 60m
 
 passpace:
   auth:
@@ -44,7 +42,6 @@ passpace:
     tistory-timeout-seconds: 20        # 티스토리 응답 대기
     review-max-chars: 4000             # 본문은 이 길이까지만 메모리에서 사용(저장 안 함)
     user-agent: "PasspaceStudentBot/0.1 (school project, non-commercial)"
-    review-max-per-run: 100            # 예전 동기 수집 버튼 1회 최대 글 수 (관리자 화면은 10~1000건을 직접 입력)
     tistory-search-enabled: true       # 티스토리 검색 화면 읽기 (PC 크롬 필요, 없으면 이 기능만 꺼짐)
     tistory-search-pages: 5            # 검색어당 최대 쪽 수 (1쪽 약 30건)
     tistory-search-delay-ms: 5000      # 검색 화면 사이 간격 (최소 3초)

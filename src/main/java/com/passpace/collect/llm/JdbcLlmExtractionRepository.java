@@ -59,11 +59,6 @@ public class JdbcLlmExtractionRepository {
                 """, String.class, certificationId);
     }
 
-    /** 대상 수 (네트워크 요청 없음) */
-    public int countTargets(int perCertCap) {
-        return targets(perCertCap, Integer.MAX_VALUE).size();
-    }
-
     /** [12-06 비용 절감] 대상 등급: 통계에 쓰이는 VALID 후기 / '확인 필요'로 멈춘 후기 / 나머지 VALID */
     static final int STATS = 1, NEEDS_CHECK = 2, OTHER = 3;
 

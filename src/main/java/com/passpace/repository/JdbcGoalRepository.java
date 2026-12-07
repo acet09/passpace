@@ -1,5 +1,6 @@
 package com.passpace.repository;
 
+import com.passpace.constant.CollectSources;
 import com.passpace.dto.user.UserViews.ActiveGoal;
 import com.passpace.dto.user.UserViews.ExamRoundOption;
 import com.passpace.dto.user.UserViews.SubjectOption;
@@ -30,7 +31,6 @@ public class JdbcGoalRepository implements GoalRepository {
 
     @Override
     public Optional<Long> findCertificationId(String examCode) {
-        // TODO(한결): 구현
         String sql = """
                 SELECT certification_id
                 FROM CERTIFICATIONS
@@ -50,7 +50,6 @@ public class JdbcGoalRepository implements GoalRepository {
 
     @Override
     public List<ExamRoundOption> findUpcomingWrittenRounds(long certificationId) {
-        // TODO(한결): 구현
         String sql = """
                 SELECT exam_round_id, exam_year, round_no, source_id,
                        COALESCE(exam_start_date, exam_date) AS start_date
@@ -72,7 +71,7 @@ public class JdbcGoalRepository implements GoalRepository {
                             + rs.getInt("round_no") + "회 필기 ("
                             + startDate + ")";
 
-                    if (rs.getLong("source_id") == 2L) {
+                    if (rs.getLong("source_id") == CollectSources.PROJECTED_SCHEDULE) {
                         label += " · 샘플";
                     }
 
@@ -89,7 +88,6 @@ public class JdbcGoalRepository implements GoalRepository {
 
     @Override
     public Optional<LocalDate> findRoundStartDate(Long examRoundId) {
-        // TODO(한결): 구현
         if (examRoundId == null) {
             return Optional.empty();
         }
@@ -112,7 +110,6 @@ public class JdbcGoalRepository implements GoalRepository {
 
     @Override
     public List<SubjectOption> findWrittenSubjects(long certificationId) {
-        // TODO(한결): 구현
         String sql = """
                 SELECT certification_subject_id, subject_name
                 FROM CERTIFICATION_SUBJECTS
@@ -133,7 +130,6 @@ public class JdbcGoalRepository implements GoalRepository {
 
     @Override
     public Optional<ActiveGoal> findActiveGoal(Long userId, long certificationId) {
-        // TODO(한결): 구현
         String sql = """
                 SELECT goal_id, target_exam_round_id, target_exam_date,
                        daily_minutes
@@ -162,7 +158,6 @@ public class JdbcGoalRepository implements GoalRepository {
 
     @Override
     public Map<Long, Integer> findFamiliarity(Long goalId) {
-        // TODO(한결): 구현
         Map<Long, Integer> result = new LinkedHashMap<>();
 
         if (goalId == null) {
@@ -194,7 +189,6 @@ public class JdbcGoalRepository implements GoalRepository {
     @Override
     public Long insertGoal(Long userId, long certificationId, Long examRoundId, LocalDate targetExamDate,
                            String goalTitle, Integer dailyMinutes) {
-        // TODO(한결): 구현
         String sql = """
                 INSERT INTO USER_GOALS (
                     user_id, certification_id, target_exam_round_id,
@@ -237,7 +231,6 @@ public class JdbcGoalRepository implements GoalRepository {
 
     @Override
     public void updateGoal(Long goalId, Long examRoundId, LocalDate targetExamDate, Integer dailyMinutes) {
-        // TODO(한결): 구현
         String sql = """
                 UPDATE USER_GOALS
                 SET target_exam_round_id = ?,
@@ -264,7 +257,6 @@ public class JdbcGoalRepository implements GoalRepository {
 
     @Override
     public void saveFamiliarity(Long goalId, Long subjectId, int level) {
-        // TODO(한결): 구현
         String countSql = """
                 SELECT COUNT(*)
                 FROM GOAL_SUBJECTS
@@ -298,7 +290,6 @@ public class JdbcGoalRepository implements GoalRepository {
     }
 
     private static void setNullableLong(PreparedStatement ps, int index, Long value) throws java.sql.SQLException {
-        // TODO(한결): 구현
         if (value == null) {
             ps.setNull(index, Types.BIGINT);
         } else {

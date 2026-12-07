@@ -1,5 +1,6 @@
 package com.passpace.repository;
 
+import com.passpace.constant.CertScope;
 import com.passpace.constant.CollectSources;
 import com.passpace.constant.ExamType;
 import com.passpace.dto.cert.CertificationViews.PassRate;
@@ -20,19 +21,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** [11-26] 지원 자격증 정보 메뉴 조회. CERTIFICATION_INFO 가 없는 자격증도 나오도록 LEFT JOIN */
 @Repository
 public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
 
-    /** 03_projected_2027_schedule.sql 의 예상 일정 출처 (JdbcHomeRepository 와 같은 기준) */
-    private static final long PROJECTED_SOURCE_ID = 2L;
-
     // [12-03] 지원 목록에서 뺀 자격증(산업안전기사 · 전산회계 1·2급)은 목록·상세에서 제외한다
     //         [12-07] 도커 DB 에서는 지웠다. 예전 자료가 남은 로컬 DB 를 위해 조건은 남긴다 (db/04_remove_non_it_certs.sql 로 지울 수 있다)
     // [12-07] 리눅스마스터 2급(LINUX2)은 자격증 정보에서 1차(LINUX2_1)·2차(LINUX2_2) 두 항목으로 나눠 보여 준다.
     //         LINUX2 행은 플래너·챗봇·후기 자료가 계속 쓰므로 DB 에 남기고 이 메뉴에서만 뺀다.
-    private static final String CERT_SQL = """
+    /** 메뉴에서 빼는 코드 목록: 대상 밖 자격증(CertScope.OUT_OF_SCOPE_CODES) + 메뉴에서만 빼는 코드(INFO_MENU_HIDDEN_CODE) */
+    static final String EXCLUDED_CODES = Stream.concat(CertScope.OUT_OF_SCOPE_CODES.stream(),
+                    Stream.of(CertScope.INFO_MENU_HIDDEN_CODE))
+            .map(code -> "'" + code + "'").collect(Collectors.joining(", "));
+
+    static final String CERT_SQL = """
             SELECT c.certification_id, c.cert_name, c.cert_type, c.issuing_org, c.pass_criteria,
                    i.grade, i.category, i.summary, i.eligibility, i.eligibility_check_url, i.always_open_yn,
                    i.written_exemption, i.required_items, i.validity, i.refund_note, i.refund_url,
@@ -40,8 +45,8 @@ public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
             FROM CERTIFICATIONS c
             LEFT JOIN CERTIFICATION_INFO i ON i.certification_id = c.certification_id
             WHERE c.active_yn = 'Y'
-              AND COALESCE(c.source_exam_code, '') NOT IN ('SAFETY', 'ACC1', 'ACC2', 'LINUX2')
-            """;
+              AND COALESCE(c.source_exam_code, '') NOT IN (%s)
+            """.formatted(EXCLUDED_CODES);
 
     private static final String ROUND_SQL = """
             SELECT certification_id, exam_year, round_no, exam_type, reg_start_at, reg_end_at,
@@ -178,7 +183,7 @@ public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
                     rs.getObject("reg_start_at", LocalDateTime.class), rs.getObject("reg_end_at", LocalDateTime.class),
                     rs.getObject("add_reg_start_at", LocalDateTime.class), rs.getObject("add_reg_end_at", LocalDateTime.class),
                     start, end, result, last != null && last.isBefore(today),
-                    rs.getLong("source_id") == PROJECTED_SOURCE_ID);
+                    rs.getLong("source_id") == CollectSources.PROJECTED_SCHEDULE);   // 예상 일정 출처
             return new IdRound(rs.getLong("certification_id"), round);
         };
     }

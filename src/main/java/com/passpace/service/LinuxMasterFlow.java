@@ -229,10 +229,6 @@ public final class LinuxMasterFlow {
         return new Past(s, said);
     }
 
-    static State stateFrom(List<ChatTurn> turns) {
-        return past(turns).state();
-    }
-
     /** 마지막 상담 답 */
     static String lastAssistant(List<ChatTurn> turns) {
         if (turns == null) return null;

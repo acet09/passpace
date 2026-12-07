@@ -68,7 +68,7 @@ public class ChatAssistant {
     private record Goal(String name, StudyHoursEvidence.CertificateEstimate estimate) {
     }
 
-    /** 지원 시험 (플래너 카탈로그 MultiGoalPlannerController.SPECS 와 같은 이름이어야 한다 — 테스트로 확인) */
+    /** 지원 시험 (플래너 카탈로그 BasePlanCatalogService.SPECS 와 같은 이름이어야 한다 — 테스트로 확인) */
     private static final List<Goal> GOALS = List.of(
             new Goal("정보처리기사 필기 (2027~)", StudyHoursEvidence.informationProcessingWritten2027()),
             new Goal("정보처리기사 실기", StudyHoursEvidence.informationProcessingPractical()),

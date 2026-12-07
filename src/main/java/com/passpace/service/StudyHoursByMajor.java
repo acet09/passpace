@@ -71,8 +71,6 @@ public final class StudyHoursByMajor {
                     Set.of("정보처리 실무"))
     );
 
-    public static List<SourceAuthor> authors() { return AUTHORS; }
-
     public static Counts counts(Qualification qualification) {
         int major = 0, related = 0, nonMajor = 0, unknown = 0, matchingMajor = 0, matchingNonMajor = 0;
         for (SourceAuthor author : AUTHORS) {

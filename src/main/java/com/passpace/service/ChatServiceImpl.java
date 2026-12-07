@@ -110,7 +110,7 @@ public class ChatServiceImpl implements ChatService {
         if (loginUser == null || loginUser.getUserId() == null)
             throw new IllegalArgumentException("로그인 사용자 정보가 없습니다.");
         long certId = chatRepository.findCertificationId(examCode)
-                .orElseThrow(() -> new IllegalStateException("자격증 기준 데이터가 없습니다. 03_seed.sql 실행 여부를 확인하세요."));
+                .orElseThrow(() -> new IllegalStateException("자격증 기준 데이터가 없습니다. CERTIFICATIONS 에 기준 자격증이 등록되어 있는지 확인하세요."));
         Long conId = request.conId();
         List<String> history;
         List<ChatTurn> turns = List.of();

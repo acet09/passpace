@@ -29,7 +29,6 @@ public class JdbcUserStudyProfileQuery implements UserStudyProfileQuery {
 
     @Override
     public Optional<UserStudyProfile> findByUserId(Long userId) {
-        // TODO(한결): 구현
         if (userId == null) {
             return Optional.empty();
         }

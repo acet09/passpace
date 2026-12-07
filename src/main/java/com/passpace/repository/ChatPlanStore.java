@@ -270,51 +270,9 @@ public class ChatPlanStore {
         this.jdbc = jdbc;
     }
 
-    /** 새 계획을 저장하고 바로 사용한다 (쓰던 계획은 목록에 보관). */
-    @Transactional
-    public long replace(long userId, PlanResponse plan, Map<String, Long> subjectIds) {
-        return save(userId, plan, subjectIds, true);
-    }
-
-    /**
-     * @param subjectIds "목표키|과목명" → CERTIFICATION_SUBJECTS ID (모르면 없어도 됨)
-     * @param activate   true 면 바로 사용(쓰던 계획은 보관), false 면 목록에만 추가
-     * @return 새 계획 ID
-     */
-    @Transactional
-    public long save(long userId, PlanResponse plan, Map<String, Long> subjectIds, boolean activate) {
-        return save(userId, plan, subjectIds, activate, plan.weekdayMinutes());
-    }
-
-    /**
-     * @param dayCaps 요일(1=월 … 7=일) → 그날 쓸 수 있는 시간(분). weekday_minutes 칸에 남겨 두었다가
-     *                계획이 밀려 일정을 다시 짤 때 같은 요일·같은 시간으로 계산한다. 모르면 null.
-     */
-    @Transactional
-    public long save(long userId, PlanResponse plan, Map<String, Long> subjectIds, boolean activate,
-                     Map<Integer, Integer> dayCaps) {
-        return save(userId, plan, subjectIds, activate, dayCaps, false, null);
-    }
-
-    @Transactional
-    public long save(long userId, PlanResponse plan, Map<String, Long> subjectIds, boolean activate,
-                     Map<Integer, Integer> dayCaps, boolean manual) {
-        return save(userId, plan, subjectIds, activate, dayCaps, manual, null);
-    }
-
     /** [12-02] 직접 짠 계획의 이름 앞머리. 상담 AI 가 짠 계획은 "AI 학습계획". */
     public static final String MANUAL_NAME = "직접 짠 학습계획";
     public static final String AI_NAME = "AI 학습계획";
-
-    /**
-     * @param manual     true = 사용자가 "학습계획 만들기" 화면에서 직접 짠 계획
-     * @param customName 사용자가 붙인 이름. 없으면 자격증 이름을 이어 붙인 이름("정보처리기사 필기, SQLD").
-     */
-    @Transactional
-    public long save(long userId, PlanResponse plan, Map<String, Long> subjectIds, boolean activate,
-                     Map<Integer, Integer> dayCaps, boolean manual, String customName) {
-        return save(userId, plan, subjectIds, activate, dayCaps, manual, customName, null);
-    }
 
     /** 미리보기에서 비교한 "쓰던 계획"이 그사이 바뀌어 저장하지 않았다. */
     public static class PlanChangedException extends RuntimeException {
@@ -324,9 +282,16 @@ public class ChatPlanStore {
     }
 
     /**
-     * @param compared 미리보기에서 비교한 쓰던 계획("계획번호:판번호", 없었으면 "none"). 바로 사용할 때 지금의
-     *                 쓰던 계획과 다르면 저장하지 않는다 (PlanChangedException). 확인은 사용자 잠금 안에서 한다
-     *                 → 확인과 저장 사이에 다른 저장이 끼어들지 못한다. null·빈 값이면 확인하지 않는다.
+     * @param subjectIds "목표키|과목명" → CERTIFICATION_SUBJECTS ID (모르면 없어도 됨)
+     * @param activate   true 면 바로 사용(쓰던 계획은 보관), false 면 목록에만 추가
+     * @param dayCaps    요일(1=월 … 7=일) → 그날 쓸 수 있는 시간(분). weekday_minutes 칸에 남겨 두었다가
+     *                   계획이 밀려 일정을 다시 짤 때 같은 요일·같은 시간으로 계산한다. 모르면 null.
+     * @param manual     true = 사용자가 "학습계획 만들기" 화면에서 직접 짠 계획
+     * @param customName 사용자가 붙인 이름. 없으면 자격증 이름을 이어 붙인 이름("정보처리기사 필기, SQLD").
+     * @param compared   미리보기에서 비교한 쓰던 계획("계획번호:판번호", 없었으면 "none"). 바로 사용할 때 지금의
+     *                   쓰던 계획과 다르면 저장하지 않는다 (PlanChangedException). 확인은 사용자 잠금 안에서 한다
+     *                   → 확인과 저장 사이에 다른 저장이 끼어들지 못한다. null·빈 값이면 확인하지 않는다.
+     * @return 새 계획 ID
      */
     @Transactional
     public long save(long userId, PlanResponse plan, Map<String, Long> subjectIds, boolean activate,

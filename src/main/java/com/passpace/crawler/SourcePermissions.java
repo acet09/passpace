@@ -57,7 +57,7 @@ public class SourcePermissions {
         }, site.providerName());
         if (rows.isEmpty()) {
             if (!permissionCheck) return new Permission(site, null, true, null);
-            return new Permission(site, null, false, "DATA_SOURCES 에 " + site.providerName() + " 출처 행이 없습니다 (db/02_seed.sql).");
+            return new Permission(site, null, false, "DATA_SOURCES 에 " + site.providerName() + " 출처 행이 없습니다 (출처 기준 데이터 미등록).");
         }
         return rows.get(0);
     }

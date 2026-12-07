@@ -8,6 +8,7 @@ import com.passpace.crawler.PostPageParser.PostPage;
 import com.passpace.crawler.ReviewSite;
 import com.passpace.crawler.UrlText;
 import com.passpace.dto.collect.CollectDtos.FetchedPage;
+import com.passpace.util.SleepUtil;
 import org.jsoup.Jsoup;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -183,7 +184,7 @@ public class ReviewPageFetcher {
         CollectException last = null;
         for (int attempt = 1; attempt <= attempts; attempt++) {
             if (attempt > 1) {
-                sleep(RETRY_WAIT_MS * (attempt - 1));     // 5초, 10초 쉬고 다시 (서버 부담을 늘리지 않게)
+                SleepUtil.sleep(RETRY_WAIT_MS * (attempt - 1));     // 5초, 10초 쉬고 다시 (서버 부담을 늘리지 않게)
             }
             try {
                 Page page = sendOnce(uri);
@@ -214,7 +215,7 @@ public class ReviewPageFetcher {
         long[] last = lastRequestAt.computeIfAbsent(siteKey, k -> new long[]{0});
         synchronized (last) {
             long wait = last[0] + effectiveDelay(uri, timing) - System.currentTimeMillis();
-            if (wait > 0) sleep(wait);
+            if (wait > 0) SleepUtil.sleep(wait);
             last[0] = System.currentTimeMillis();
             try {
                 HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -259,14 +260,6 @@ public class ReviewPageFetcher {
         return uri.getScheme() + "://" + uri.getHost() + (uri.getPort() == -1 ? "" : ":" + uri.getPort());
     }
 
-    private static void sleep(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
     /** 외부(티스토리 검색 브라우저 등)에서 쓰는 robots.txt 확인 */
     public boolean allowedByRobots(String url) {
         if (!robotsCheck) return true;
@@ -288,11 +281,6 @@ public class ReviewPageFetcher {
         String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
         if (uri.getRawQuery() != null) path += "?" + uri.getRawQuery();
         return entry.rules().isAllowed(path);
-    }
-
-    /** 관리자가 robots.txt 를 강제로 다시 읽게 할 때만 사용 (수집 실행마다 지우지 않는다) */
-    public void clearRobotsCache() {
-        robotsCache.clear();
     }
 
     private RobotsRules loadRobots(String host) {

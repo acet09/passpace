@@ -14,7 +14,7 @@ public record CertCountStatus(String area, String state, Map<String, Row> byCert
 
     /**
      * @param saved        저장한 글 수 (VALID + PENDING + EXCLUDED)
-     * @param unregistered CERTIFICATIONS 에 자격증 행이 없어 저장하지 않은 글 수 (db/02_seed.sql 실행 전)
+     * @param unregistered CERTIFICATIONS 에 자격증 행이 없어 저장하지 않은 글 수 (자격증 기준 데이터 등록 전)
      */
     public record Row(int saved, int valid, int pending, int excluded, int unregistered) {
     }

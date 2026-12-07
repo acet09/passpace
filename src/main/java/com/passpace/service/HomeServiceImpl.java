@@ -27,7 +27,6 @@ public class HomeServiceImpl implements HomeService {
 
     @Override
     public List<UpcomingExam> getUpcomingExams() {
-        // TODO(한결): 구현
         try {
             return homeRepository.findUpcomingExams(examCode, 3);
 

@@ -35,7 +35,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * [11-26] 자격증 정보 메뉴 값 수집 (관리자 실행). 수집이 되는 값만 덮어쓰고, 안 되는 값은 db/02_seed.sql 의 고정값을 그대로 둔다.
+ * [11-26] 자격증 정보 메뉴 값 수집 (관리자 실행). 수집이 되는 값만 덮어쓰고, 안 되는 값은 DB 에 넣어 둔 고정값을 그대로 둔다.
  *
  *  1) 큐넷 국가자격 종목별 자격정보 API(15003003) "취득방법" → 검정방법(문항 수·시간)·합격기준  [큐넷 종목 (QNET_JMCD)]
  *  2) 큐넷 연도별 회별 합격률 API(15089380) → EXAM_ROUNDS 접수자·합격자·합격률 (최근 3년 + 올해) [큐넷 종목]
@@ -143,7 +143,7 @@ public class CertInfoCollectService {
         for (Map.Entry<String, String> e : QNET_JMCD.entrySet()) {
             Long certId = certId(e.getKey());
             if (certId == null) {
-                out.add(e.getKey() + ": CERTIFICATIONS 에 없음 (db/02_seed.sql 실행 필요) → 건너뜀");
+                out.add(e.getKey() + ": CERTIFICATIONS 에 없음 (자격증 기준 데이터 등록 필요) → 건너뜀");
                 continue;
             }
             out.add(step(() -> collectQualInfo(certId, e.getKey(), e.getValue())));

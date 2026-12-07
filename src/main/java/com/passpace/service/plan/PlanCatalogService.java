@@ -2,13 +2,11 @@ package com.passpace.service.plan;
 
 import com.passpace.constant.ExamType;
 import com.passpace.constant.MajorType;
-import com.passpace.controller.MultiGoalPlannerController;
 import com.passpace.controller.MultiGoalPlannerController.CatalogResponse;
 import com.passpace.controller.MultiGoalPlannerController.GoalCatalog;
 import com.passpace.controller.MultiGoalPlannerController.SubjectCatalog;
 import com.passpace.domain.StudyReference;
 import com.passpace.domain.StudyReference.SubjectHours;
-import com.passpace.dto.ResponseDto;
 import com.passpace.jwt.JwtPrincipal;
 import com.passpace.repository.StudyReferenceQuery;
 import com.passpace.service.MultiGoalPlanCalculator.GoalInput;
@@ -49,18 +47,18 @@ public class PlanCatalogService {
     private static final Logger log = LoggerFactory.getLogger(PlanCatalogService.class);
     private static final Pattern DB_KEY = Pattern.compile("db-(\\d+)-(WRITTEN|PRACTICAL)");
 
-    // 과목 목록·시험 목표일·로그인 전공 확인은 기존 플래너의 카탈로그를 그대로 쓴다.
-    private final MultiGoalPlannerController legacy;
+    // 과목 목록·시험 목표일·로그인 전공 확인은 기존 플래너의 카탈로그(기본 카탈로그)를 그대로 쓴다.
+    private final BasePlanCatalogService baseCatalogs;
     private final StudyReferenceQuery referenceQuery;
 
-    public PlanCatalogService(MultiGoalPlannerController legacy, StudyReferenceQuery referenceQuery) {
-        this.legacy = legacy;
+    public PlanCatalogService(BasePlanCatalogService baseCatalogs, StudyReferenceQuery referenceQuery) {
+        this.baseCatalogs = baseCatalogs;
         this.referenceQuery = referenceQuery;
     }
 
     /** 로그인한 사용자의 카탈로그: 기존 카탈로그에 후기 실측값을 덮어쓴다. */
     public CatalogResponse catalog(JwtPrincipal loginUser) {
-        CatalogResponse base = (CatalogResponse) ((ResponseDto<?>) legacy.catalog(loginUser).getBody()).getData();
+        CatalogResponse base = baseCatalogs.catalog(loginUser);
         MajorType major = loginUser.getMajorType();
         List<GoalCatalog> goals = new ArrayList<>();
         int applied = 0;

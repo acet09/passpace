@@ -2,6 +2,7 @@ package com.passpace.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.passpace.constant.CollectSources;
 import com.passpace.dto.collect.CollectDtos.CollectResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,7 +44,6 @@ public class ManualCertDataService {
 
     private static final Logger log = LoggerFactory.getLogger(ManualCertDataService.class);
     private static final String DEFAULT_RESOURCE = "/collect/manual_certs.json";
-    private static final long PROJECTED_SOURCE = 2, MANUAL_SOURCE = 9;
 
     /** 파일의 이름 → DB 열 (자격증 정보) */
     private static final Map<String, String> INFO_COLUMNS = columns("grade", "grade", "category", "category", "summary", "summary",
@@ -189,7 +189,7 @@ public class ManualCertDataService {
                             + "r.exam_date, r.exam_start_date, r.exam_end_date, r.result_date, NOW() "
                             + "FROM EXAM_ROUNDS r JOIN CERTIFICATIONS s ON s.certification_id = r.certification_id "
                             + "WHERE s.source_exam_code = ? AND r.exam_year = ?",
-                    id, PROJECTED_SOURCE, code, text(same.path("code")), same.path("year").asInt());
+                    id, CollectSources.PROJECTED_SCHEDULE, code, text(same.path("code")), same.path("year").asInt());
         }
 
         if (c.path("active").asBoolean(false)
@@ -203,7 +203,7 @@ public class ManualCertDataService {
         int year = r.path("year").asInt(), round = r.path("round").asInt();
         String type = text(r.path("examType")), examStart = text(r.path("examStart"));
         if (examStart == null) throw new IllegalArgumentException(year + "년 " + round + "회 examStart 가 없습니다");
-        long source = r.path("projected").asBoolean(false) ? PROJECTED_SOURCE : MANUAL_SOURCE;
+        long source = r.path("projected").asBoolean(false) ? CollectSources.PROJECTED_SCHEDULE : CollectSources.MANUAL_FIXED;
         Object[] dates = {text(r.path("regStart")), text(r.path("regEnd")), examStart, examStart,
                 text(r.path("examEnd")) == null ? examStart : text(r.path("examEnd")), text(r.path("result"))};
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT exam_round_id, source_id, DATE(reg_start_at) a, DATE(reg_end_at) b, "
@@ -219,7 +219,8 @@ public class ManualCertDataService {
         Map<String, Object> row = rows.get(0);
         Number rowSource = (Number) row.get("source_id");
         // 공공 API 등 수집이 넣은 회차는 그대로 둔다
-        if (rowSource != null && rowSource.longValue() != PROJECTED_SOURCE && rowSource.longValue() != MANUAL_SOURCE) return new int[]{0, 1};
+        if (rowSource != null && rowSource.longValue() != CollectSources.PROJECTED_SCHEDULE
+                && rowSource.longValue() != CollectSources.MANUAL_FIXED) return new int[]{0, 1};
         if (rowSource == null) {
             // 출처가 빈 행 = 합격률 수집이 만든(또는 갱신한) 회차. 날짜가 비어 있을 때만 날짜를 채우고 출처는 건드리지 않는다
             if (row.get("c") != null || row.get("d") != null) return new int[]{0, 1};

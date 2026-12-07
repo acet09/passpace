@@ -1,5 +1,6 @@
 package com.passpace.repository;
 
+import com.passpace.constant.CollectSources;
 import com.passpace.constant.ExamType;
 import com.passpace.dto.user.UserViews.UpcomingExam;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,7 +23,6 @@ public class JdbcHomeRepository implements HomeRepository {
 
     @Override
     public List<UpcomingExam> findUpcomingExams(String examCode, int limit) {
-        // TODO(한결): 구현
         if (limit <= 0) {
             return List.of();
         }
@@ -72,7 +72,7 @@ public class JdbcHomeRepository implements HomeRepository {
                             today, examStartDate
                     );
 
-                    boolean sample = rs.getLong("source_id") == 2L;
+                    boolean sample = rs.getLong("source_id") == CollectSources.PROJECTED_SCHEDULE;
 
                     return new UpcomingExam(
                             rs.getInt("exam_year"),
