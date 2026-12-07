@@ -358,7 +358,7 @@ public class SourceRegistry {
     }
 
     public synchronized List<String> naverKeywords() {
-        return List.copyOf(naverKeywords);
+        return CollectFocus.keywords(List.copyOf(naverKeywords));
     }
 
     /** [11-14] 네이버 검색어 1개 추가 (티스토리 검색어 추가와 같은 모양) */
@@ -407,16 +407,17 @@ public class SourceRegistry {
         Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
+    // [12-07] 아래 4개는 CollectFocus(수집 대상 제한)가 켜져 있으면 대상 자격증 것만 돌려준다. 파일 내용은 그대로
     public synchronized List<String> listings() {
-        return List.copyOf(listings);
+        return CollectFocus.listings(List.copyOf(listings));
     }
 
     public synchronized List<String> seeds() {
-        return List.copyOf(seeds);
+        return CollectFocus.active() ? List.of() : List.copyOf(seeds);
     }
 
     public synchronized List<String> tistoryKeywords() {
-        return List.copyOf(tistoryKeywords);
+        return CollectFocus.keywords(List.copyOf(tistoryKeywords));
     }
 
     /** 티스토리 검색어 1개 추가 */

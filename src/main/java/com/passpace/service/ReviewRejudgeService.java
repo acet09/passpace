@@ -91,6 +91,9 @@ public class ReviewRejudgeService {
     private LlmReviewRefiner llmRefiner;
     private JdbcLlmExtractionRepository llmRepository;
     private int llmPerCertCap = 150;
+    /** [12-07] LLM 정제를 동시에 몇 건 처리할지 (기본 1 = 하나씩) */
+    @Value("${passpace.collect.llm.workers:1}")
+    private int llmWorkers = 1;
 
     private final AtomicReference<Run> current = new AtomicReference<>();
 
@@ -134,9 +137,9 @@ public class ReviewRejudgeService {
     /** 재판정 대상 수 (네트워크 요청 없음). 시작 전에 규모를 보는 용도 */
     public Map<String, Integer> targetCounts() {
         Map<String, Integer> m = new LinkedHashMap<>();
-        m.put(NAVER_BLOG, reviewRepository.listForRejudge(NAVER_BLOG, threeYearsAgo(), Integer.MAX_VALUE).size());
+        m.put(NAVER_BLOG, rejudgeTargets(NAVER_BLOG, Integer.MAX_VALUE).size());
         m.put(NAVER_CAFE, cafeTargets(Integer.MAX_VALUE).size());
-        m.put(NO_TIME, reviewRepository.listForRejudge(NO_TIME, threeYearsAgo(), Integer.MAX_VALUE).size());
+        m.put(NO_TIME, rejudgeTargets(NO_TIME, Integer.MAX_VALUE).size());
         if (llmRepository != null) m.put(LLM_REFINE, llmTargets(Integer.MAX_VALUE).size());
         return m;
     }
@@ -159,7 +162,7 @@ public class ReviewRejudgeService {
         List<String> clubs = cafeClient.clubs();
         Map<String, java.util.ArrayDeque<RejudgeTarget>> byClub = new LinkedHashMap<>();
         for (String c : clubs) byClub.put(c, new java.util.ArrayDeque<>());
-        for (RejudgeTarget t : reviewRepository.listForRejudge(NAVER_CAFE, threeYearsAgo(), Integer.MAX_VALUE)) {
+        for (RejudgeTarget t : rejudgeTargets(NAVER_CAFE, Integer.MAX_VALUE)) {
             String c = clubOf(t.url());
             if (c != null && byClub.containsKey(c)) byClub.get(c).add(t);     // 합격 언급 글이 먼저인 순서 유지
         }
@@ -180,10 +183,22 @@ public class ReviewRejudgeService {
         return out;
     }
 
+    /** [12-07] 수집 대상 제한(CollectFocus)이 켜져 있으면 그 자격증 후기만 남긴다 */
+    private static List<RejudgeTarget> focus(List<RejudgeTarget> all) {
+        if (!com.passpace.crawler.CollectFocus.active()) return all;
+        return all.stream().filter(t -> com.passpace.crawler.CollectFocus.allowsCode(t.certCode())).toList();
+    }
+
+    /** 재판정 대상. 제한이 켜져 있으면 전체에서 거른 뒤 limit 건 (거르기 전에 자르면 다른 자격증만 뽑힐 수 있다) */
+    private List<RejudgeTarget> rejudgeTargets(String mode, int limit) {
+        if (!com.passpace.crawler.CollectFocus.active()) return reviewRepository.listForRejudge(mode, threeYearsAgo(), limit);
+        return focus(reviewRepository.listForRejudge(mode, threeYearsAgo(), Integer.MAX_VALUE)).stream().limit(limit).toList();
+    }
+
     /** [12-06] LLM 보정 대상. 카페 글은 로그인 쿠키가 있을 때만 */
     private List<RejudgeTarget> llmTargets(int limit) {
         if (llmRepository == null) return List.of();
-        return llmOrder(llmRepository.targets(llmPerCertCap, Integer.MAX_VALUE), cafeClient.hasCookie(), limit);
+        return llmOrder(focus(llmRepository.targets(llmPerCertCap, Integer.MAX_VALUE)), cafeClient.hasCookie(), limit);
     }
 
     /** [12-06 비용 절감] 우선순위 순서 그대로 카페 거르기 → 건수 자르기 → 자격증끼리 묶기 (묶기를 먼저 하면 앞 번호 자격증만 뽑힌다) */
@@ -231,7 +246,7 @@ public class ReviewRejudgeService {
         try {
             targets = NAVER_CAFE.equals(mode) ? cafeTargets(limit)
                     : LLM_REFINE.equals(mode) ? llmTargets(limit)
-                    : reviewRepository.listForRejudge(mode, threeYearsAgo(), Math.max(1, limit));
+                    : rejudgeTargets(mode, Math.max(1, limit));
         } catch (RuntimeException e) {
             runGuard.endNaver();
             throw e;
@@ -279,126 +294,184 @@ public class ReviewRejudgeService {
     // 실행
     // =====================================================================
 
-    private String execute(Run run) {
-        int consecutiveFail = 0;
-        int consecutiveLlmFail = 0;
-        boolean llmMode = LLM_REFINE.equals(run.mode);
-        Map<String, Integer> deniedInRow = new LinkedHashMap<>();       // 카페별 연속 권한 없음
-        java.util.Set<String> blockedClubs = new java.util.LinkedHashSet<>();
-        java.util.Set<String> cooledSites = new java.util.LinkedHashSet<>();   // [12-07] LLM 정제 중 쉬는 사이트
-        for (RejudgeTarget target : run.targets) {
-            if (run.cancelled) break;
-            String club = NAVER_CAFE.equals(run.mode) ? clubOf(target.url()) : null;
-            if (club != null && blockedClubs.contains(club)) {
-                run.clubSkipped.incrementAndGet();          // 등업 전 카페 → 요청하지 않고 다음 실행으로 미룸
-                run.processed.incrementAndGet();
-                continue;
-            }
-            run.phase = run.processed.get() + 1 + "/" + run.targets.size();
-            try {
-                Judged j = switch (run.mode) {
-                    case NAVER_BLOG -> judgeNaver(target);
-                    case NAVER_CAFE -> judgeCafe(target);
-                    case LLM_REFINE -> judgeForLlm(target);
-                    default -> judgeCrawled(target);
-                };
-                consecutiveFail = 0;
-                if (club != null) deniedInRow.put(club, 0);
-                if (j == null) {
-                    run.bodyMissing.incrementAndGet();
-                    ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE:NO_BODY");
-                    if (llmMode) llmRepository.record(target.reviewId(), "NO_BODY", null, false, null, 0, 0, 0, null);
-                    continue;
-                }
-                LlmReviewRefiner.Outcome llm = j.llm();
-                boolean llmUsed = llm != null && llm.used();
-                if (llmMode && !llmUsed && llm != null && llm.failReason() != null
-                        && !llm.failReason().startsWith("LLM 응답 형식")) {
-                    // 키·크레딧·한도 문제 → 이 후기는 바꾸지 않고 다음 실행에서 다시 본다
-                    run.failed.incrementAndGet();
-                    if (++consecutiveLlmFail >= MAX_CONSECUTIVE_LLM_FAIL) {
-                        run.stopReason = "LLM 호출이 연속 " + MAX_CONSECUTIVE_LLM_FAIL + "번 실패: " + llm.failReason();
-                        break;
-                    }
-                    continue;
-                }
-                consecutiveLlmFail = 0;
-                reviewRepository.updateFromBody(target.reviewId(), j.postedAt(), j.review(), j.quality());
-                if (llmUsed && subjectMentions != null) {
-                    llmRepository.clearMentions(target.reviewId());     // LLM 값으로 다시 채운다
-                }
-                if (subjectMentions != null && !j.subjects().isEmpty()) {
-                    subjectMentions.saveForReview(target.reviewId(), target.certificationId(), j.subjects());
-                }
-                if (llmMode && llm != null) {
-                    String result = !llmUsed ? "FALLBACK"
-                            : Boolean.FALSE.equals(llm.personalReview()) ? "NOT_REVIEW" : "APPLIED";
-                    llmRepository.record(target.reviewId(), result, llm.model(), llm.rechecked(), llm.personalReview(),
-                            llm.inputTokens(), llm.outputTokens(), llm.issues().size(),
-                            llmUsed ? String.join(" / ", llm.issues()) : llm.failReason(),
-                            llmUsed && llm.extras() != null ? llm.extras().toJson() : null);
-                    run.llmInputTokens.addAndGet(llm.inputTokens());
-                    run.llmOutputTokens.addAndGet(llm.outputTokens());
-                    if (llm.rechecked()) run.llmRechecked.incrementAndGet();
-                    run.byLlmResult.computeIfAbsent(result, k -> new AtomicInteger()).incrementAndGet();
-                }
-                run.updated.incrementAndGet();
-                run.byStatus.computeIfAbsent(j.quality().reviewStatus(), k -> new AtomicInteger()).incrementAndGet();
-                ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE:" + j.quality().reviewStatus());
-            } catch (CollectException e) {
-                if ("CAFE_DENIED".equals(e.getFailType())) {
-                    // 등업이 필요하거나 삭제된 글 → 건너뜀 (행은 그대로)
-                    run.denied.incrementAndGet();
-                    ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE:DENIED");
-                    if (run.firstDenied == null) run.firstDenied = e.getMessage();
-                    if (club != null && deniedInRow.merge(club, 1, Integer::sum) >= MAX_CONSECUTIVE_DENIED) {
-                        blockedClubs.add(club);
-                        run.notes.add(club + ": 연속 " + MAX_CONSECUTIVE_DENIED + "건 권한 없음 → 이번 실행에서 건너뜀 (등업 후 다시 실행)");
-                        if (blockedClubs.containsAll(cafeClient.clubs())) {
-                            run.stopReason = "모든 카페에서 연속 권한 없음 → 쿠키 만료·차단을 확인하세요. 예: " + e.getMessage();
-                            break;
-                        }
-                    }
-                    continue;
-                }
-                String type = e.getFailType();
-                if (llmMode && "HTTP_403".equals(type)) {
-                    // [12-07 용성] LLM 정제에서 글 1개가 403(접근 금지)이면 그 글만 본문 없음으로 기록하고 넘어간다.
-                    //  예전에는 실행 전체가 멈춰 같은 글에서 매번 중단됐다. 429·COOLDOWN(사이트 전체 제한)은 그대로 멈춘다
-                    run.bodyMissing.incrementAndGet();
-                    ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE_FAIL:" + type);
-                    llmRepository.record(target.reviewId(), "NO_BODY", null, false, null, 0, 0, 0, "본문 접근 금지(403)");
-                    log.info("LLM 정제 건너뜀(403) {}", target.url());
-                    continue;
-                }
-                if (llmMode && ("HTTP_429".equals(type) || "COOLDOWN".equals(type))) {
-                    // [12-07 용성] LLM 정제에서 한 사이트가 쉬는 중(429·대기)이면 그 사이트 글은 기록 없이 건너뛰고
-                    //  (다음 실행에서 다시 본다) 다른 사이트 글은 계속 처리한다. 예전에는 실행 전체가 멈췄다
-                    run.clubSkipped.incrementAndGet();
-                    if (cooledSites.add(siteName(run.mode, target.url()))) {
-                        log.warn("LLM 정제: {} 쉬는 중 → 이번 실행에서 이 사이트 글은 건너뜀: {}", siteName(run.mode, target.url()), e.getMessage());
-                    }
-                    continue;
-                }
-                run.failed.incrementAndGet();
-                ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE_FAIL:" + type);
-                if ("HTTP_403".equals(type) || "HTTP_429".equals(type) || "COOLDOWN".equals(type)) {
-                    log.warn("재판정 중단 {}: {}", target.url(), e.getMessage());
-                    run.stopReason = e.getMessage();
-                    break;
-                }
-                if (++consecutiveFail >= MAX_CONSECUTIVE_FAIL) {
-                    run.stopReason = "연속 " + MAX_CONSECUTIVE_FAIL + "건 실패 (인터넷 연결 확인): " + e.getMessage();
-                    break;
-                }
-                log.info("재판정 건너뜀 {}: {}", target.url(), e.getMessage());
-            } catch (Exception e) {
-                run.failed.incrementAndGet();
-                log.warn("재판정 실패 {}: {}", target.url(), e.getMessage());
-            } finally {
-                run.processed.incrementAndGet();
-            }
+    /** [12-07] 한 번 실행 동안 여러 작업 스레드가 같이 쓰는 값 (LLM 정제 동시 처리용) */
+    private static final class Ctx {
+        final boolean llmMode;
+        final int maxLlmFail;
+        final AtomicInteger consecutiveFail = new AtomicInteger();
+        final AtomicInteger consecutiveLlmFail = new AtomicInteger();
+        final Map<String, Integer> deniedInRow = new ConcurrentHashMap<>();       // 카페별 연속 권한 없음
+        final java.util.Set<String> blockedClubs = ConcurrentHashMap.newKeySet();
+        final java.util.Set<String> cooledSites = ConcurrentHashMap.newKeySet();   // [12-07] LLM 정제 중 쉬는 사이트
+        volatile boolean stop;
+
+        Ctx(boolean llmMode, int workers) {
+            this.llmMode = llmMode;
+            // 동시에 여러 건을 물으면 한도 초과가 한꺼번에 나올 수 있어, 멈추는 기준을 작업 수만큼 늘린다
+            this.maxLlmFail = Math.max(MAX_CONSECUTIVE_LLM_FAIL, workers * 3);
         }
+    }
+
+    private String execute(Run run) {
+        boolean llmMode = LLM_REFINE.equals(run.mode);
+        // [12-07] LLM 정제만 여러 건을 동시에 처리한다 (passpace.collect.llm.workers, 기본 1 = 예전처럼 하나씩).
+        //  같은 사이트 본문 요청은 ReviewPageFetcher·NaverCafeClient 가 잠금으로 하나씩, 간격을 지켜 보낸다 → 사이트 부담은 그대로
+        int workers = llmMode ? Math.max(1, Math.min(llmWorkers, 16)) : 1;
+        Ctx ctx = new Ctx(llmMode, workers);
+        if (workers == 1) {
+            for (RejudgeTarget target : run.targets) {
+                if (run.cancelled || ctx.stop) break;
+                processOne(run, target, ctx);
+            }
+        } else {
+            java.util.Queue<RejudgeTarget> queue = new java.util.concurrent.ConcurrentLinkedQueue<>(run.targets);
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(workers, r -> {
+                Thread th = new Thread(r, "review-llm-worker");
+                th.setDaemon(true);
+                return th;
+            });
+            for (int i = 0; i < workers; i++) {
+                pool.submit(() -> {
+                    RejudgeTarget target;
+                    while (!run.cancelled && !ctx.stop && (target = queue.poll()) != null) {
+                        processOne(run, target, ctx);
+                    }
+                });
+            }
+            pool.shutdown();
+            try {
+                while (!pool.awaitTermination(1, java.util.concurrent.TimeUnit.SECONDS)) {
+                    // 작업이 끝날 때까지 기다린다 (중단·멈춤은 작업 스레드가 다음 글로 넘어갈 때 본다)
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                ctx.stop = true;
+                pool.shutdownNow();
+            }
+            run.notes.add("LLM 정제 동시 처리 " + workers + "건");
+        }
+        return finishState(run);
+    }
+
+    /** 후기 1건 처리. 실행을 멈춰야 하면 ctx.stop 을 켠다 */
+    private void processOne(Run run, RejudgeTarget target, Ctx ctx) {
+        String club = NAVER_CAFE.equals(run.mode) ? clubOf(target.url()) : null;
+        if (club != null && ctx.blockedClubs.contains(club)) {
+            run.clubSkipped.incrementAndGet();          // 등업 전 카페 → 요청하지 않고 다음 실행으로 미룸
+            run.processed.incrementAndGet();
+            return;
+        }
+        run.phase = run.processed.get() + 1 + "/" + run.targets.size();
+        try {
+            Judged j = switch (run.mode) {
+                case NAVER_BLOG -> judgeNaver(target);
+                case NAVER_CAFE -> judgeCafe(target);
+                case LLM_REFINE -> judgeForLlm(target);
+                default -> judgeCrawled(target);
+            };
+            ctx.consecutiveFail.set(0);
+            if (club != null) ctx.deniedInRow.put(club, 0);
+            if (j == null) {
+                run.bodyMissing.incrementAndGet();
+                ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE:NO_BODY");
+                if (ctx.llmMode) llmRepository.record(target.reviewId(), "NO_BODY", null, false, null, 0, 0, 0, null);
+                return;
+            }
+            LlmReviewRefiner.Outcome llm = j.llm();
+            boolean llmUsed = llm != null && llm.used();
+            if (ctx.llmMode && !llmUsed && llm != null && llm.failReason() != null
+                    && !llm.failReason().startsWith("LLM 응답 형식")) {
+                // 키·크레딧·한도 문제 → 이 후기는 바꾸지 않고 다음 실행에서 다시 본다
+                run.failed.incrementAndGet();
+                if (ctx.consecutiveLlmFail.incrementAndGet() >= ctx.maxLlmFail) {
+                    run.stopReason = "LLM 호출이 연속 " + ctx.maxLlmFail + "번 실패: " + llm.failReason();
+                    ctx.stop = true;
+                    return;
+                }
+                return;
+            }
+            ctx.consecutiveLlmFail.set(0);
+            reviewRepository.updateFromBody(target.reviewId(), j.postedAt(), j.review(), j.quality());
+            if (llmUsed && subjectMentions != null) {
+                llmRepository.clearMentions(target.reviewId());     // LLM 값으로 다시 채운다
+            }
+            if (subjectMentions != null && !j.subjects().isEmpty()) {
+                subjectMentions.saveForReview(target.reviewId(), target.certificationId(), j.subjects());
+            }
+            if (ctx.llmMode && llm != null) {
+                String result = !llmUsed ? "FALLBACK"
+                        : Boolean.FALSE.equals(llm.personalReview()) ? "NOT_REVIEW" : "APPLIED";
+                llmRepository.record(target.reviewId(), result, llm.model(), llm.rechecked(), llm.personalReview(),
+                        llm.inputTokens(), llm.outputTokens(), llm.issues().size(),
+                        llmUsed ? String.join(" / ", llm.issues()) : llm.failReason(),
+                        llmUsed && llm.extras() != null ? llm.extras().toJson() : null);
+                run.llmInputTokens.addAndGet(llm.inputTokens());
+                run.llmOutputTokens.addAndGet(llm.outputTokens());
+                if (llm.rechecked()) run.llmRechecked.incrementAndGet();
+                run.byLlmResult.computeIfAbsent(result, k -> new AtomicInteger()).incrementAndGet();
+            }
+            run.updated.incrementAndGet();
+            run.byStatus.computeIfAbsent(j.quality().reviewStatus(), k -> new AtomicInteger()).incrementAndGet();
+            ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE:" + j.quality().reviewStatus());
+        } catch (CollectException e) {
+            if ("CAFE_DENIED".equals(e.getFailType())) {
+                // 등업이 필요하거나 삭제된 글 → 건너뜀 (행은 그대로)
+                run.denied.incrementAndGet();
+                ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE:DENIED");
+                if (run.firstDenied == null) run.firstDenied = e.getMessage();
+                if (club != null && ctx.deniedInRow.merge(club, 1, Integer::sum) >= MAX_CONSECUTIVE_DENIED) {
+                    ctx.blockedClubs.add(club);
+                    run.notes.add(club + ": 연속 " + MAX_CONSECUTIVE_DENIED + "건 권한 없음 → 이번 실행에서 건너뜀 (등업 후 다시 실행)");
+                    if (ctx.blockedClubs.containsAll(cafeClient.clubs())) {
+                        run.stopReason = "모든 카페에서 연속 권한 없음 → 쿠키 만료·차단을 확인하세요. 예: " + e.getMessage();
+                        ctx.stop = true;
+                        return;
+                    }
+                }
+                return;
+            }
+            String type = e.getFailType();
+            if (ctx.llmMode && "HTTP_403".equals(type)) {
+                // [12-07 용성] LLM 정제에서 글 1개가 403(접근 금지)이면 그 글만 본문 없음으로 기록하고 넘어간다.
+                //  예전에는 실행 전체가 멈춰 같은 글에서 매번 중단됐다. 429·COOLDOWN(사이트 전체 제한)은 그대로 멈춘다
+                run.bodyMissing.incrementAndGet();
+                ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE_FAIL:" + type);
+                llmRepository.record(target.reviewId(), "NO_BODY", null, false, null, 0, 0, 0, "본문 접근 금지(403)");
+                log.info("LLM 정제 건너뜀(403) {}", target.url());
+                return;
+            }
+            if (ctx.llmMode && ("HTTP_429".equals(type) || "COOLDOWN".equals(type))) {
+                // [12-07 용성] LLM 정제에서 한 사이트가 쉬는 중(429·대기)이면 그 사이트 글은 기록 없이 건너뛰고
+                //  (다음 실행에서 다시 본다) 다른 사이트 글은 계속 처리한다. 예전에는 실행 전체가 멈췄다
+                run.clubSkipped.incrementAndGet();
+                if (ctx.cooledSites.add(siteName(run.mode, target.url()))) {
+                    log.warn("LLM 정제: {} 쉬는 중 → 이번 실행에서 이 사이트 글은 건너뜀: {}", siteName(run.mode, target.url()), e.getMessage());
+                }
+                return;
+            }
+            run.failed.incrementAndGet();
+            ledger.record(target.url(), siteName(run.mode, target.url()), "REJUDGE_FAIL:" + type);
+            if ("HTTP_403".equals(type) || "HTTP_429".equals(type) || "COOLDOWN".equals(type)) {
+                log.warn("재판정 중단 {}: {}", target.url(), e.getMessage());
+                run.stopReason = e.getMessage();
+                ctx.stop = true;
+                return;
+            }
+            if (ctx.consecutiveFail.incrementAndGet() >= MAX_CONSECUTIVE_FAIL) {
+                run.stopReason = "연속 " + MAX_CONSECUTIVE_FAIL + "건 실패 (인터넷 연결 확인): " + e.getMessage();
+                ctx.stop = true;
+                return;
+            }
+            log.info("재판정 건너뜀 {}: {}", target.url(), e.getMessage());
+        } catch (Exception e) {
+            run.failed.incrementAndGet();
+            log.warn("재판정 실패 {}: {}", target.url(), e.getMessage());
+        } finally {
+            run.processed.incrementAndGet();
+        }
+    }
+
+    private String finishState(Run run) {
         run.phase = null;
         if (NAVER_CAFE.equals(run.mode)) {
             run.notes.add("카페 본문 경로: " + (cafeClient.lastRoute() == null ? "없음" : cafeClient.lastRoute()));

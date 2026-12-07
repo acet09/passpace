@@ -104,4 +104,52 @@ class CertificationInfoServiceTest {
         assertNull(d.nextExam());
         assertTrue(svc.detail(99).isEmpty());
     }
+
+    @Test
+    void 합격률은_필기_실기마다_최근_3줄씩() {
+        // DB 순서: 연도 내림차순, 같은 연도는 실기 → 필기 (예전에는 앞 3줄만 잘라 2024 필기가 빠졌다)
+        List<PassRate> rows = new java.util.ArrayList<>();
+        for (int y = 2025; y >= 2021; y--) {
+            rows.add(new PassRate(y, null, "실기", 100, 10, 10.0));
+            rows.add(new PassRate(y, null, "필기", 100, 30, 30.0));
+        }
+        List<PassRate> out = CertificationInfoService.recentPerType(rows);
+        assertEquals(6, out.size());
+        assertEquals(3, out.stream().filter(r -> "필기".equals(r.examTypeLabel())).count());
+        assertEquals(3, out.stream().filter(r -> "실기".equals(r.examTypeLabel())).count());
+        assertEquals(List.of(2025, 2025, 2024, 2024, 2023, 2023), out.stream().map(PassRate::examYear).toList());
+        // 구분이 하나뿐인 자격증은 예전처럼 3줄
+        assertEquals(3, CertificationInfoService.recentPerType(
+                rows.stream().filter(r -> "필기".equals(r.examTypeLabel())).toList()).size());
+    }
+
+    @Test
+    void 구분이_둘인데_연도별_한_구분뿐이면_최종_취득으로_표시() {
+        List<PassRate> yearly = List.of(new PassRate(2025, null, "필기", 2314, 316, 13.66),
+                new PassRate(2024, null, "필기", 2051, 184, 8.97));
+        // 리눅스마스터 1급(필기·실기): 구분 없는 최종 취득률
+        assertEquals(List.of("최종 취득", "최종 취득"),
+                CertificationInfoService.overallIfSingle(yearly, 2).stream().map(PassRate::examTypeLabel).toList());
+        // 필기만 있는 자격증(SQLD 등)은 그대로
+        assertEquals("필기", CertificationInfoService.overallIfSingle(yearly, 1).get(0).examTypeLabel());
+        // 필기·실기 값이 모두 있거나 회차별 값이면 그대로
+        List<PassRate> both = List.of(new PassRate(2025, null, "실기", 100, 9, 8.8), new PassRate(2025, null, "필기", 100, 27, 26.9));
+        assertEquals("실기", CertificationInfoService.overallIfSingle(both, 2).get(0).examTypeLabel());
+        List<PassRate> rounds = List.of(new PassRate(2026, 3, "필기", 1000, 345, 34.5));
+        assertEquals("필기", CertificationInfoService.overallIfSingle(rounds, 2).get(0).examTypeLabel());
+    }
+
+    @Test
+    void 한_구분에_회차별과_연도_합계가_섞이면_한_가지만() {
+        // 빅데이터분석기사 실기: 연도 합계 3줄 + 회차 2줄 → 연도 합계만
+        List<PassRate> rows = List.of(new PassRate(2026, 12, "실기", 3783, 1749, 46.23),
+                new PassRate(2025, 11, "실기", 4076, 2232, 54.76), new PassRate(2025, null, "실기", 9370, 5844, 62.4),
+                new PassRate(2024, null, "실기", 8743, 4849, 55.5), new PassRate(2023, null, "실기", 7888, 4175, 52.9),
+                new PassRate(2025, 3, "필기", 100, 60, 60.0), new PassRate(2025, 2, "필기", 100, 61, 61.0));
+        List<PassRate> out = CertificationInfoService.oneGranularity(rows);
+        assertEquals(3, out.stream().filter(r -> "실기".equals(r.examTypeLabel())).count());
+        assertTrue(out.stream().filter(r -> "실기".equals(r.examTypeLabel())).allMatch(r -> r.roundNo() == null));
+        // 회차별 값만 있는 구분은 그대로
+        assertEquals(2, out.stream().filter(r -> "필기".equals(r.examTypeLabel())).count());
+    }
 }

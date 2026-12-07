@@ -112,6 +112,8 @@ public class CertInfoCollectService {
         PQI_ITEMS.put("DASP", new String[]{"478", "준전문가"});      // 데이터아키텍처
         PQI_ITEMS.put("NETADMIN2", new String[]{"351", "2급"});     // 네트워크관리사
         PQI_ITEMS.put("LINUX2", new String[]{"433", "2급"});        // 리눅스마스터
+        // [12-07] 리눅스마스터 1급: 같은 화면의 "1급(공인)" 줄 (2026-12-07 확인). 1차·2차 구분 없는 연도별 최종 취득률이다
+        PQI_ITEMS.put("LINUX1", new String[]{"433", "1급"});
     }
 
     public CertInfoCollectService(JdbcTemplate jdbc, DataGoKrExamClient scheduleClient, ExamRoundRepository examRounds,

@@ -80,6 +80,9 @@ public class ReviewIngestService {
         if (reviewRepository.existsByUrl(url)) return new Outcome("DUPLICATE", null, null, "이미 저장한 주소");
         Optional<String> code = CertificateDetector.detect(title, snippet);
         if (code.isEmpty()) return new Outcome("NOT_TARGET", null, null, "대상 자격증 판단 불가 또는 둘 이상 언급");
+        if (!com.passpace.crawler.CollectFocus.allowsCode(code.get())) {   // [12-07] 수집 대상 제한
+            return new Outcome("NOT_TARGET", null, null, "수집 대상 제한: " + code.get() + " 은 이번 수집 대상이 아님");
+        }
         Long certId = certId(code.get());
         if (certId == null) {
             return new Outcome("UNREGISTERED", code.get(), null, "CERTIFICATIONS 에 " + code.get() + " 없음 (db/02_seed.sql 실행 필요)");

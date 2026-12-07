@@ -149,6 +149,18 @@ public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
         }, certificationId, CollectSources.MANUAL_FIXED, certificationId, CollectSources.MANUAL_FIXED, limit);
     }
 
+    /** 코드가 "원래코드_숫자" 모양(LINUX2_1, LINUX2_2)이면 원래코드(LINUX2) 자격증 번호 */
+    @Override
+    public Optional<Long> findParentCertification(long certificationId) {
+        return jdbc.queryForList("""
+                SELECT p.certification_id
+                FROM CERTIFICATIONS c
+                JOIN CERTIFICATIONS p ON p.source_exam_code = SUBSTRING_INDEX(c.source_exam_code, '_', 1)
+                WHERE c.certification_id = ? AND c.source_exam_code REGEXP '_[0-9]+$'
+                  AND p.certification_id <> c.certification_id
+                ORDER BY p.certification_id LIMIT 1
+                """, Long.class, certificationId).stream().findFirst();
+    }
     // ---------------------------------------------------------------------
 
     private record IdRound(long certificationId, Round round) {

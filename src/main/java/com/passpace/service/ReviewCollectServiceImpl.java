@@ -948,6 +948,9 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         if (code.isEmpty()) {
             return Analysis.skip(url, null, postedAt, "대상 자격증(IT 자격증 17종) 판단 불가 또는 둘 이상 언급");
         }
+        if (!com.passpace.crawler.CollectFocus.allowsCode(code.get())) {   // [12-07] 수집 대상 제한
+            return Analysis.skip(url, null, postedAt, "수집 대상 제한: " + code.get() + " 은 이번 수집 대상이 아님");
+        }
         Optional<Long> certId = examRoundRepository.findCertificationId(code.get());
         if (certId.isEmpty()) {
             return Analysis.skip(url, code.get(), postedAt, "CERTIFICATIONS 에 " + code.get() + " 없음 (db/02_seed.sql)");

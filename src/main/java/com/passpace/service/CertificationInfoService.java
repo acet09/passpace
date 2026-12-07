@@ -6,6 +6,7 @@ import com.passpace.dto.cert.CertificationViews.CertSummary;
 import com.passpace.dto.cert.CertificationViews.ExamInfo;
 import com.passpace.dto.cert.CertificationViews.NextEvent;
 import com.passpace.dto.cert.CertificationViews.Notes;
+import com.passpace.dto.cert.CertificationViews.PassRate;
 import com.passpace.dto.cert.CertificationViews.Round;
 import com.passpace.repository.CertificationInfoQuery;
 import com.passpace.repository.CertificationInfoQuery.CertRow;
@@ -35,6 +36,8 @@ public class CertificationInfoService {
 
     /** 최근 합격률은 3개 회차까지 */
     static final int PASS_RATE_LIMIT = 3;
+    /** [12-07] DB 에서 읽는 줄 수 (구분마다 PASS_RATE_LIMIT 줄을 고르기에 넉넉한 수) */
+    static final int PASS_RATE_FETCH = 60;
 
     private final CertificationInfoQuery query;
     private final Clock clock;
@@ -98,9 +101,71 @@ public class CertificationInfoService {
                 r.resultNotice(), r.relatedCerts());
         return Optional.of(new CertDetail(summary(r, typeList, rounds, today), r.eligibility(), r.eligibilityCheckUrl(),
                 r.officialUrl(), r.applyUrl(), r.infoVerifiedAt(), notes, exams, nextExam, rounds,
-                query.findPassRates(certificationId, PASS_RATE_LIMIT)));
+                passRates(certificationId, typeList.size())));
     }
 
+    /** 상세 화면에 내려줄 최근 합격률 */
+    private List<PassRate> passRates(long certificationId, int examTypeCount) {
+        List<PassRate> own = query.findPassRates(certificationId, PASS_RATE_FETCH);
+        if (!own.isEmpty()) return overallIfSingle(recentPerType(oneGranularity(own)), examTypeCount);
+        // [12-07] 차수별 항목(리눅스마스터 2급 1차·2차)은 합격률이 원래 자격증 행에만 있다 → 그 값을 "최종 취득"으로 보여 준다
+        //  (차수별 공식 통계는 없다. 1차·2차 합격률로 읽히지 않게 이름을 바꾼다)
+        return query.findParentCertification(certificationId)
+                .map(parent -> recentPerType(oneGranularity(query.findPassRates(parent, PASS_RATE_FETCH))).stream()
+                        .map(r -> new PassRate(r.examYear(), r.roundNo(), OVERALL_LABEL,
+                                r.applicantCount(), r.passCount(), r.passRate()))
+                        .limit(PASS_RATE_LIMIT).toList())
+                .orElse(List.of());
+    }
+
+    /**
+     * [12-07] 한 시험 구분 안에서 회차별 값과 연도 합계가 같이 있으면 한 가지만 남긴다 (줄 수가 많은 쪽, 같으면 연도 합계).
+     * 예: 빅데이터분석기사 실기에 "2025 11회 54.76%"와 "2025 62.4%(연도 합계)"가 나란히 나오면 무엇이 맞는지 헷갈린다.
+     */
+    static List<PassRate> oneGranularity(List<PassRate> rows) {
+        Map<String, long[]> counts = new java.util.HashMap<>();   // 구분 → {연도 합계 줄 수, 회차 줄 수}
+        for (PassRate r : rows) {
+            long[] c = counts.computeIfAbsent(r.examTypeLabel() == null ? "" : r.examTypeLabel(), k -> new long[2]);
+            c[r.roundNo() == null ? 0 : 1]++;
+        }
+        return rows.stream().filter(r -> {
+            long[] c = counts.get(r.examTypeLabel() == null ? "" : r.examTypeLabel());
+            if (c[0] == 0 || c[1] == 0) return true;
+            boolean keepYearly = c[0] >= c[1];
+            return keepYearly == (r.roundNo() == null);
+        }).toList();
+    }
+
+    /** 필기·실기를 나누지 않은 연도별 최종 취득률의 표시 이름 */
+    static final String OVERALL_LABEL = "최종 취득";
+
+    /**
+     * [12-07] 시험 구분이 둘 이상(필기·실기, 1차·2차)인 자격증인데 합격률이 한 구분으로만, 회차 없는 연도별 줄로만 있으면
+     * 그 값은 구분별 합격률이 아니라 응시자 대비 최종 취득률이다 (민간자격정보서비스 출처: 리눅스마스터 1급·네트워크관리사 2급·ADP).
+     * "필기"로 보여 주면 필기 합격률로 읽히므로 이름을 "최종 취득"으로 바꿔 준다. 저장 값은 그대로.
+     */
+    static List<PassRate> overallIfSingle(List<PassRate> rows, int examTypeCount) {
+        if (examTypeCount < 2 || rows.isEmpty()) return rows;
+        boolean yearlyOnly = rows.stream().allMatch(r -> r.roundNo() == null);
+        long labels = rows.stream().map(PassRate::examTypeLabel).distinct().count();
+        if (!yearlyOnly || labels != 1) return rows;
+        return rows.stream().map(r -> new PassRate(r.examYear(), r.roundNo(), OVERALL_LABEL,
+                r.applicantCount(), r.passCount(), r.passRate())).toList();
+    }
+    /**
+     * [12-07] 합격률은 시험 구분(필기·실기)마다 최근 PASS_RATE_LIMIT 줄씩 돌려준다.
+     * 예전에는 구분 없이 최근 3줄만 주어서 "2025 실기 · 2025 필기 · 2024 실기"처럼 한쪽이 잘려 섞였다.
+     * 순서는 그대로(최근 연도 먼저). 앱은 고른 탭(필기/실기)의 줄만 보여 준다.
+     */
+    static List<PassRate> recentPerType(List<PassRate> rows) {
+        Map<String, Integer> seen = new java.util.HashMap<>();
+        List<PassRate> out = new ArrayList<>();
+        for (PassRate r : rows) {
+            String key = r.examTypeLabel() == null ? "" : r.examTypeLabel();
+            if (seen.merge(key, 1, Integer::sum) <= PASS_RATE_LIMIT) out.add(r);
+        }
+        return out;
+    }
     // ---------------------------------------------------------------------
 
     private static CertSummary summary(CertRow r, List<String> examTypes, List<Round> rounds, LocalDate today) {
