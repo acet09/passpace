@@ -103,7 +103,8 @@ class _GoalFormState extends State<_GoalForm> {
                 DropdownButtonFormField<int>(
                   initialValue: round ?? 0,
                   isExpanded: true,
-                  decoration: InputDecoration(labelText: '시험 회차'),
+                  decoration: athleticInputDecoration(context)
+                      .copyWith(labelText: '시험 회차'),
                   items: [
                     DropdownMenuItem(
                       value: 0,
@@ -143,7 +144,7 @@ class _GoalFormState extends State<_GoalForm> {
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(3),
                   ],
-                  decoration: InputDecoration(
+                  decoration: athleticInputDecoration(context).copyWith(
                     labelText: '공부할 수 있는 시간',
                     suffixText: '분',
                     helperText: '10~960분 · 선택 입력',
@@ -174,7 +175,14 @@ class _GoalFormState extends State<_GoalForm> {
                             children: List.generate(3, (i) {
                               final id = s['subjectId'].toString();
                               return ChoiceChip(
-                                label: Text(levels[i]),
+                                label: Text(
+                                  levels[i],
+                                  style: athleticChipText(
+                                    context,
+                                    selected: values[id] == i + 1,
+                                    disabled: busy,
+                                  ),
+                                ),
                                 selected: values[id] == i + 1,
                                 onSelected: busy
                                     ? null

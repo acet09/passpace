@@ -201,11 +201,25 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
                 HelpText(
                   '현재 ${isoDay(task.date)} · ${durationLabel(task.minutes)}',
                 ),
-              ] else
-                HelpText('기존 학습 항목은 그대로 유지돼요.'),
+              ] else ...[
+                Text(
+                  widget.plan.name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                HelpText(
+                  '현재 기간 · ${isoDay(widget.plan.start)} ~ ${isoDay(widget.plan.end)}',
+                ),
+              ],
               const SizedBox(height: 14),
               dateField(task == null ? '시작일' : '학습 날짜', start, endDate: false),
-              if (task == null) dateField('종료일', end, endDate: true),
+              if (task == null) ...[
+                const SizedBox(height: 8),
+                dateField('종료일', end, endDate: true),
+              ],
               if (task != null && !widget.moveOnly) ...[
                 const SizedBox(height: 12),
                 TextField(

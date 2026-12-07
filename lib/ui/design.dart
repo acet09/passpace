@@ -180,6 +180,7 @@ ThemeData paceTheme() {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
+        disabledForegroundColor: p.dark ? c.textSecondary : null,
         minimumSize: Size(48, 48),
         shape: shape,
         elevation: 0,
@@ -206,6 +207,7 @@ ThemeData paceTheme() {
       style: TextButton.styleFrom(
         minimumSize: Size(48, 48),
         foregroundColor: p.blue,
+        disabledForegroundColor: p.dark ? c.textSecondary : null,
         textStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
       ),
     ),
@@ -216,16 +218,13 @@ ThemeData paceTheme() {
       selectedColor: c.brand,
       secondarySelectedColor: c.brand,
       checkmarkColor: c.onBrand,
-      labelStyle: WidgetStateTextStyle.resolveWith(
-        (states) => TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w700,
-          color:
-              states.contains(WidgetState.selected) &&
-                  !states.contains(WidgetState.disabled)
-              ? c.onBrand
-              : p.ink,
-        ),
+      labelStyle: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+        color: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) return p.muted;
+          return states.contains(WidgetState.selected) ? c.onBrand : p.ink;
+        }),
       ),
       padding: EdgeInsets.symmetric(horizontal: 9, vertical: 9),
     ),
@@ -329,11 +328,57 @@ ThemeData paceTheme() {
       linearTrackColor: p.rail,
       circularTrackColor: p.rail,
     ),
+    expansionTileTheme: ExpansionTileThemeData(
+      iconColor: p.dark ? null : c.actionText,
+    ),
     listTileTheme: ListTileThemeData(
       textColor: p.ink,
       iconColor: p.muted,
       subtitleTextStyle: TextStyle(color: p.muted, fontSize: 13),
     ),
+  );
+}
+
+InputDecoration athleticInputDecoration(BuildContext context) {
+  final theme = Theme.of(context);
+  final colors = theme.brightness == Brightness.dark
+      ? PaceColors.dark
+      : PaceColors.homeLight;
+  final border = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(12),
+    borderSide: BorderSide(
+      color: Color.lerp(colors.divider, colors.outline, .28)!,
+    ),
+  );
+  return InputDecoration(
+    filled: true,
+    fillColor: colors.surface,
+    border: border,
+    enabledBorder: border,
+    focusedBorder: border.copyWith(
+      borderSide: BorderSide(color: colors.actionText, width: 2),
+    ),
+    prefixIconColor: colors.textSecondary,
+    suffixIconColor: colors.textSecondary,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+    helperMaxLines: 3,
+    errorMaxLines: 3,
+  );
+}
+
+TextStyle athleticChipText(
+  BuildContext context, {
+  bool selected = false,
+  bool disabled = false,
+}) {
+  final colors = PaceColors.of(context);
+  return TextStyle(
+    color: disabled
+        ? colors.textSecondary
+        : selected
+        ? colors.onBrand
+        : colors.text,
+    fontWeight: FontWeight.w700,
   );
 }
 
@@ -443,89 +488,47 @@ NavigationBarThemeData athleticNavigationTheme(
   }),
 );
 
-class Brand extends StatelessWidget {
-  final bool light;
-  final bool useLauncherIcon;
-  Brand({super.key, this.light = false, this.useLauncherIcon = false});
+class PaceMark extends StatelessWidget {
+  const PaceMark({super.key, required this.size});
+
+  static const asset = 'assets/passpace_launcher.png';
+  final double size;
+
   @override
-  Widget build(BuildContext context) {
-    final colors = PaceColors.maybeOf(context);
-    final accent = PaceColors.of(context);
-    return Semantics(
-      label: '패스페이스',
-      child: ExcludeSemantics(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (useLauncherIcon && colors == null)
-              Image.asset('assets/passpace_launcher.png', width: 28, height: 28)
-            else
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: colors == null
-                      ? (light ? Colors.white : accent.brand)
-                      : Theme.of(context).brightness == Brightness.dark
-                      ? colors.surfaceSecondary
-                      : colors.text,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: CustomPaint(
-                  painter: MarkPainter(colors?.brand ?? accent.onBrand),
-                ),
-              ),
-            SizedBox(width: 8),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  'PASS PACE',
-                  style: TextStyle(
-                    color: colors?.text ?? (light ? Colors.white : ink),
-                    fontSize: 19,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -.9,
-                  ),
+  Widget build(BuildContext context) =>
+      Image.asset(asset, width: size, height: size, excludeFromSemantics: true);
+}
+
+class Brand extends StatelessWidget {
+  const Brand({super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: '패스페이스',
+    child: ExcludeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const PaceMark(size: 28),
+          const SizedBox(width: 8),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'PASS PACE',
+                style: TextStyle(
+                  color: PaceColors.maybeOf(context)?.text ?? ink,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -.9,
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
-    );
-  }
-}
-
-class MarkPainter extends CustomPainter {
-  final Color color;
-  MarkPainter(this.color);
-  @override
-  void paint(Canvas c, Size s) {
-    c.scale(s.width / 30, s.height / 30);
-    final p = Paint()..color = color;
-    c.drawPath(
-      Path()
-        ..moveTo(6, 21)
-        ..lineTo(13.2, 8)
-        ..lineTo(17.5, 8)
-        ..lineTo(10.3, 21)
-        ..close(),
-      p,
-    );
-    c.drawPath(
-      Path()
-        ..moveTo(12.5, 21)
-        ..lineTo(19.7, 8)
-        ..lineTo(24, 8)
-        ..lineTo(16.8, 21)
-        ..close(),
-      p,
-    );
-  }
-
-  @override
-  bool shouldRepaint(MarkPainter old) => old.color != color;
+    ),
+  );
 }
 
 class _Tracks extends CustomPainter {
@@ -1173,41 +1176,55 @@ class StickyActions extends StatelessWidget {
 class StepHeader extends StatelessWidget {
   final int current;
   final List<String> labels;
-  const StepHeader({super.key, required this.current, required this.labels});
+  final Widget? status;
+  const StepHeader({
+    super.key,
+    required this.current,
+    required this.labels,
+    this.status,
+  });
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Row(
-        children: List.generate(
-          labels.length,
-          (i) => Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(right: i == labels.length - 1 ? 0 : 6),
-              child: Container(
-                height: 4,
-                decoration: BoxDecoration(
-                  color: i <= current
-                      ? PaceColors.of(context).goalRingFill
-                      : line,
-                  borderRadius: BorderRadius.circular(4),
+  Widget build(BuildContext context) {
+    final label = Text(
+      '${current + 1} / ${labels.length}  ·  ${labels[current]}',
+      style: TextStyle(color: blue, fontWeight: FontWeight.w700, fontSize: 13),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: List.generate(
+            labels.length,
+            (i) => Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(right: i == labels.length - 1 ? 0 : 6),
+                child: Container(
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: i <= current
+                        ? PaceColors.of(context).goalRingFill
+                        : line,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
               ),
             ),
           ),
         ),
-      ),
-      const SizedBox(height: 12),
-      Text(
-        '${current + 1} / ${labels.length}  ·  ${labels[current]}',
-        style: TextStyle(
-          color: blue,
-          fontWeight: FontWeight.w700,
-          fontSize: 13,
-        ),
-      ),
-    ],
-  );
+        const SizedBox(height: 12),
+        if (status == null)
+          label
+        else
+          Row(
+            children: [
+              Expanded(child: label),
+              const SizedBox(width: 8),
+              Flexible(child: status!),
+            ],
+          ),
+      ],
+    );
+  }
 }
 
 class Entrance extends StatelessWidget {

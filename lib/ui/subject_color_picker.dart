@@ -136,6 +136,7 @@ Future<SubjectColorChoice?> showSubjectColorPicker(
   required Color automatic,
 }) {
   final currentColor = selected.color ?? automatic;
+  final colors = PaceColors.of(context);
   final automaticIsNamed = SubjectColorChoice.values.any(
     (choice) => choice.color == automatic,
   );
@@ -157,19 +158,80 @@ Future<SubjectColorChoice?> showSubjectColorPicker(
             PageTitle('과목 색상'),
             const SizedBox(height: 4),
             HelpText(subject),
+            const SizedBox(height: 12),
+            Builder(
+              builder: (context) {
+                final colors = PaceColors.of(context);
+                final tint = Color.alphaBlend(
+                  currentColor.withValues(alpha: .16),
+                  colors.surfaceSecondary,
+                );
+                return Pane(
+                  padding: 12,
+                  color: colors.surfaceSecondary,
+                  child: Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: 32,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: tint,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.auto_stories_outlined,
+                            size: 16,
+                            color:
+                                colors.graphicOutline(currentColor, tint) ??
+                                currentColor,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            HelpText('현재 적용 색상'),
+                            const SizedBox(height: 6),
+                            Container(
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: currentColor,
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: 8),
             for (final choice in choices)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                leading: Icon(
-                  Icons.circle,
-                  size: 18,
-                  color: choice.color ?? automatic,
+                leading: SizedBox.square(
+                  dimension: 36,
+                  child: Center(
+                    child: SubjectColorDot(choice.color ?? automatic, size: 17),
+                  ),
+                ),
+                selectedColor: colors.actionText,
+                textColor: colors.text,
+                selectedTileColor: Color.alphaBlend(
+                  colors.brand.withValues(alpha: .22),
+                  colors.surface,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 title: Text(choice.labelFor(automatic)),
                 selected: (choice.color ?? automatic) == currentColor,
                 trailing: (choice.color ?? automatic) == currentColor
-                    ? const Icon(Icons.check_rounded)
+                    ? Icon(Icons.check_rounded, color: colors.actionText)
                     : null,
                 onTap: () => Navigator.pop(
                   sheetContext,

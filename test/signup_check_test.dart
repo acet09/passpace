@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:passpace_mobile/data/session.dart';
 import 'package:passpace_mobile/main.dart';
+import 'package:passpace_mobile/ui/design.dart';
+import 'package:passpace_mobile/ui/pace_colors.dart';
 
 class _Store implements SessionStore {
   @override
@@ -31,7 +33,7 @@ Future<void> _openSignup(WidgetTester t, http.Client client) async {
   await session.restore();
   await t.pumpWidget(PassPaceApp(session));
   await t.pumpAndSettle();
-  final signup = find.widgetWithText(OutlinedButton, '회원가입');
+  final signup = find.byKey(const ValueKey('auth-signup-link'));
   await t.ensureVisible(signup);
   await t.tap(signup);
   await t.pumpAndSettle();
@@ -40,6 +42,59 @@ Future<void> _openSignup(WidgetTester t, http.Client client) async {
 Finder _field(String label) => find.widgetWithText(TextFormField, label);
 
 void main() {
+  testWidgets('다크 회원가입의 오류와 확인 완료 안내가 읽힌다', (t) async {
+    darkMode.value = true;
+    addTearDown(() => darkMode.value = false);
+    final client = MockClient(
+      (request) async => switch (request.url.path) {
+        '/auth/check-id' => _ok({
+          'available': false,
+          'message': '이미 사용 중인 아이디입니다.',
+        }),
+        '/auth/email/send-code' => _ok({
+          'required': false,
+          'resendAfterSeconds': 0,
+        }),
+        _ => throw StateError(request.url.path),
+      },
+    );
+    addTearDown(client.close);
+    await _openSignup(t, client);
+
+    Color displayedColor(String text) {
+      final richText = find.descendant(
+        of: find.text(text),
+        matching: find.byType(RichText),
+      );
+      return t.widget<RichText>(richText).text.style!.color!;
+    }
+
+    final id = _field('아이디');
+    await t.enterText(id, 'sample_taken');
+    await t.tap(
+      find.descendant(
+        of: id,
+        matching: find.widgetWithText(TextButton, '중복 확인'),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(displayedColor('이미 사용 중인 아이디입니다.'), PaceColors.dark.error);
+
+    await t.enterText(_field('비밀번호'), 'pass1234');
+    await t.enterText(_field('비밀번호 확인'), 'pass1234');
+    await t.pumpAndSettle();
+    expect(displayedColor('✓ 비밀번호가 일치해요'), PaceColors.dark.success);
+
+    await t.enterText(_field('이메일'), 'sample@example.invalid');
+    final send = find.widgetWithText(TextButton, '코드 받기');
+    await t.ensureVisible(send);
+    await t.tap(send);
+    await t.pumpAndSettle();
+    final verified = find.widgetWithText(TextButton, '인증됨');
+    expect(t.widget<TextButton>(verified).onPressed, isNull);
+    expect(displayedColor('인증됨'), PaceColors.dark.textSecondary);
+  });
+
   testWidgets('비밀번호 확인은 입력하는 동안 일치 여부를 보여 준다', (t) async {
     final client = MockClient(
       (_) async => throw StateError('입력만으로는 요청하지 않습니다.'),
@@ -152,24 +207,52 @@ void main() {
     Map<String, dynamic>? signupBody;
     final sentTo = <String>[];
     final client = MockClient((r) async {
-      final body = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body) as Map<String, dynamic>;
+      final body = r.body.isEmpty
+          ? <String, dynamic>{}
+          : jsonDecode(r.body) as Map<String, dynamic>;
       switch (r.url.path) {
         case '/auth/email/send-code':
           sentTo.add(body['email'] as String);
-          return _ok({'email': body['email'], 'required': true, 'expiresInSeconds': 300, 'resendAfterSeconds': 60});
+          return _ok({
+            'email': body['email'],
+            'required': true,
+            'expiresInSeconds': 300,
+            'resendAfterSeconds': 60,
+          });
         case '/auth/email/verify':
           if (body['code'] != '123456') {
             return http.Response(
-              jsonEncode({'status': 'FAIL', 'code': 400, 'data': {'code': 'EMAIL_CODE_MISMATCH', 'ko': '인증코드가 맞지 않습니다.', 'detail': '인증코드가 맞지 않습니다. 남은 시도 4회'}}),
+              jsonEncode({
+                'status': 'FAIL',
+                'code': 400,
+                'data': {
+                  'code': 'EMAIL_CODE_MISMATCH',
+                  'ko': '인증코드가 맞지 않습니다.',
+                  'detail': '인증코드가 맞지 않습니다. 남은 시도 4회',
+                },
+              }),
               400,
               headers: {'content-type': 'application/json; charset=utf-8'},
             );
           }
-          return _ok({'email': body['email'], 'verified': true, 'emailVerifyToken': 'tok-1', 'expiresInSeconds': 1800});
+          return _ok({
+            'email': body['email'],
+            'verified': true,
+            'emailVerifyToken': 'tok-1',
+            'expiresInSeconds': 1800,
+          });
         case '/auth/check-id':
-          return _ok({'loginId': 'kim_01', 'available': true, 'message': '사용할 수 있는 아이디입니다.'});
+          return _ok({
+            'loginId': 'kim_01',
+            'available': true,
+            'message': '사용할 수 있는 아이디입니다.',
+          });
         case '/auth/check-nickname':
-          return _ok({'nickname': '김패스', 'available': true, 'message': '사용할 수 있는 닉네임입니다.'});
+          return _ok({
+            'nickname': '김패스',
+            'available': true,
+            'message': '사용할 수 있는 닉네임입니다.',
+          });
         case '/auth/signup':
           signupBody = body;
           return _ok({'userId': 1});
@@ -182,7 +265,10 @@ void main() {
     final email = _field('이메일');
     await t.enterText(email, 'kim@example.com');
     await t.pump();
-    final getCode = find.descendant(of: email, matching: find.widgetWithText(TextButton, '코드 받기'));
+    final getCode = find.descendant(
+      of: email,
+      matching: find.widgetWithText(TextButton, '코드 받기'),
+    );
     await t.ensureVisible(getCode);
     await t.tap(getCode);
     await t.pump();
@@ -207,14 +293,24 @@ void main() {
     final code = find.widgetWithText(TextField, '인증코드 6자리');
     await t.ensureVisible(code);
     await t.enterText(code, '000000');
-    await t.tap(find.descendant(of: code, matching: find.widgetWithText(TextButton, '확인')));
+    await t.tap(
+      find.descendant(
+        of: code,
+        matching: find.widgetWithText(TextButton, '확인'),
+      ),
+    );
     await t.pump();
     await t.pump();
     expect(find.text('인증코드가 맞지 않습니다. 남은 시도 4회'), findsOneWidget);
 
     // 맞는 코드 → 인증 완료, 코드 칸이 사라진다
     await t.enterText(code, '123456');
-    await t.tap(find.descendant(of: code, matching: find.widgetWithText(TextButton, '확인')));
+    await t.tap(
+      find.descendant(
+        of: code,
+        matching: find.widgetWithText(TextButton, '확인'),
+      ),
+    );
     await t.pump();
     await t.pump();
     expect(find.text('✓ 이메일 인증을 완료했어요.'), findsOneWidget);
@@ -237,7 +333,12 @@ void main() {
   testWidgets('인증이 꺼진 서버면 코드 받기만으로 통과한다', (t) async {
     final client = MockClient((r) async {
       if (r.url.path == '/auth/email/send-code') {
-        return _ok({'email': 'kim@example.com', 'required': false, 'expiresInSeconds': 0, 'resendAfterSeconds': 0});
+        return _ok({
+          'email': 'kim@example.com',
+          'required': false,
+          'expiresInSeconds': 0,
+          'resendAfterSeconds': 0,
+        });
       }
       throw StateError('예상하지 않은 요청: ${r.url.path}');
     });
@@ -246,7 +347,10 @@ void main() {
     final email = _field('이메일');
     await t.enterText(email, 'kim@example.com');
     await t.pump();
-    final getCode = find.descendant(of: email, matching: find.widgetWithText(TextButton, '코드 받기'));
+    final getCode = find.descendant(
+      of: email,
+      matching: find.widgetWithText(TextButton, '코드 받기'),
+    );
     await t.ensureVisible(getCode);
     await t.tap(getCode);
     await t.pumpAndSettle();

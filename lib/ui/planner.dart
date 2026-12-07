@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../data/api.dart';
 import '../data/models.dart';
 import '../data/plan_draft.dart';
+import '../data/subject_colors.dart';
 import 'goal.dart';
 import 'plan_preview.dart';
 import 'cert_info.dart';
@@ -14,6 +15,7 @@ import 'design.dart';
 class PlannerScreen extends StatelessWidget {
   final PassApi api;
   final PlanDraftRepository draftRepository;
+  final SubjectColorPreferences? subjectColors;
   final ValueChanged<Future<GoalData>>? onDefaultsChanged;
 
   /// [12-02] 자격증 정보 화면에서 넘어온 경우: 이 자격증의 시험을 미리 골라 둔다.
@@ -24,6 +26,7 @@ class PlannerScreen extends StatelessWidget {
     required this.draftRepository,
     this.onDefaultsChanged,
     this.initialCertId,
+    this.subjectColors,
   });
   Future<_PlannerSetup> _load() async {
     String? goalError, draftError;
@@ -71,6 +74,7 @@ class PlannerScreen extends StatelessWidget {
           draftRepository,
           onDefaultsChanged,
           initialCertId: initialCertId,
+          subjectColors: subjectColors,
         ),
       ),
     ),
@@ -98,12 +102,14 @@ class _PlanForm extends StatefulWidget {
   final ValueChanged<Future<GoalData>>? onDefaultsChanged;
   Catalog get catalog => setup.catalog;
   final int? initialCertId;
+  final SubjectColorPreferences? subjectColors;
   _PlanForm(
     this.api,
     this.setup,
     this.repository,
     this.onDefaultsChanged, {
     this.initialCertId,
+    this.subjectColors,
   });
   @override
   State<_PlanForm> createState() => _PlanFormState();
@@ -133,6 +139,7 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
       ),
   };
   final scroll = ScrollController();
+  final examSearch = TextEditingController();
   int step = 0;
   bool busy = false;
   bool defaultsBusy = false;
@@ -144,15 +151,11 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
   String? storageError, restoreNote;
   bool _tracking = false, _dirty = false, _completed = false, _leaving = false;
   int _revision = 0, _savedRevision = 0;
-  Timer? _saveTimer;
+  Timer? _saveTimer, _noteTimer;
   @override
   void initState() {
     super.initState();
     _tracking = pendingDraft == null && draftProblem == null;
-    if (widget.setup.goal?.minutes != null ||
-        drafts.values.any((d) => d.familiarity.isNotEmpty)) {
-      restoreNote = '저장한 기본값을 미리 채웠어요.';
-    }
     // 자격증 정보에서 넘어왔으면 그 자격증의 첫 시험(필기)을 골라 둔다.
     final chosen = widget.initialCertId;
     if (chosen != null) {
@@ -175,6 +178,16 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
     _saveTimer = Timer(Duration(milliseconds: 250), () {
       _flush();
     });
+  }
+
+  void _showNote(String message, {bool temporary = true}) {
+    _noteTimer?.cancel();
+    setState(() => restoreNote = message);
+    if (temporary) {
+      _noteTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted) setState(() => restoreNote = null);
+      });
+    }
   }
 
   void _edit(VoidCallback action) {
@@ -317,9 +330,12 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
         ..addAll(draft.weekdayInputs ?? {});
       pendingDraft = null;
       _tracking = true;
-      restoreNote = ['기기에 저장한 초안을 복원했어요.', ...notes.toSet()].join(' ');
     });
     _changed();
+    _showNote(
+      ['초안을 복원했어요.', ...notes.toSet()].join(' '),
+      temporary: notes.isEmpty,
+    );
   }
 
   Future<void> _openDefaults() async {
@@ -364,7 +380,7 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
           MaterialPageRoute(builder: (_) => GoalScreen(widget.api)),
         );
         if (!mounted || saved != true) return;
-        setState(() => restoreNote = '기본값을 저장했어요. 현재 입력은 그대로예요.');
+        _showNote('기본값을 저장했어요. 현재 입력은 그대로예요.');
       }
       await _reloadProfile(afterEditing: editing);
     } finally {
@@ -405,10 +421,10 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
       setState(() {
         profile = goal;
         profileNote = null;
-        restoreNote = '저장한 기본값을 적용했어요.';
         _tracking = true;
       });
       _changed();
+      _showNote('저장한 기본값을 적용했어요.');
     } catch (_) {
       if (mounted) {
         setState(() => profileNote = '기존 값을 불러오지 못했어요. 입력한 내용은 보관하고 있어요.');
@@ -435,11 +451,13 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _saveTimer?.cancel();
+    _noteTimer?.cancel();
     minutes.removeListener(_changed);
     if (_dirty && !_completed && !_leaving && _tracking) {
       unawaited(widget.repository.save(_snapshot()).catchError((Object _) {}));
     }
     minutes.dispose();
+    examSearch.dispose();
     scroll.dispose();
     super.dispose();
   }
@@ -515,9 +533,11 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
 
   void move(int value) {
     FocusScope.of(context).unfocus();
+    _noteTimer?.cancel();
     _edit(() {
       step = value;
       error = null;
+      restoreNote = null;
     });
     if (scroll.hasClients) scroll.jumpTo(0);
   }
@@ -556,6 +576,7 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
             results[0] as Preview,
             results[1] as SavedPlan?,
             _committed,
+            subjectColors: widget.subjectColors,
           ),
         ),
       );
@@ -605,7 +626,7 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
         contentPadding: EdgeInsets.zero,
         onTap: busy || defaultsBusy ? null : _openDefaults,
         title: Text(
-          defaultsBusy ? '기본값을 확인하는 중…' : '새 계획 기본값',
+          defaultsBusy ? '기본값을 확인하는 중…' : '기본 학습 설정',
           style: TextStyle(color: blue, fontWeight: FontWeight.w600),
         ),
         trailing: Icon(Icons.chevron_right_rounded),
@@ -613,7 +634,7 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
       Divider(),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
-        title: Text('요일마다 시간 다르게'),
+        title: const Text('요일별 학습시간 설정'),
         value: byWeekday,
         onChanged: (value) {
           FocusScope.of(context).unfocus();
@@ -650,7 +671,13 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
           children: [
             for (final n in [60, 90, 120, 180])
               ChoiceChip(
-                label: Text(durationLabel(n)),
+                label: Text(
+                  durationLabel(n),
+                  style: athleticChipText(
+                    context,
+                    selected: minutes.text == n.toString(),
+                  ),
+                ),
                 selected: minutes.text == n.toString(),
                 onSelected: (_) => setState(() => minutes.text = n.toString()),
               ),
@@ -663,7 +690,10 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
         children: List.generate(
           7,
           (i) => FilterChip(
-            label: Text(weekdays[i]),
+            label: Text(
+              weekdays[i],
+              style: athleticChipText(context, selected: days.contains(i + 1)),
+            ),
             showCheckmark: false,
             selected: days.contains(i + 1),
             onSelected: (v) => _edit(() {
@@ -757,103 +787,129 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
       ),
     ],
   );
-  Widget examStep() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Heading('준비할 시험'),
-      HelpText('여러 자격증을 함께 선택할 수 있어요.\n시험별 학습 시작일과 목표일을 정해 주세요.'),
-      SizedBox(height: 16),
-      for (final exam in widget.catalog.exams)
-        Padding(
-          padding: EdgeInsets.only(bottom: 12),
-          child: Pane(
-            padding: 16,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    ExamIcon(exam.name),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          exam.name,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                          ),
-                        ),
-                        subtitle: exam.temporary
-                            ? Text('임시 과목 목록', style: TextStyle(fontSize: 12))
-                            : null,
-                        value: drafts[exam.key]!.selected,
-                        onChanged: (v) =>
-                            _edit(() => drafts[exam.key]!.selected = v == true),
-                      ),
-                    ),
-                    // [11-26] 자격증 정보 요약 시트
-                    if (exam.certId != null)
-                      IconButton(
-                        tooltip: '${exam.name} 정보',
-                        onPressed: () => showCertInfoSheet(
-                          context,
-                          widget.api,
-                          exam.certId!,
-                        ),
-                        icon: Icon(Icons.info_outline_rounded, size: 20),
-                      ),
-                  ],
-                ),
-                if (drafts[exam.key]!.selected) ...[
-                  SizedBox(height: 13),
-                  DateField(
-                    '학습 시작일',
-                    drafts[exam.key]!.start,
-                    () => date(drafts[exam.key]!, true),
-                  ),
-                  FieldGap(),
-                  DateField(
-                    '목표 시험일',
-                    drafts[exam.key]!.end,
-                    () => date(drafts[exam.key]!, false),
-                  ),
-                  if (_usable(profile?.examDate) != null)
-                    TextButton.icon(
-                      onPressed: () {
-                        final value = profile!.examDate!;
-                        if (!drafts[exam.key]!.start.isBefore(value)) {
-                          setState(
-                            () => error = '저장한 목표일보다 이른 학습 시작일을 선택해 주세요.',
-                          );
-                          return;
-                        }
-                        _edit(() => drafts[exam.key]!.end = value);
-                      },
-                      icon: Icon(Icons.flag_outlined, size: 16),
-                      label: Text(
-                        '저장한 목표일 사용 · ${shortDay(profile!.examDate!)}',
-                      ),
-                    ),
-                  if ((exam.scheduleNote ?? '').isNotEmpty)
-                    Padding(
-                      padding: EdgeInsets.only(top: 10),
-                      child: HelpText(exam.scheduleNote!),
-                    ),
-                ],
-              ],
-            ),
+  Widget examStep() {
+    final exams = widget.catalog.exams;
+    final query = normalizedCertificateName(examSearch.text);
+    final shown = exams
+        .where((exam) => normalizedCertificateName(exam.name).contains(query))
+        .toList();
+    final chosen = selected.toList();
+    final hiddenSelections = chosen.where((exam) => !shown.contains(exam));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Heading('준비할 시험'),
+        HelpText('여러 자격증을 함께 선택할 수 있어요.\n시험별 학습 시작일과 목표일을 정해 주세요.'),
+        const SizedBox(height: 16),
+        if (exams.isNotEmpty) ...[
+          CertificateSearchField(
+            fieldKey: const ValueKey('planner-exam-search'),
+            controller: examSearch,
+            onChanged: (_) => setState(() {}),
           ),
-        ),
-      if (widget.catalog.exams.isEmpty)
-        EmptyPanel(
-          Icons.search_off_rounded,
-          '선택할 수 있는 시험이 없어요',
-          '시험 정보를 준비한 뒤 다시 확인해 주세요.',
-        ),
-    ],
+          const SizedBox(height: 8),
+          Semantics(
+            liveRegion: true,
+            child: HelpText('선택한 시험 ${chosen.length}개'),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (exams.isEmpty)
+          EmptyPanel(
+            Icons.search_off_rounded,
+            '선택할 수 있는 시험이 없어요',
+            '시험 정보를 준비한 뒤 다시 확인해 주세요.',
+          )
+        else if (shown.isEmpty)
+          EmptyPanel(
+            Icons.search_off_rounded,
+            '검색 결과가 없어요',
+            '다른 자격증 이름으로 검색해 보세요.',
+          ),
+        for (final exam in shown) _examCard(exam),
+        if (hiddenSelections.isNotEmpty) ...[
+          Heading('선택해 둔 시험'),
+          for (final exam in hiddenSelections) _examCard(exam),
+        ],
+      ],
+    );
+  }
+
+  Widget _examCard(CatalogExam exam) => Padding(
+    key: ValueKey('exam-card-${exam.key}'),
+    padding: EdgeInsets.only(bottom: 12),
+    child: Pane(
+      padding: 16,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              ExamIcon(exam.name),
+              SizedBox(width: 10),
+              Expanded(
+                child: CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    exam.name,
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+                  subtitle: exam.temporary
+                      ? Text('임시 과목 목록', style: TextStyle(fontSize: 12))
+                      : null,
+                  value: drafts[exam.key]!.selected,
+                  onChanged: (v) =>
+                      _edit(() => drafts[exam.key]!.selected = v == true),
+                ),
+              ),
+              // [11-26] 자격증 정보 요약 시트
+              if (exam.certId != null)
+                IconButton(
+                  tooltip: '${exam.name} 정보',
+                  onPressed: () =>
+                      showCertInfoSheet(context, widget.api, exam.certId!),
+                  icon: Icon(Icons.info_outline_rounded, size: 20),
+                ),
+            ],
+          ),
+          if (drafts[exam.key]!.selected) ...[
+            SizedBox(height: 13),
+            DateField(
+              '학습 시작일',
+              drafts[exam.key]!.start,
+              () => date(drafts[exam.key]!, true),
+            ),
+            FieldGap(),
+            DateField(
+              '목표 시험일',
+              drafts[exam.key]!.end,
+              () => date(drafts[exam.key]!, false),
+            ),
+            if (_usable(profile?.examDate) != null)
+              TextButton.icon(
+                onPressed: () {
+                  final value = profile!.examDate!;
+                  if (!drafts[exam.key]!.start.isBefore(value)) {
+                    setState(() => error = '저장한 목표일보다 이른 학습 시작일을 선택해 주세요.');
+                    return;
+                  }
+                  _edit(() => drafts[exam.key]!.end = value);
+                },
+                icon: Icon(Icons.flag_outlined, size: 16),
+                label: Text('저장한 목표일 사용 · ${shortDay(profile!.examDate!)}'),
+              ),
+            if ((exam.scheduleNote ?? '').isNotEmpty)
+              Padding(
+                padding: EdgeInsets.only(top: 10),
+                child: HelpText(exam.scheduleNote!),
+              ),
+          ],
+        ],
+      ),
+    ),
   );
+
   Widget familiarityStep() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -898,7 +954,15 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
                     children: List.generate(
                       3,
                       (i) => ChoiceChip(
-                        label: Text(levels[i]),
+                        label: Text(
+                          levels[i],
+                          style: athleticChipText(
+                            context,
+                            selected:
+                                drafts[exam.key]!.familiarity[s['name']] ==
+                                i + 1,
+                          ),
+                        ),
                         selected:
                             drafts[exam.key]!.familiarity[s['name']] == i + 1,
                         onSelected: (_) => _edit(
@@ -968,17 +1032,17 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
                     children: [
                       StepHeader(
                         current: step,
-                        labels: ['시간과 요일', '목표 시험', '과목 이해도'],
+                        labels: const ['시간과 요일', '목표 시험', '과목 이해도'],
+                        status: _dirty && storageError == null
+                            ? Text(
+                                _savedRevision < _revision
+                                    ? '초안 저장 중…'
+                                    : '초안 저장됨',
+                                textAlign: TextAlign.end,
+                                style: TextStyle(color: muted, fontSize: 12),
+                              )
+                            : null,
                       ),
-                      if (_dirty)
-                        Padding(
-                          padding: EdgeInsets.only(top: 10),
-                          child: HelpText(
-                            _savedRevision < _revision
-                                ? '초안 저장 중…'
-                                : '이 기기에 초안 저장됨',
-                          ),
-                        ),
                       if (restoreNote != null)
                         Padding(
                           padding: EdgeInsets.only(top: 12),

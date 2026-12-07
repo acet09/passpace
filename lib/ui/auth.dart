@@ -13,6 +13,7 @@ import 'auth_intro.dart';
 import '../main.dart' show setDarkMode;
 import 'design.dart';
 import 'profile_edit.dart';
+import 'pace_colors.dart';
 
 bool _validateAndReveal(FormState form) {
   final invalid = form.validateGranularly();
@@ -81,131 +82,252 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: ScrollBody(
-        children: [
-          if (MediaQuery.viewInsetsOf(context).bottom == 0) ...[
-            Align(alignment: Alignment.centerLeft, child: Brand()),
-            SizedBox(height: 8),
-          ],
-          SizedBox(height: 12),
-          PageTitle('계정 로그인'),
-          SizedBox(height: 18),
-          if (success != null)
-            Semantics(
-              liveRegion: true,
-              child: Padding(
-                padding: EdgeInsets.only(bottom: 14),
-                child: Pane(
-                  color: (pal.dark ? Color(0xff13261f) : Color(0xffeaf6f0)),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.check_circle_outline_rounded,
-                        color: green,
-                        size: 22,
-                      ),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          success!,
-                          style: TextStyle(
-                            color: green,
-                            fontSize: 13,
-                            height: 1.5,
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).brightness == Brightness.dark
+        ? PaceColors.dark
+        : PaceColors.homeLight;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    return Scaffold(
+      backgroundColor: colors.canvas,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, viewport) {
+            final topSpace = (viewport.maxHeight * .135).clamp(24.0, 112.0);
+            return SingleChildScrollView(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: 432,
+                    minHeight: viewport.maxHeight,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      26,
+                      keyboardOpen ? 18 : topSpace,
+                      26,
+                      8,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (!keyboardOpen) ...[
+                              const Center(child: PaceMark(size: 64)),
+                              const SizedBox(height: 15),
+                              Text(
+                                'PASS PACE',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: colors.text,
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -.8,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              AuthIntro(color: colors.textSecondary),
+                              const SizedBox(height: 32),
+                            ],
+                            Semantics(
+                              header: true,
+                              child: Text(
+                                '로그인',
+                                style: TextStyle(
+                                  color: colors.text,
+                                  fontSize: 23,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            if (success != null)
+                              Semantics(
+                                liveRegion: true,
+                                child: Padding(
+                                  padding: EdgeInsets.only(bottom: 14),
+                                  child: Pane(
+                                    color: (pal.dark
+                                        ? Color(0xff13261f)
+                                        : Color(0xffeaf6f0)),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.check_circle_outline_rounded,
+                                          color: green,
+                                          size: 22,
+                                        ),
+                                        SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            success!,
+                                            style: TextStyle(
+                                              color: green,
+                                              fontSize: 13,
+                                              height: 1.5,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (widget.session.notice != null)
+                              AlertText(widget.session.notice!),
+                            if (widget.session.withdrawalCleanupRequired)
+                              OutlinedButton(
+                                onPressed: widget.session.withdrawing
+                                    ? null
+                                    : widget.session.retryWithdrawalCleanup,
+                                child: Text('기기 정보 정리 다시 시도'),
+                              ),
+                            Form(
+                              key: form,
+                              child: AutofillGroup(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    _label('아이디', colors),
+                                    Semantics(
+                                      label: '아이디',
+                                      child: TextFormField(
+                                        controller: id,
+                                        enabled: !busy,
+                                        autofillHints: const [
+                                          AutofillHints.username,
+                                        ],
+                                        autocorrect: false,
+                                        textInputAction: TextInputAction.next,
+                                        decoration: _input(context),
+                                        validator: (v) =>
+                                            (v ?? '').trim().isEmpty
+                                            ? '아이디를 입력해 주세요.'
+                                            : null,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _label('비밀번호', colors),
+                                    Semantics(
+                                      label: '비밀번호',
+                                      child: TextFormField(
+                                        controller: password,
+                                        enabled: !busy,
+                                        autofillHints: const [
+                                          AutofillHints.password,
+                                        ],
+                                        obscureText: hidden,
+                                        textInputAction: TextInputAction.done,
+                                        onFieldSubmitted: (_) => enter(),
+                                        decoration: _input(context).copyWith(
+                                          suffixIcon: IconButton(
+                                            tooltip: hidden
+                                                ? '비밀번호 보기'
+                                                : '비밀번호 숨기기',
+                                            onPressed: busy
+                                                ? null
+                                                : () => setState(
+                                                    () => hidden = !hidden,
+                                                  ),
+                                            icon: Icon(
+                                              hidden
+                                                  ? Icons.visibility_outlined
+                                                  : Icons
+                                                        .visibility_off_outlined,
+                                              size: 21,
+                                            ),
+                                          ),
+                                        ),
+                                        validator: (v) => (v ?? '').isEmpty
+                                            ? '비밀번호를 입력해 주세요.'
+                                            : null,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (error != null) AlertText(error!),
+                            const SizedBox(height: 24),
+                            PrimaryAction('로그인', enter, busy: busy),
+                            const SizedBox(height: 18),
+                            Text(
+                              '아직 계정이 없으신가요?',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontSize: 14,
+                              ),
+                            ),
+                            Center(
+                              child: TextButton(
+                                key: const ValueKey('auth-signup-link'),
+                                onPressed: busy ? null : register,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: colors.actionText,
+                                ),
+                                child: const Text('회원가입'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 16),
+                          child: Center(
+                            child: TextButton.icon(
+                              onPressed: busy
+                                  ? null
+                                  : () =>
+                                        showConnection(context, widget.session),
+                              icon: const Icon(Icons.tune_rounded, size: 15),
+                              label: const Text('서버 연결 설정'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: colors.textSecondary,
+                                textStyle: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          if (widget.session.notice != null) AlertText(widget.session.notice!),
-          if (widget.session.withdrawalCleanupRequired)
-            OutlinedButton(
-              onPressed: widget.session.withdrawing
-                  ? null
-                  : widget.session.retryWithdrawalCleanup,
-              child: Text('기기 정보 정리 다시 시도'),
-            ),
-          Form(
-            key: form,
-            child: AutofillGroup(
-              child: Column(
-                children: [
-                  TextFormField(
-                    controller: id,
-                    enabled: !busy,
-                    autofillHints: [AutofillHints.username],
-                    autocorrect: false,
-                    textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(
-                      labelText: '아이디',
-                      prefixIcon: Icon(Icons.person_outline_rounded, size: 21),
-                    ),
-                    validator: (v) =>
-                        (v ?? '').trim().isEmpty ? '아이디를 입력해 주세요.' : null,
-                  ),
-                  SizedBox(height: 13),
-                  TextFormField(
-                    controller: password,
-                    enabled: !busy,
-                    autofillHints: [AutofillHints.password],
-                    obscureText: hidden,
-                    textInputAction: TextInputAction.done,
-                    onFieldSubmitted: (_) => enter(),
-                    decoration: InputDecoration(
-                      labelText: '비밀번호',
-                      prefixIcon: Icon(Icons.lock_outline_rounded, size: 21),
-                      suffixIcon: IconButton(
-                        tooltip: hidden ? '비밀번호 보기' : '비밀번호 숨기기',
-                        onPressed: busy
-                            ? null
-                            : () => setState(() => hidden = !hidden),
-                        icon: Icon(
-                          hidden
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                          size: 21,
-                        ),
-                      ),
-                    ),
-                    validator: (v) =>
-                        (v ?? '').isEmpty ? '비밀번호를 입력해 주세요.' : null,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (error != null) AlertText(error!),
-          SizedBox(height: 21),
-          PrimaryAction('로그인', enter, busy: busy),
-          SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: busy ? null : register,
-            child: Text('회원가입'),
-          ),
-          if (MediaQuery.viewInsetsOf(context).bottom == 0) ...[
-            SizedBox(height: 6),
-            Align(
-              alignment: Alignment.center,
-              child: TextButton.icon(
-                onPressed: busy
-                    ? null
-                    : () => showConnection(context, widget.session),
-                icon: Icon(Icons.tune_rounded, size: 18),
-                label: Text('서버 연결 설정'),
-              ),
-            ),
-            SizedBox(height: 10),
-            AuthIntro(),
-          ],
-        ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _label(String text, PaceColors colors) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: ExcludeSemantics(
+      child: Text(
+        text,
+        style: TextStyle(
+          color: colors.text,
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     ),
   );
+
+  InputDecoration _input(BuildContext context) =>
+      athleticInputDecoration(context).copyWith(
+        constraints: const BoxConstraints(minHeight: 52),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
+      );
 }
 
 class SignupScreen extends StatefulWidget {
@@ -301,7 +423,8 @@ class _SignupScreenState extends State<SignupScreen> {
   Timer? resendTimer;
 
   String get currentEmail => fields[4].text.trim();
-  bool get emailVerified => verifiedEmail != null && verifiedEmail == currentEmail;
+  bool get emailVerified =>
+      verifiedEmail != null && verifiedEmail == currentEmail;
   bool get showCodeField =>
       emailRequired && sentEmail == currentEmail && !emailVerified;
   static final _emailPattern = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
@@ -473,6 +596,8 @@ class _SignupScreenState extends State<SignupScreen> {
             Expanded(
               child: ScrollBody(
                 children: [
+                  Align(alignment: Alignment.centerLeft, child: Brand()),
+                  const SizedBox(height: 20),
                   Form(
                     key: form,
                     child: AutofillGroup(
@@ -505,7 +630,7 @@ class _SignupScreenState extends State<SignupScreen> {
                                 [AutofillHints.nickname],
                                 [AutofillHints.email],
                               ][i],
-                              decoration: InputDecoration(
+                              decoration: athleticInputDecoration(context).copyWith(
                                 labelText: label,
                                 helperText: i == 0
                                     ? (checkedId == fields[0].text.trim() &&
@@ -527,19 +652,23 @@ class _SignupScreenState extends State<SignupScreen> {
                                   0
                                       when checkedId == fields[0].text.trim() &&
                                           idMessage != null =>
-                                    _checkStyle(idAvailable),
+                                    _checkStyle(context, idAvailable),
                                   2 when passwordMatches == true => _checkStyle(
+                                    context,
                                     true,
                                   ),
                                   3 when nickChecked => _checkStyle(
+                                    context,
                                     nickAvailable,
                                   ),
                                   // 보냈다는 안내는 기본색, 인증 완료는 초록, 오류는 빨강
                                   4
                                       when sentEmail == currentEmail &&
                                           emailMessage != null &&
-                                          !emailMessage!.startsWith('인증코드를 보냈') =>
-                                    _checkStyle(emailVerified),
+                                          !emailMessage!.startsWith(
+                                            '인증코드를 보냈',
+                                          ) =>
+                                    _checkStyle(context, emailVerified),
                                   _ => null,
                                 },
                                 suffixIcon: i == 0
@@ -604,9 +733,7 @@ class _SignupScreenState extends State<SignupScreen> {
                                     : null,
                               ),
                               // [12-05 용성] 입력할 때마다 일치·중복 확인 안내를 다시 그린다
-                              onChanged: i == 0
-                                  ? null
-                                  : (_) => setState(() {}),
+                              onChanged: i == 0 ? null : (_) => setState(() {}),
                               // [12-05 용성] 비밀번호 확인·닉네임 칸은 한 번 입력한 뒤부터 매번 다시 검사한다
                               // → 불일치·사용 중 안내가 바로 뜨고, 고치면 바로 사라진다
                               autovalidateMode: i == 2 || i == 3
@@ -622,17 +749,20 @@ class _SignupScreenState extends State<SignupScreen> {
                                 enabled: !busy && !verifyingCode,
                                 keyboardType: TextInputType.number,
                                 maxLength: 6,
-                                decoration: InputDecoration(
-                                  labelText: '인증코드 6자리',
-                                  counterText: '',
-                                  errorText: codeError,
-                                  suffixIcon: TextButton(
-                                    onPressed: busy || verifyingCode
-                                        ? null
-                                        : verifyCode,
-                                    child: Text(verifyingCode ? '확인 중' : '확인'),
-                                  ),
-                                ),
+                                decoration: athleticInputDecoration(context)
+                                    .copyWith(
+                                      labelText: '인증코드 6자리',
+                                      counterText: '',
+                                      errorText: codeError,
+                                      suffixIcon: TextButton(
+                                        onPressed: busy || verifyingCode
+                                            ? null
+                                            : verifyCode,
+                                        child: Text(
+                                          verifyingCode ? '확인 중' : '확인',
+                                        ),
+                                      ),
+                                    ),
                                 onSubmitted: (_) => verifyCode(),
                               ),
                               FieldGap(),
@@ -640,7 +770,8 @@ class _SignupScreenState extends State<SignupScreen> {
                           ],
                           DropdownButtonFormField<String>(
                             isExpanded: true,
-                            decoration: InputDecoration(labelText: '전공 구분'),
+                            decoration: athleticInputDecoration(context)
+                                .copyWith(labelText: '전공 구분'),
                             items: majorChoices.entries
                                 .map(
                                   (e) => DropdownMenuItem(
@@ -768,6 +899,9 @@ class ProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = session.user!;
+    final colors = Theme.of(context).brightness == Brightness.dark
+        ? PaceColors.dark
+        : PaceColors.homeLight;
     Future<void> edit() async {
       final ok = await Navigator.push<bool>(
         context,
@@ -784,20 +918,19 @@ class ProfileScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // [12-03] 시안: 아바타 + 이름, 정보 줄, 옅은 보라색 수정 버튼
               Row(
                 children: [
                   Container(
                     width: 50,
                     height: 50,
                     decoration: BoxDecoration(
-                      color: pale,
-                      borderRadius: BorderRadius.circular(16),
+                      color: colors.surfaceSecondary,
+                      borderRadius: BorderRadius.circular(14),
                     ),
                     child: Icon(
                       Icons.person_outline_rounded,
-                      color: blue,
-                      size: 29,
+                      color: colors.actionText,
+                      size: 25,
                     ),
                   ),
                   SizedBox(width: 11),
@@ -820,35 +953,29 @@ class ProfileScreen extends StatelessWidget {
                         SizedBox(height: 2),
                         Text(
                           '회원 정보',
-                          style: TextStyle(color: muted, fontSize: 11),
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 12,
+                          ),
                         ),
                       ],
                     ),
                   ),
                 ],
               ),
-              SizedBox(height: 15),
+              const SizedBox(height: 14),
+              Divider(height: 1, color: colors.divider),
+              const SizedBox(height: 14),
               _InfoRow('아이디', p.id),
               SizedBox(height: 12),
               _InfoRow('이메일', p.email),
               SizedBox(height: 12),
               _InfoRow('전공 구분', p.major),
               SizedBox(height: 12),
-              FilledButton.icon(
+              OutlinedButton.icon(
                 onPressed: edit,
-                style: FilledButton.styleFrom(
-                  backgroundColor: pale,
-                  foregroundColor: blue,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  textStyle: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                icon: Icon(Icons.edit_outlined, size: 16),
-                label: Text('회원정보 수정'),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('회원정보 수정'),
               ),
             ],
           ),
@@ -870,7 +997,10 @@ class ProfileScreen extends StatelessWidget {
                 '다크 모드',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
-              subtitle: Text('어두운 화면으로 봐요', style: TextStyle(fontSize: 11)),
+              subtitle: Text(
+                on ? '현재 다크 모드 사용 중' : '현재 라이트 모드 사용 중',
+                style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              ),
               value: on,
               onChanged: setDarkMode,
             ),
@@ -963,8 +1093,12 @@ class _InfoRow extends StatelessWidget {
   );
 }
 
-/// [12-05 용성] 회원가입 확인 안내 글자색: 통과 초록, 문제 빨강 (아이디 중복 확인과 같은 색).
-TextStyle _checkStyle(bool ok) => TextStyle(
-  color: ok ? Color(0xFF15803D) : Color(0xFFB91C1C),
-  fontWeight: FontWeight.w600,
-);
+/// 가입 확인 텍스트는 다크 모드에서 상태별 대비 색상을 사용한다.
+TextStyle _checkStyle(BuildContext context, bool ok) {
+  final theme = Theme.of(context);
+  final colors = PaceColors.of(context);
+  final color = theme.brightness == Brightness.dark
+      ? (ok ? colors.success : colors.error)
+      : (ok ? const Color(0xFF15803D) : const Color(0xFFB91C1C));
+  return TextStyle(color: color, fontWeight: FontWeight.w600);
+}

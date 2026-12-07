@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../data/api.dart';
-import '../data/models.dart' show StudyTask, durationLabel, isoDay, studiedLabel;
+import '../data/models.dart'
+    show StudyTask, durationLabel, isoDay, studiedLabel;
 import '../data/session.dart';
 import '../data/study_models.dart';
 import 'design.dart';
@@ -50,6 +51,8 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
   bool loading = false, blocked = false;
   int epoch = 0;
   String? error;
+  final search = TextEditingController();
+
   @override
   void initState() {
     super.initState();
@@ -74,6 +77,7 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
   void dispose() {
     epoch++;
     widget.session.removeListener(accountChanged);
+    search.dispose();
     super.dispose();
   }
 
@@ -250,151 +254,238 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('과목 연결')),
-    body: SafeArea(
-      child: blocked
-          ? ScrollBody(children: [AlertText('로그인 상태 변경 · 이전 화면에서 다시 확인 필요')])
-          : WidthLimit(
-              child: ListView.builder(
-                padding: EdgeInsets.fromLTRB(20, 12, 20, 28),
-                itemCount: items.length + 2,
-                itemBuilder: (context, index) {
-                  if (index == 0) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          widget.forTimer ? '학습할 과목 선택' : '공부한 과목 선택',
-                          style: TextStyle(
-                            fontSize: 23,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        SizedBox(height: 10),
-                        HelpText(
-                          widget.assignedOnly
-                              ? '이 날짜에 배정된 분량만 연결 가능 · 다른 분량은 홈의 "다음 분량 미리 하기" 이용'
-                              : '이 날짜에 배정된 과목 먼저 표시 · 배정 시간을 넘긴 만큼은 같은 과목의 다음 분량으로 넘어감',
-                        ),
-                        const SizedBox(height: 16),
-                        if (widget.forTimer)
-                          timerChoice(
-                            context,
-                            title: '자유 학습',
-                            subtitle: '과목 연결 없이 시간 측정',
-                            icon: Icons.timer_outlined,
-                            selected: widget.selectedId == null,
-                          )
-                        else
-                          OutlinedButton(
-                            onPressed: () => select(null),
-                            child: const Text('과목 연결 없음'),
-                          ),
-                        const SizedBox(height: 12),
-                        if (!loading && error == null)
+  Widget build(BuildContext context) {
+    final colors = PaceColors.of(context);
+    final query = search.text.trim().toLowerCase();
+    final visibleItems = widget.forTimer || query.isEmpty
+        ? items
+        : items
+              .where(
+                (item) =>
+                    item.name.toLowerCase().contains(query) ||
+                    (item.certificationName ?? '').toLowerCase().contains(
+                      query,
+                    ),
+              )
+              .toList();
+    return Scaffold(
+      appBar: AppBar(title: Text('과목 연결')),
+      body: SafeArea(
+        child: blocked
+            ? ScrollBody(children: [AlertText('로그인 상태 변경 · 이전 화면에서 다시 확인 필요')])
+            : WidthLimit(
+                child: ListView.builder(
+                  padding: EdgeInsets.fromLTRB(20, 12, 20, 28),
+                  itemCount: visibleItems.length + 2,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
                           Text(
-                            widget.assignedOnly
-                                ? '${items.length}개 분량'
-                                : '${items.length}개 과목',
-                            style: TextStyle(color: muted),
+                            widget.forTimer ? '학습할 과목 선택' : '공부한 과목 선택',
+                            style: TextStyle(
+                              fontSize: 23,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                      ],
-                    );
-                  }
-                  if (index <= items.length) {
-                    final item = items[index - 1];
-                    final color = widget.colorForSubject?.call(item);
-                    if (widget.forTimer) {
-                      return timerChoice(
-                        context,
-                        title: item.name,
-                        subtitle: item.certificationName ?? '',
-                        icon: Icons.auto_stories_outlined,
-                        selected: widget.selectedId == item.id,
-                        color: color,
-                        task: item,
+                          SizedBox(height: 10),
+                          HelpText(
+                            widget.assignedOnly
+                                ? '이 날짜에 배정된 분량만 연결 가능 · 다른 분량은 홈의 "다음 분량 미리 하기" 이용'
+                                : '이 날짜에 배정된 과목 먼저 표시 · 배정 시간을 넘긴 만큼은 같은 과목의 다음 분량으로 넘어감',
+                          ),
+                          const SizedBox(height: 16),
+                          if (widget.forTimer)
+                            timerChoice(
+                              context,
+                              title: '자유 학습',
+                              subtitle: '과목 연결 없이 시간 측정',
+                              icon: Icons.timer_outlined,
+                              selected: widget.selectedId == null,
+                            )
+                          else
+                            ListTile(
+                              minTileHeight: 48,
+                              tileColor: colors.surface,
+                              selectedTileColor: Color.alphaBlend(
+                                colors.brand.withValues(alpha: .22),
+                                colors.surface,
+                              ),
+                              selectedColor: colors.actionText,
+                              textColor: colors.text,
+                              iconColor: colors.textSecondary,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              selected: widget.selectedId == null,
+                              onTap: () => select(null),
+                              leading: const Icon(Icons.link_off_rounded),
+                              title: Text(
+                                '과목 연결 없음',
+                                style: TextStyle(
+                                  color:
+                                      Theme.of(context).brightness ==
+                                              Brightness.dark &&
+                                          widget.selectedId == null
+                                      ? colors.actionText
+                                      : colors.text,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              trailing: widget.selectedId == null
+                                  ? Icon(
+                                      Icons.check_rounded,
+                                      color: colors.actionText,
+                                    )
+                                  : null,
+                            ),
+                          if (!widget.forTimer &&
+                              !loading &&
+                              error == null &&
+                              (items.length > 6 || search.text.isNotEmpty)) ...[
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: search,
+                              textInputAction: TextInputAction.search,
+                              onChanged: (_) => setState(() {}),
+                              decoration: athleticInputDecoration(context)
+                                  .copyWith(
+                                    hintText: '과목 또는 자격증 검색',
+                                    prefixIcon: const Icon(
+                                      Icons.search_rounded,
+                                    ),
+                                    suffixIcon: search.text.isEmpty
+                                        ? null
+                                        : IconButton(
+                                            tooltip: '검색어 지우기',
+                                            icon: const Icon(
+                                              Icons.close_rounded,
+                                            ),
+                                            onPressed: () =>
+                                                setState(search.clear),
+                                          ),
+                                  ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          if (!loading && error == null)
+                            Text(
+                              widget.assignedOnly
+                                  ? '${items.length}개 분량'
+                                  : '${visibleItems.length}개 과목',
+                              style: TextStyle(color: muted),
+                            ),
+                        ],
+                      );
+                    }
+                    if (index <= visibleItems.length) {
+                      final item = visibleItems[index - 1];
+                      final color = widget.colorForSubject?.call(item);
+                      if (widget.forTimer) {
+                        return timerChoice(
+                          context,
+                          title: item.name,
+                          subtitle: item.certificationName ?? '',
+                          icon: Icons.auto_stories_outlined,
+                          selected: widget.selectedId == item.id,
+                          color: color,
+                          task: item,
+                        );
+                      }
+                      return Column(
+                        children: [
+                          ListTile(
+                            key: ValueKey('study-task-${item.id}'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                            ),
+                            selected: widget.selectedId == item.id,
+                            selectedColor: colors.actionText,
+                            onTap: () => select(item),
+                            title: Row(
+                              children: [
+                                if (color != null) ...[
+                                  SubjectColorDot(
+                                    color,
+                                    markerKey: ValueKey(
+                                      'study-task-color-${item.id}',
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                Expanded(
+                                  child: Text(
+                                    item.name,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            subtitle: Text(
+                              [
+                                if (item.certificationName?.trim().isNotEmpty ==
+                                    true)
+                                  item.certificationName!,
+                                ...detailLabels(item),
+                              ].join(' · '),
+                              style: TextStyle(color: muted, height: 1.6),
+                            ),
+                            trailing: widget.selectedId == item.id
+                                ? Icon(
+                                    Icons.check_circle,
+                                    color: colors.actionText,
+                                  )
+                                : const Icon(Icons.chevron_right),
+                          ),
+                          const Divider(),
+                        ],
                       );
                     }
                     return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        ListTile(
-                          key: ValueKey('study-task-${item.id}'),
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 10,
+                        if (!loading &&
+                            error == null &&
+                            items.isNotEmpty &&
+                            visibleItems.isEmpty)
+                          EmptyPanel(
+                            Icons.search_off_rounded,
+                            '검색 결과가 없어요',
+                            '다른 과목명이나 자격증 이름으로 검색해 보세요.',
                           ),
-                          selected: widget.selectedId == item.id,
-                          onTap: () => select(item),
-                          title: Row(
-                            children: [
-                              if (color != null) ...[
-                                SubjectColorDot(
-                                  color,
-                                  markerKey: ValueKey(
-                                    'study-task-color-${item.id}',
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                              ],
-                              Expanded(
-                                child: Text(
-                                  item.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
+                        if (loading)
+                          const Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                semanticsLabel: '연결할 과목 불러오는 중',
                               ),
-                            ],
-                          ),
-                          subtitle: Text(
-                            [
-                              if (item.certificationName?.trim().isNotEmpty ==
-                                  true)
-                                item.certificationName!,
-                              ...detailLabels(item),
-                            ].join(' · '),
-                            style: TextStyle(color: muted, height: 1.6),
-                          ),
-                          trailing: widget.selectedId == item.id
-                              ? Icon(Icons.check_circle, color: blue)
-                              : const Icon(Icons.chevron_right),
-                        ),
-                        const Divider(),
-                      ],
-                    );
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (loading)
-                        const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Center(
-                            child: CircularProgressIndicator(
-                              semanticsLabel: '연결할 과목 불러오는 중',
                             ),
                           ),
-                        ),
-                      if (error != null) ...[
-                        AlertText(error!),
-                        OutlinedButton(
-                          onPressed: load,
-                          child: const Text('다시 불러오기'),
-                        ),
+                        if (error != null) ...[
+                          AlertText(error!),
+                          OutlinedButton(
+                            onPressed: load,
+                            child: const Text('다시 불러오기'),
+                          ),
+                        ],
+                        if (!loading && error == null && items.isEmpty)
+                          EmptyPanel(
+                            Icons.link_outlined,
+                            widget.assignedOnly
+                                ? '이 날짜에 배정된 과목 없음'
+                                : '연결할 학습계획 없음',
+                            '학습계획 저장 후 선택 또는 과목 연결 없이 기록 가능',
+                          ),
                       ],
-                      if (!loading && error == null && items.isEmpty)
-                        EmptyPanel(
-                          Icons.link_outlined,
-                          widget.assignedOnly
-                              ? '이 날짜에 배정된 과목 없음'
-                              : '연결할 학습계획 없음',
-                          '학습계획 저장 후 선택 또는 과목 연결 없이 기록 가능',
-                        ),
-                    ],
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
-    ),
-  );
+      ),
+    );
+  }
 }

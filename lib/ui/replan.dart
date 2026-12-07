@@ -145,8 +145,32 @@ class _ReplanScreenState extends State<ReplanScreen> {
                               for (final t in rows(day['allocations']))
                                 Padding(
                                   padding: EdgeInsets.only(top: 8),
-                                  child: HelpText(
-                                    '${t['certificationName'] ?? ''} · ${t['subjectName']} · ${t['minutes']}분',
+                                  child: Text.rich(
+                                    TextSpan(
+                                      style: TextStyle(
+                                        color: muted,
+                                        fontSize: 13,
+                                        height: 1.55,
+                                      ),
+                                      children: [
+                                        TextSpan(
+                                          text:
+                                              "${t['certificationName'] ?? ''} · ",
+                                        ),
+                                        TextSpan(
+                                          text: t['subjectName'] as String,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        TextSpan(
+                                          text: " · ${t['minutes']}분",
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                             ],
@@ -178,12 +202,8 @@ class _ReplanScreenState extends State<ReplanScreen> {
         ),
       ),
       SizedBox(height: 8),
-      HelpText(
-        '${a.planName}\n'
-        '어제까지 계획 ${durationLabel(a.dueMinutes)} 중 ${durationLabel(a.doneMinutes)} 기록 · '
-        '밀린 시간 ${durationLabel(a.behindMinutes)} (전체의 ${a.percent}%)',
-      ),
-      SizedBox(height: 14),
+      Text(a.planName, style: const TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 12),
       Pane(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -193,7 +213,7 @@ class _ReplanScreenState extends State<ReplanScreen> {
             Text(
               durationLabel(plan.requiredMinutes),
               style: TextStyle(
-                fontSize: 28,
+                fontSize: 33,
                 fontWeight: FontWeight.w800,
                 letterSpacing: -1,
               ),
@@ -204,6 +224,13 @@ class _ReplanScreenState extends State<ReplanScreen> {
                   ? '배정된 날짜 없음'
                   : '${shortDay(DateTime.parse(days.first['date'] as String))} – '
                         '${shortDay(DateTime.parse(days.last['date'] as String))} · 공부하는 날 ${days.length}일',
+            ),
+            const SizedBox(height: 10),
+            Divider(height: 1, color: PaceColors.of(context).divider),
+            const SizedBox(height: 10),
+            HelpText(
+              '어제까지 계획 ${durationLabel(a.dueMinutes)} · 기록 ${durationLabel(a.doneMinutes)}\n'
+              '밀린 시간 ${durationLabel(a.behindMinutes)} (전체의 ${a.percent}%)',
             ),
           ],
         ),
@@ -216,10 +243,8 @@ class _ReplanScreenState extends State<ReplanScreen> {
       SizedBox(height: 8),
       HelpText(
         a.keepsToday
-            ? '오늘 할 학습과 오늘 기록은 유지 · 밀린 양과 남은 양만 내일부터 재배정 · '
-                  '기록한 시간은 제외 · 이전 계획은 계획 목록에 보관'
-            : '받아들이면 이 일정으로 전환 · 이전 계획은 계획 목록에 보관 · '
-                  '요일과 하루 시간은 유지 · 기록한 시간은 제외',
+            ? '오늘 일정과 학습기록을 유지하고, 공부한 시간을 제외한 남은 분량을 내일부터 나눠요. 이전 계획은 목록에 보관해요.'
+            : '요일과 하루 학습시간을 유지하고, 공부한 시간을 제외한 분량을 다시 나눠요. 학습기록과 이전 계획은 그대로 보관해요.',
       ),
       Heading('다시 짠 일정'),
     ],

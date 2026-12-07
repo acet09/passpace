@@ -76,6 +76,35 @@ void main() {
     return l1 >= l2 ? (l1 + .05) / (l2 + .05) : (l2 + .05) / (l1 + .05);
   }
 
+  testWidgets('다크 모드에서 비활성 버튼 안내에도 충분한 대비를 유지한다', (t) async {
+    darkMode.value = true;
+    addTearDown(() => darkMode.value = false);
+    await screen(
+      t,
+      ColoredBox(
+        color: pal.surface,
+        child: const PrimaryAction('공부 가능시간을 선택해 주세요', null),
+      ),
+      width: 412,
+      scale: 1,
+    );
+    final action = find.byType(FilledButton);
+    expect(t.widget<FilledButton>(action).onPressed, isNull);
+    final label = find.descendant(of: action, matching: find.byType(RichText));
+    final material = find.descendant(
+      of: action,
+      matching: find.byType(Material),
+    );
+    final background = Color.alphaBlend(
+      t.widget<Material>(material).color!,
+      pal.surface,
+    );
+    final foreground = Color.alphaBlend(
+      t.widget<RichText>(label).text.style!.color!,
+      background,
+    );
+    expect(contrast(foreground, background), greaterThanOrEqualTo(4.5));
+  });
   test('Athletic White 작은 글자, 상태 및 진행 그래픽의 대비', () {
     for (final colors in [
       PaceColors.light,
@@ -344,7 +373,7 @@ void main() {
         final create = find.byKey(const ValueKey('plan-menu-create'));
         await t.tap(create);
         await t.pumpAndSettle();
-        final defaults = find.text('새 계획 기본값');
+        final defaults = find.text('기본 학습 설정');
         await t.ensureVisible(defaults);
         await t.pumpAndSettle();
         await t.tap(defaults);
@@ -393,7 +422,10 @@ void main() {
             children: [
               TaskTile(p.on(DateTime(2026, 11, 15)).single, onTap: () {}),
               WeekLoad(preview.weekAt(0)),
-              PlanComparisonSummary(preview.comparison!),
+              PlanComparisonSummary(
+                preview.comparison!,
+                feasible: preview.feasible,
+              ),
             ],
           ),
           width: width,

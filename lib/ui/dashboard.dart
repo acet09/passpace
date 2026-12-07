@@ -270,7 +270,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   /// [12-06 동건] 홈·학습계획 탭에 들어올 때 계획을 조용히 다시 읽는다 (로딩 화면 없이, 실패하면 보던 화면 유지).
   /// 다른 기기·상담에서 바뀐 계획이나 서버가 새로 계산한 진행률이 탭 이동만으로 보이게 한다.
   void quietReload() {
-    if (DateTime.now().difference(loadedAt) < const Duration(seconds: 10)) return;
+    if (DateTime.now().difference(loadedAt) < const Duration(seconds: 10))
+      return;
     loadedAt = DateTime.now();
     final account = api;
     final before = saved;
@@ -773,6 +774,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           account,
           draftRepository: widget.session.planDraft,
           initialCertId: certId,
+          subjectColors: _colorPreferences,
           onDefaultsChanged: (updatedGoal) {
             if (!mounted || !identical(widget.session.account, account)) return;
             setState(() {
@@ -870,7 +872,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           ? PaceColors.of(context).text
           : null,
       title: tab == 0
-          ? Brand(useLauncherIcon: true)
+          ? Brand()
           : Text(
               names[tab],
               style: tab == 1
@@ -1054,16 +1056,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       return;
     }
     final subjects = <String, StudyTask>{};
-    final nameCounts = <String, int>{};
     for (final task in plan.byDay.values.expand((tasks) => tasks)) {
       final key = SubjectColorPreferences.subjectKey(task);
       if (subjects.containsKey(key)) continue;
       subjects[key] = task;
-      nameCounts.update(
-        task.subject.trim(),
-        (count) => count + 1,
-        ifAbsent: () => 1,
-      );
     }
     final automatic = automaticSubjectColors(subjects.keys, preferences.key);
     final theme = athleticWhiteTheme(Theme.of(context));
@@ -1116,13 +1112,22 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                               size: 16,
                             ),
                             title: Text(task.subject),
-                            subtitle: Text(
-                              [
-                                if (nameCounts[task.subject.trim()]! > 1)
-                                  task.exam,
-                                SubjectColorChoice.fromName(_subjectColors[key])
-                                    .labelFor(automatic[key]!),
-                              ].join(' · '),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (task.exam.trim().isNotEmpty)
+                                  Text(
+                                    task.exam,
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                    ),
+                                  ),
+                                Text(
+                                  SubjectColorChoice.fromName(
+                                    _subjectColors[key],
+                                  ).labelFor(automatic[key]!),
+                                ),
+                              ],
                             ),
                             trailing: Icon(
                               Icons.chevron_right_rounded,

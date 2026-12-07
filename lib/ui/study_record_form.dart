@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../data/session.dart';
 import '../data/study_models.dart';
 import 'design.dart';
+import 'pace_colors.dart';
 import 'study_task_picker.dart';
 import 'subject_color_picker.dart';
 
@@ -13,6 +14,8 @@ class StudyRecordForm extends StatefulWidget {
   final void Function(DateTime date, int minutes) onUncertain;
   final VoidCallback onForbidden;
   final StudyRecord? record;
+  final String? originalCertification;
+  final Color? originalSubjectColor;
   final StudySubjectColor? colorForSubject;
   StudyRecordForm(
     this.session, {
@@ -20,6 +23,8 @@ class StudyRecordForm extends StatefulWidget {
     required this.onUncertain,
     required this.onForbidden,
     this.record,
+    this.originalCertification,
+    this.originalSubjectColor,
     this.colorForSubject,
   });
 
@@ -119,7 +124,7 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
   }
 
   String get taskLabel {
-    if (taskChanged || widget.record == null) {
+    if (selectedTask != null || taskChanged || widget.record == null) {
       return selectedTask?.name ?? '과목 연결 없음';
     }
     final original = widget.record!;
@@ -175,141 +180,255 @@ class _StudyRecordFormState extends State<StudyRecordForm> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
-    child: Scaffold(
-      appBar: AppBar(title: Text(editing ? '공부시간 수정' : '공부시간 추가')),
-      body: SafeArea(
-        child: blocked
-            ? ScrollBody(
-                children: [
-                  AlertText('로그인 상태가 바뀌었거나 기록을 저장할 권한이 없어요. 다시 로그인해 주세요.'),
-                  PrimaryAction('기록으로 돌아가기', () => Navigator.pop(context)),
-                ],
-              )
-            : ScrollBody(
-                children: [
-                  Text(
-                    editing ? '공부한 날짜와 시간을 수정해요' : '실제로 공부한 시간을 남겨요',
-                    style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
-                  ),
-                  SizedBox(height: 10),
-                  HelpText(
-                    taskLabel == '과목 연결 없음'
-                        ? '과목을 연결하지 않은 기록은 진행률에 들어가지 않아요. 나중에 기록 수정에서 연결할 수 있어요.'
-                        : '연결한 과목의 진행률에 반영돼요. 배정 시간을 넘긴 만큼은 같은 과목의 다음 분량으로 넘어가요.',
-                  ),
-                  if (widget.record case final original?) ...[
-                    SizedBox(height: 10),
-                    HelpText(
-                      '수정 전: ${isoDay(original.date)} · ${durationLabel(original.minutes)}',
-                    ),
-                    if (original.subjectName != null)
-                      Text(original.subjectName!),
+  Widget build(BuildContext context) {
+    final colors = PaceColors.of(context);
+    final subject = taskLabel;
+    final exam =
+        selectedTask?.certificationName ??
+        (taskChanged ? null : widget.originalCertification);
+    final subjectColor = switch (selectedTask) {
+      final task? => widget.colorForSubject?.call(task),
+      null => taskChanged ? null : widget.originalSubjectColor,
+    };
+    return PopScope(
+      canPop: !busy,
+      child: Scaffold(
+        appBar: AppBar(title: Text(editing ? '공부시간 수정' : '공부시간 추가')),
+        body: SafeArea(
+          child: blocked
+              ? ScrollBody(
+                  children: [
+                    AlertText('로그인 상태가 바뀌었거나 기록을 저장할 권한이 없어요. 다시 로그인해 주세요.'),
+                    PrimaryAction('기록으로 돌아가기', () => Navigator.pop(context)),
                   ],
-                  SizedBox(height: 24),
-                  Form(
-                    key: form,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        OutlinedButton(
-                          onPressed: busy || uncertain ? null : chooseDate,
-                          child: Row(
-                            children: [
-                              Icon(Icons.calendar_today_outlined, size: 20),
-                              SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('공부한 날짜'),
-                                    Text(isoDay(date)),
-                                  ],
-                                ),
-                              ),
-                            ],
+                )
+              : Column(
+                  children: [
+                    Expanded(
+                      child: ScrollBody(
+                        children: [
+                          Text(
+                            editing ? '공부한 날짜와 시간을 수정해요' : '실제로 공부한 시간을 남겨요',
+                            style: TextStyle(
+                              fontSize: 23,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                        ),
-                        SizedBox(height: 20),
-                        OutlinedButton(
-                          key: ValueKey('study-task-picker'),
-                          onPressed: busy || uncertain ? null : chooseTask,
-                          child: Row(
-                            children: [
-                              Icon(Icons.link_outlined, size: 20),
-                              SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('과목 연결 · 선택'),
-                                    Text(taskLabel),
-                                  ],
-                                ),
+                          if (widget.record case final original?) ...[
+                            SizedBox(height: 10),
+                            Pane(
+                              color: colors.surfaceSecondary,
+                              padding: 12,
+                              child: HelpText(
+                                [
+                                  '수정 전 · ${isoDay(original.date)} · ${durationLabel(original.minutes)}',
+                                  if (original.subjectName
+                                      case final String name)
+                                    name,
+                                ].join('\n'),
                               ),
-                              Icon(Icons.chevron_right),
-                            ],
-                          ),
-                        ),
-                        SizedBox(height: 12),
-                        TextFormField(
-                          key: ValueKey('study-minutes'),
-                          controller: minutes,
-                          enabled: !busy && !uncertain,
-                          keyboardType: TextInputType.number,
-                          textInputAction: TextInputAction.done,
-                          decoration: InputDecoration(
-                            labelText: '실제 공부시간',
-                            suffixText: '분',
-                            helperText: '1~1,440분 · 같은 날 합계도 최대 1,440분',
-                          ),
-                          validator: (raw) {
-                            final value = int.tryParse(raw ?? '');
-                            return !RegExp(r'^[0-9]{1,4}$')
-                                        .hasMatch(raw ?? '') ||
-                                    value == null ||
-                                    value < 1 ||
-                                    value > 1440
-                                ? '공부한 시간을 1~1,440분 사이로 입력해 주세요.'
-                                : null;
-                          },
-                          onFieldSubmitted: (_) => save(),
-                        ),
-                        SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            for (final n in [30, 60, 90])
-                              ActionChip(
-                                label: Text('$n분'),
-                                onPressed: busy || uncertain
-                                    ? null
-                                    : () => setState(() => minutes.text = '$n'),
-                              ),
+                            ),
                           ],
-                        ),
-                      ],
+                          SizedBox(height: 24),
+                          Form(
+                            key: form,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                OutlinedButton(
+                                  onPressed: busy || uncertain
+                                      ? null
+                                      : chooseDate,
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.calendar_today_outlined,
+                                        size: 20,
+                                      ),
+                                      SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '공부한 날짜',
+                                              style: TextStyle(
+                                                color: colors.textSecondary,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${date.year}년 ${shortDay(date)} (${weekdays[date.weekday - 1]})',
+                                              style: TextStyle(
+                                                color: colors.text,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 18),
+                                TextFormField(
+                                  key: ValueKey('study-minutes'),
+                                  controller: minutes,
+                                  enabled: !busy && !uncertain,
+                                  keyboardType: TextInputType.number,
+                                  textInputAction: TextInputAction.done,
+                                  style: TextStyle(
+                                    color: colors.text,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  decoration: athleticInputDecoration(context)
+                                      .copyWith(
+                                        labelText: '실제 공부시간',
+                                        suffixText: '분',
+                                        helperText:
+                                            '1~1,440분 입력 · 하루 총 기록 최대 24시간',
+                                      ),
+                                  validator: (raw) {
+                                    final value = int.tryParse(raw ?? '');
+                                    return !RegExp(r'^[0-9]{1,4}$')
+                                                .hasMatch(raw ?? '') ||
+                                            value == null ||
+                                            value < 1 ||
+                                            value > 1440
+                                        ? '공부한 시간을 1~1,440분 사이로 입력해 주세요.'
+                                        : null;
+                                  },
+                                  onFieldSubmitted: (_) => save(),
+                                ),
+                                const SizedBox(height: 8),
+                                ValueListenableBuilder<TextEditingValue>(
+                                  valueListenable: minutes,
+                                  builder: (context, value, _) {
+                                    final chosen =
+                                        RegExp(r'^[0-9]{1,4}$')
+                                            .hasMatch(value.text)
+                                        ? int.tryParse(value.text)
+                                        : null;
+                                    return Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      children: [
+                                        for (final n in [10, 30, 60, 90])
+                                          ChoiceChip(
+                                            label: Text(
+                                              durationLabel(n),
+                                              style: athleticChipText(
+                                                context,
+                                                selected: chosen == n,
+                                                disabled: busy || uncertain,
+                                              ),
+                                            ),
+                                            selected: chosen == n,
+                                            selectedColor: colors.brand,
+                                            backgroundColor: colors.surface,
+                                            checkmarkColor: colors.onBrand,
+                                            onSelected: busy || uncertain
+                                                ? null
+                                                : (_) => minutes.text = '$n',
+                                          ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                                const SizedBox(height: 18),
+                                OutlinedButton(
+                                  key: const ValueKey('study-task-picker'),
+                                  onPressed: busy || uncertain
+                                      ? null
+                                      : chooseTask,
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        subjectColor == null
+                                            ? Icons.link_outlined
+                                            : Icons.auto_stories_outlined,
+                                        size: 20,
+                                        color: colors.actionText,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '학습 과목 (선택 사항)',
+                                              style: TextStyle(
+                                                color: colors.textSecondary,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                            Row(
+                                              children: [
+                                                if (subjectColor
+                                                    case final color?) ...[
+                                                  SubjectColorDot(color),
+                                                  const SizedBox(width: 6),
+                                                ],
+                                                Flexible(
+                                                  child: Text(
+                                                    subject,
+                                                    style: TextStyle(
+                                                      color: colors.text,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            if (exam != null &&
+                                                exam.trim().isNotEmpty)
+                                              Text(
+                                                exam,
+                                                style: TextStyle(
+                                                  color: colors.textSecondary,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.chevron_right,
+                                        color: colors.textSecondary,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                HelpText(
+                                  subject == '과목 연결 없음'
+                                      ? '과목을 연결하지 않으면 달성률에 반영되지 않아요. 나중에 연결할 수 있어요.'
+                                      : '이 기록은 연결한 과목의 달성률에 반영돼요. 배정 시간을 넘긴 분량은 같은 과목의 다음 일정에 반영돼요.',
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 20),
-                  if (error != null) ...[
-                    AlertText(error!),
-                    SizedBox(height: 16),
-                  ],
-                  if (uncertain)
-                    PrimaryAction('기록 목록 확인', () => Navigator.pop(context))
-                  else
-                    PrimaryAction(
-                      editing ? '수정 내용 저장' : '공부시간 저장',
-                      save,
+                    StickyActions(
+                      uncertain
+                          ? '기록 목록 확인'
+                          : editing
+                          ? '수정 내용 저장'
+                          : '공부시간 저장',
+                      uncertain ? () => Navigator.pop(context) : save,
                       busy: busy,
+                      error: error,
                     ),
-                  SizedBox(height: 12),
-                  if (!uncertain) HelpText('저장한 기록을 기준으로 개인 학습통계가 갱신돼요.'),
-                ],
-              ),
+                  ],
+                ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

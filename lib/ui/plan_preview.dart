@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 import '../data/api.dart';
 import '../data/models.dart';
 import '../data/plan_comparison.dart';
+import '../data/subject_colors.dart';
 import 'design.dart';
+import 'pace_colors.dart';
+import 'subject_color_picker.dart';
 import 'plan_comparison.dart';
 import 'plan_list.dart';
 
@@ -21,6 +24,7 @@ class PreviewScreen extends StatefulWidget {
   final Preview result;
   final SavedPlan? previous;
   final Future<bool> Function() onCommitted;
+  final SubjectColorPreferences? subjectColors;
   PreviewScreen(
     this.api,
     this.form,
@@ -28,6 +32,7 @@ class PreviewScreen extends StatefulWidget {
     this.previous,
     this.onCommitted, {
     super.key,
+    this.subjectColors,
   });
   @override
   State<PreviewScreen> createState() => _PreviewScreenState();
@@ -43,6 +48,22 @@ class _PreviewScreenState extends State<PreviewScreen> {
   late Json form = widget.form;
   late Preview result = widget.result;
   late PlanComparison? comparison = result.comparison;
+  late final Future<Map<String, String>> colorPreferences =
+      widget.subjectColors?.read().onError((_, _) => {}) ??
+      Future.value(const {});
+
+  Map<String, Color> chartColors(Map<String, String> preferences) {
+    final automatic = automaticSubjectColors(
+      result.days.expand((day) => rows(day['allocations']).map(allocationKey)),
+      widget.subjectColors?.key ?? 'plan-preview',
+    );
+    return {
+      for (final entry in automatic.entries)
+        entry.key:
+            SubjectColorChoice.fromName(preferences[entry.key]).color ??
+            entry.value,
+    };
+  }
 
   /// 올림 때문에 못 넣은 분량을 며칠만 30분씩 더 배정해 넣는다 ([on] = false 면 원래대로).
   Future<void> stretch(bool on) async {
@@ -221,14 +242,15 @@ class _PreviewScreenState extends State<PreviewScreen> {
                           if (!r.feasible && r.minimumDailyMinutes != null) ...[
                             SizedBox(height: 10),
                             HelpText(
-                              '서버가 계산한 하루 최소 시간 · ${durationLabel(r.minimumDailyMinutes!)}',
+                              '하루 최소 필요 학습시간 · ${durationLabel(r.minimumDailyMinutes!)}',
                             ),
                           ],
                         ],
                       ),
                     ),
                     SizedBox(height: 12),
-                    if (comparison != null) PlanComparisonSummary(comparison!),
+                    if (comparison case final current?)
+                      PlanComparisonSummary(current, feasible: r.feasible),
                     for (final goal in r.goals)
                       Padding(
                         padding: EdgeInsets.only(top: 10),
@@ -289,55 +311,23 @@ class _PreviewScreenState extends State<PreviewScreen> {
                           ),
                         ],
                       ),
-                      WeekLoad(slice),
-                      SizedBox(height: 12),
-                      for (final day in slice)
-                        Padding(
-                          padding: EdgeInsets.only(bottom: 8),
-                          child: Pane(
-                            padding: 15,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        '${shortDay(DateTime.parse(day['date']))} (${weekdays[DateTime.parse(day['date']).weekday - 1]})',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      durationLabel(
-                                        day['allocatedMinutes'] as int,
-                                      ),
-                                      style: TextStyle(
-                                        color: blue,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (rows(day['allocations']).isEmpty)
-                                  Padding(
-                                    padding: EdgeInsets.only(top: 8),
-                                    child: HelpText('배정된 학습 없음'),
-                                  ),
-                                for (final a in rows(day['allocations']))
-                                  Padding(
-                                    padding: EdgeInsets.only(top: 8),
-                                    child: HelpText(
-                                      '${a['certificationName'] ?? ''} · ${a['subjectName']} · ${a['minutes']}분',
-                                    ),
-                                  ),
+                      FutureBuilder<Map<String, String>>(
+                        future: colorPreferences,
+                        builder: (context, snapshot) {
+                          final colors = chartColors(snapshot.data ?? const {});
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              WeekLoad(slice, subjectColors: colors),
+                              Heading('날짜별 일정'),
+                              for (final (index, day) in slice.indexed) ...[
+                                if (index > 0) const Divider(height: 20),
+                                _PreviewDaySchedule(day, subjectColors: colors),
                               ],
-                            ),
-                          ),
-                        ),
+                            ],
+                          );
+                        },
+                      ),
                     ],
                     TextButton.icon(
                       onPressed: busy ? null : () => Navigator.pop(context),
@@ -356,9 +346,103 @@ class _PreviewScreenState extends State<PreviewScreen> {
   }
 }
 
+String allocationKey(Json allocation) => SubjectColorPreferences.keyForNames(
+  allocation['certificationName'] as String? ?? '',
+  allocation['subjectName'] as String? ?? '',
+);
+
+class _PreviewDaySchedule extends StatelessWidget {
+  const _PreviewDaySchedule(this.day, {required this.subjectColors});
+
+  final Json day;
+  final Map<String, Color> subjectColors;
+
+  @override
+  Widget build(BuildContext context) {
+    final date = DateTime.parse(day['date'] as String);
+    final allocations = rows(day['allocations']);
+    final theme = PaceColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${shortDay(date)} (${weekdays[date.weekday - 1]})',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                durationLabel(day['allocatedMinutes'] as int),
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+          if (allocations.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: HelpText('배정된 학습 없음'),
+            ),
+          for (final allocation in allocations)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (subjectColors[allocationKey(allocation)]
+                      case final color?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5, right: 8),
+                      child: SubjectColorDot(color, size: 8),
+                    ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          allocation['subjectName'] as String,
+                          style: TextStyle(
+                            color: theme.text,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (allocation['certificationName']
+                            case final String exam when exam.trim().isNotEmpty)
+                          Text(
+                            exam,
+                            style: TextStyle(
+                              color: theme.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    durationLabel(allocation['minutes'] as int),
+                    style: TextStyle(
+                      color: theme.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class WeekLoad extends StatelessWidget {
   final List<Json> days;
-  WeekLoad(this.days, {super.key});
+  final Map<String, Color> subjectColors;
+  WeekLoad(this.days, {super.key, this.subjectColors = const {}});
   @override
   Widget build(BuildContext context) {
     if (days.isEmpty) return Pane(child: HelpText('계획된 학습 없음'));
@@ -370,7 +454,7 @@ class WeekLoad extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          HelpText('날짜별 계획 시간 · 분'),
+          HelpText('일별 배정시간'),
           SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, b) {
@@ -394,10 +478,21 @@ class WeekLoad extends StatelessWidget {
                       children: days.map((d) {
                         final n = d['allocatedMinutes'] as int,
                             date = DateTime.parse(d['date']);
+                        final allocations = rows(d['allocations'])
+                            .where((row) => (row['minutes'] as int? ?? 0) > 0)
+                            .toList();
+                        final stacked =
+                            allocations.isNotEmpty &&
+                            allocations.every(
+                              (row) =>
+                                  subjectColors.containsKey(allocationKey(row)),
+                            );
                         return SizedBox(
                           width: width,
                           child: Semantics(
-                            label: '${shortDay(date)} 계획 $n분',
+                            label:
+                                '${shortDay(date)} 계획 $n분'
+                                '${stacked ? ', ${allocations.map((row) => "${row['subjectName']} ${row['minutes']}분").join(', ')}' : ''}',
                             child: ExcludeSemantics(
                               child: Column(
                                 children: [
@@ -413,18 +508,44 @@ class WeekLoad extends StatelessWidget {
                                     height: 76,
                                     child: Align(
                                       alignment: Alignment.bottomCenter,
-                                      child: FractionallySizedBox(
-                                        heightFactor: n / max,
-                                        widthFactor: .42,
-                                        child: Container(
-                                          decoration: BoxDecoration(
-                                            color: blue,
-                                            borderRadius: BorderRadius.vertical(
-                                              top: Radius.circular(5),
+                                      child: n <= 0
+                                          ? null
+                                          : FractionallySizedBox(
+                                              heightFactor: n / max,
+                                              widthFactor: .42,
+                                              child: ClipRRect(
+                                                borderRadius:
+                                                    const BorderRadius.vertical(
+                                                      top: Radius.circular(5),
+                                                    ),
+                                                child: stacked
+                                                    ? Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .stretch,
+                                                        children: [
+                                                          for (final row
+                                                              in allocations)
+                                                            Expanded(
+                                                              flex:
+                                                                  row['minutes']
+                                                                      as int,
+                                                              child: ColoredBox(
+                                                                color:
+                                                                    subjectColors[allocationKey(
+                                                                      row,
+                                                                    )]!,
+                                                              ),
+                                                            ),
+                                                        ],
+                                                      )
+                                                    : ColoredBox(
+                                                        color: PaceColors.of(
+                                                          context,
+                                                        ).goalRingFill,
+                                                      ),
+                                              ),
                                             ),
-                                          ),
-                                        ),
-                                      ),
                                     ),
                                   ),
                                   SizedBox(height: 9),

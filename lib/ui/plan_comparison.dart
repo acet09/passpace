@@ -7,7 +7,8 @@ import 'pace_colors.dart';
 
 class PlanComparisonSummary extends StatelessWidget {
   final PlanComparison comparison;
-  PlanComparisonSummary(this.comparison, {super.key});
+  final bool feasible;
+  PlanComparisonSummary(this.comparison, {super.key, required this.feasible});
   @override
   Widget build(BuildContext context) {
     final c = comparison;
@@ -21,7 +22,11 @@ class PlanComparisonSummary extends StatelessWidget {
           ),
           SizedBox(height: 9),
           if (!c.hasPrevious)
-            HelpText('저장하면 총 ${durationLabel(c.afterMinutes)}의 일정이 시작돼요.')
+            HelpText(
+              feasible
+                  ? '바로 사용으로 저장하면 총 ${durationLabel(c.afterMinutes)}의 일정이 시작돼요.'
+                  : '계산한 일정의 미리보기예요.',
+            )
           else ...[
             LayoutBuilder(
               builder: (context, b) {
@@ -55,7 +60,9 @@ class PlanComparisonSummary extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: () => Navigator.push<void>(
                   context,
-                  MaterialPageRoute(builder: (_) => _ComparisonDetails(c)),
+                  MaterialPageRoute(
+                    builder: (_) => _ComparisonDetails(c, feasible: feasible),
+                  ),
                 ),
                 icon: Icon(Icons.compare_arrows_rounded, size: 20),
                 label: Text('변경 상세 ${c.changes.length}건 보기'),
@@ -106,7 +113,8 @@ class _Total extends StatelessWidget {
 
 class _ComparisonDetails extends StatelessWidget {
   final PlanComparison comparison;
-  _ComparisonDetails(this.comparison);
+  final bool feasible;
+  _ComparisonDetails(this.comparison, {required this.feasible});
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text('계획 변경 상세')),
@@ -124,7 +132,11 @@ class _ComparisonDetails extends StatelessWidget {
                   children: [
                     PlanComparisonSummaryHeader(comparison),
                     SizedBox(height: 10),
-                    HelpText('배정 내용이 달라지는 항목을 날짜순으로 표시해요.'),
+                    HelpText(
+                      feasible
+                          ? '바로 사용으로 저장하면 아래 변경사항이 반영돼요.'
+                          : '아래는 미리보기에서 비교한 내용이에요.',
+                    ),
                   ],
                 ),
               );
@@ -178,7 +190,7 @@ class _ComparisonDetails extends StatelessWidget {
                           color: muted,
                         ),
                         Text(
-                          '새 계획 ${durationLabel(change.after)}',
+                          '변경 후 ${durationLabel(change.after)}',
                           style: TextStyle(
                             fontSize: 14,
                             color: blue,

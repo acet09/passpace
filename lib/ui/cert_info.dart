@@ -163,6 +163,44 @@ class _CertChip extends StatelessWidget {
   }
 }
 
+String normalizedCertificateName(String text) =>
+    text.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+
+class CertificateSearchField extends StatelessWidget {
+  const CertificateSearchField({
+    super.key,
+    required this.controller,
+    required this.onChanged,
+    required this.fieldKey,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final Key fieldKey;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    key: fieldKey,
+    controller: controller,
+    textInputAction: TextInputAction.search,
+    decoration: athleticInputDecoration(context).copyWith(
+      prefixIcon: const Icon(Icons.search_rounded),
+      hintText: '자격증 이름 검색',
+      suffixIcon: controller.text.isEmpty
+          ? null
+          : IconButton(
+              icon: const Icon(Icons.close_rounded),
+              tooltip: '검색어 지우기',
+              onPressed: () {
+                controller.clear();
+                onChanged('');
+              },
+            ),
+    ),
+    onChanged: onChanged,
+  );
+}
+
 /// 자격증 목록: 이름 검색 + 분야 필터, 다음 일정이 가까운 순 (서버 정렬)
 class CertListScreen extends StatefulWidget {
   final PassApi api;
@@ -175,7 +213,13 @@ class CertListScreen extends StatefulWidget {
 class _CertListScreenState extends State<CertListScreen> {
   late Future<List<CertSummary>> certs = widget.api.certifications();
   String category = '전체';
-  String query = '';
+  final search = TextEditingController();
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -200,17 +244,10 @@ class _CertListScreenState extends State<CertListScreen> {
               ],
             );
           }
-          final q = query.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+          final query = normalizedCertificateName(search.text);
           final shown = snap.data!
               .where((c) => category == '전체' || c.category == category)
-              .where(
-                (c) =>
-                    q.isEmpty ||
-                    c.name
-                        .replaceAll(RegExp(r'\s+'), '')
-                        .toLowerCase()
-                        .contains(q),
-              )
+              .where((c) => normalizedCertificateName(c.name).contains(query))
               .toList();
           return ScrollBody(
             refresh: () async {
@@ -219,13 +256,10 @@ class _CertListScreenState extends State<CertListScreen> {
               await next;
             },
             children: [
-              TextField(
-                key: ValueKey('cert-search'),
-                decoration: InputDecoration(
-                  prefixIcon: Icon(Icons.search_rounded),
-                  hintText: '자격증 이름 검색',
-                ),
-                onChanged: (v) => setState(() => query = v),
+              CertificateSearchField(
+                fieldKey: const ValueKey('cert-search'),
+                controller: search,
+                onChanged: (_) => setState(() {}),
               ),
               SizedBox(height: 12),
               Wrap(
@@ -238,7 +272,13 @@ class _CertListScreenState extends State<CertListScreen> {
                     ...{for (final cert in snap.data!) ?cert.category},
                   ])
                     ChoiceChip(
-                      label: Text(c),
+                      label: Text(
+                        c,
+                        style: athleticChipText(
+                          context,
+                          selected: category == c,
+                        ),
+                      ),
                       selected: category == c,
                       onSelected: (_) => setState(() => category = c),
                     ),
@@ -288,7 +328,13 @@ class _CertListScreenState extends State<CertListScreen> {
                       subtitle: Padding(
                         padding: EdgeInsets.only(top: 4),
                         child: Text(
-                          '${c.issuingOrg ?? ''} · ${c.partsText}\n${c.nextText}',
+                          [
+                            [
+                              ?c.issuingOrg,
+                              if (c.partsText.isNotEmpty) c.partsText,
+                            ].join(' · '),
+                            c.nextText,
+                          ].where((line) => line.isNotEmpty).join('\n'),
                           style: TextStyle(
                             fontSize: 13,
                             height: 1.5,
@@ -425,29 +471,43 @@ class _DetailBodyState extends State<_DetailBody> {
                   ),
                   SizedBox(height: 14),
                 ],
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  childAspectRatio: 2.4,
-                  children: [
-                    _Fact('응시료', e.fee == null ? _checkOfficial : won(e.fee!)),
-                    _Fact(
-                      '문항 수',
-                      e.questionCount == null
-                          ? '시험 방식 참고'
-                          : '${e.questionCount}문항',
-                    ),
-                    _Fact(
-                      '시험 시간',
-                      e.durationMinutes == null
-                          ? _checkOfficial
-                          : _minutes(e.durationMinutes!),
-                    ),
-                    _Fact('시험 방식', e.method ?? _checkOfficial),
-                  ],
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final facts = [
+                      _Fact(
+                        '응시료',
+                        e.fee == null ? _checkOfficial : won(e.fee!),
+                      ),
+                      _Fact(
+                        '문항 수',
+                        e.questionCount == null
+                            ? '시험 방식 참고'
+                            : '${e.questionCount}문항',
+                      ),
+                      _Fact(
+                        '시험 시간',
+                        e.durationMinutes == null
+                            ? _checkOfficial
+                            : _minutes(e.durationMinutes!),
+                      ),
+                      _Fact('시험 방식', e.method ?? _checkOfficial),
+                    ];
+                    final textScale = MediaQuery.textScalerOf(context)
+                        .scale(14);
+                    final width = constraints.maxWidth;
+                    final columns = width >= textScale * 15 ? 2 : 1;
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final fact in facts)
+                          SizedBox(
+                            width: (width - (columns - 1) * 8) / columns,
+                            child: fact,
+                          ),
+                      ],
+                    );
+                  },
                 ),
                 SizedBox(height: 14),
                 Text(
@@ -685,8 +745,6 @@ class _Fact extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           v,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: v == _checkOfficial ? 12 : 15,
             fontWeight: FontWeight.w700,

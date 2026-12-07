@@ -394,17 +394,9 @@ class ChatScreenState extends State<ChatScreen> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 30,
-                        height: 30,
-                        margin: EdgeInsets.only(top: 4),
-                        decoration: BoxDecoration(
-                          color: PaceColors.of(context).brand,
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: CustomPaint(
-                          painter: MarkPainter(PaceColors.of(context).onBrand),
-                        ),
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: PaceMark(size: 30),
                       ),
                       SizedBox(width: 9),
                       Expanded(

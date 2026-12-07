@@ -734,6 +734,17 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     load();
   }
 
+  String? _recordCertification(StudyRecord record) {
+    final id = record.taskId;
+    if (id == null) return null;
+    return _recordTaskChoices[id]?.certificationName ??
+        widget.insightsPlan?.byDay.values
+            .expand((tasks) => tasks)
+            .where((task) => task.id == id)
+            .firstOrNull
+            ?.exam;
+  }
+
   Future<void> add({StudyRecord? original}) async {
     final api = account;
     if (api == null || denied || covered || !canWrite) return;
@@ -750,6 +761,12 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
         builder: (_) => StudyRecordForm(
           widget.session,
           record: original,
+          originalCertification: original == null
+              ? null
+              : _recordCertification(original),
+          originalSubjectColor: original == null
+              ? null
+              : widget.colorForRecord?.call(original),
           colorForSubject: widget.colorForSubject,
           onForbidden: forbid,
           onUncertain: (date, minutes) {

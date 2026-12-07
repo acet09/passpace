@@ -111,6 +111,34 @@ void main() {
   setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
   tearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
 
+  testWidgets('10분 프리셋과 직접 입력이 같은 공부시간을 표시한다', (t) async {
+    final fixture = StudyFixture();
+    addTearDown(fixture.dispose);
+    await openStudy(t, fixture);
+    await tapStudy(t, find.byKey(const ValueKey('history-add')));
+    final input = find.byKey(const ValueKey('study-minutes'));
+    final ten = find.widgetWithText(ChoiceChip, '10분');
+    final thirty = find.widgetWithText(ChoiceChip, '30분');
+
+    await tapStudy(t, ten);
+    expect(t.widget<TextFormField>(input).controller?.text, '10');
+    expect(t.widget<ChoiceChip>(ten).selected, isTrue);
+
+    await t.enterText(input, '30');
+    await t.pumpAndSettle();
+    expect(t.widget<ChoiceChip>(ten).selected, isFalse);
+    expect(t.widget<ChoiceChip>(thirty).selected, isTrue);
+
+    await t.enterText(input, '17');
+    await t.pumpAndSettle();
+    expect(t.widget<ChoiceChip>(thirty).selected, isFalse);
+    expect(t.widget<TextFormField>(input).controller?.text, '17');
+
+    await t.enterText(input, '1');
+    await tapStudy(t, find.text('공부시간 저장'));
+    expect(fixture.history.any((row) => row['durationMinutes'] == 1), isTrue);
+  });
+
   testWidgets('통계가 지연되어도 학습기록 목록과 관리 동작을 먼저 제공한다', (t) async {
     final pending = Completer<http.Response>();
     final today = dayInSeoul();
@@ -394,7 +422,13 @@ void main() {
             .text,
         '90',
       );
-      expect(find.text(isoDay(fixture.today)), findsOneWidget);
+      final date = fixture.today;
+      expect(
+        find.text(
+          '${date.year}년 ${shortDay(date)} (${weekdays[date.weekday - 1]})',
+        ),
+        findsOneWidget,
+      );
       expect(fixture.history.length, 2);
       expect(t.takeException(), isNull);
     });
