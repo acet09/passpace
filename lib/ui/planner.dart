@@ -980,7 +980,9 @@ class _PlanFormState extends State<_PlanForm> with WidgetsBindingObserver {
     ],
   );
   Widget _draftChoice() {
-    final date = pendingDraft?.updatedAt.toUtc().add(Duration(hours: 9));
+    final date = pendingDraft == null
+        ? null
+        : inSeoul(pendingDraft!.updatedAt);
     return ScrollBody(
       children: [
         SizedBox(height: 20),

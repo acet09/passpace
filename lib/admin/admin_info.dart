@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import 'design.dart';
+import '../ui/design.dart';
 
 /// [용성·11-21] 관리자 "수집자료정보" 설명 페이지.
 /// 각 수집 영역 제목 옆의 "수집자료정보"를 누르면 그 영역의 자료 설명으로 이동한다.
-/// 서버를 부르지 않는 읽기 전용 화면이다 (내용은 서버 수집 코드 기준으로 작성).
+/// 서버를 부르지 않는 읽기 전용 화면이다.
 class AdminInfoTopic {
   final String title;
   final String source;
@@ -34,11 +34,11 @@ const adminInfoTopics = <String, AdminInfoTopic>{
       ('준비 일수 · 하루 공부시간', '총 시간이 없으면 일수 × 하루 시간으로 계산해요'),
       ('전공 여부', '전공 · 관련 · 비전공'),
       ('공부 과목 · 공부 방법', '언급된 과목 이름, 독학 · 강의 등'),
-      ('과목별 언급', '과목별 시간 · 비율 · 어려움 · 쉬움 (과목 언급 테이블에 따로 저장)'),
+      ('과목별 언급', '과목별 시간 · 비율 · 어려움 · 쉬움 (과목별 언급 자료로 따로 저장)'),
       ('작성일 · 작성자', '작성자는 익명 처리한 값(해시)만 저장해요'),
       ('근거 요약문 · 검증 상태', '뽑은 값으로 만든 요약문, VALID · PENDING · EXCLUDED'),
     ],
-    storedIn: 'PASS_REVIEWS, REVIEW_SUBJECT_MENTIONS',
+    storedIn: '합격 후기 자료, 과목별 언급 자료',
   ),
   'naver': AdminInfoTopic(
     title: '네이버 검색 API',
@@ -54,7 +54,7 @@ const adminInfoTopics = <String, AdminInfoTopic>{
       ('통계 사용 방식', '크롤링 후기가 10건 미만인 그룹에만 보충해요. 그래도 부족할 때만 하루시간 추정값을 써요'),
       ('뉴스', '최신 뉴스 제목과 링크. 화면 참고용이며 DB에는 저장하지 않아요'),
     ],
-    storedIn: 'PASS_REVIEWS (뉴스는 저장 안 함)',
+    storedIn: '합격 후기 자료 (뉴스는 저장 안 함)',
     note: '조건을 통과한 네이버 후기는 크롤링 표본이 부족할 때만 참고 학습시간에 보충돼요. 재집계 결과 표에 네이버 단독 중앙값도 비교용으로 보여요.',
   ),
   'schedule': AdminInfoTopic(
@@ -71,7 +71,7 @@ const adminInfoTopics = <String, AdminInfoTopic>{
       ('자격증 정보', '큐넷 자격정보: 시험 방식, 문항 수, 시간, 합격 기준, 최근 회차별 합격률'),
       ('컴활 1급', '상시시험이라 정해진 시험일이 없어 가져오지 않아요'),
     ],
-    storedIn: 'EXAM_ROUNDS, EXAM_SCHEDULE_CHANGE_LOGS',
+    storedIn: '시험 회차 자료, 일정 변경 이력',
   ),
   'reference': AdminInfoTopic(
     title: '후기 기반 참고시간',
@@ -86,7 +86,7 @@ const adminInfoTopics = <String, AdminInfoTopic>{
       ('그룹', '같은 전공 / 전공 구분 없는 전체 (실기가 없는 SQLD · ADsP는 필기만)'),
       ('쓰이는 곳', '플래너가 총 공부시간 × 과목 비율로 과목별 시간을 만들어요'),
     ],
-    storedIn: 'STUDY_REFERENCE_STATS',
+    storedIn: '참고 학습시간 통계',
     note: '후기를 새로 수집한 뒤 재집계해야 새 후기가 계획에 반영돼요.',
   ),
   'subject': AdminInfoTopic(
@@ -100,7 +100,7 @@ const adminInfoTopics = <String, AdminInfoTopic>{
       ('난이도', '어려움 · 쉬움 언급'),
       ('근거 요약문', '뽑은 값으로 만든 요약문 (원문 아님)'),
     ],
-    storedIn: 'REVIEW_SUBJECT_MENTIONS',
+    storedIn: '과목별 언급 자료',
     note: '새로 수집하는 후기는 수집할 때 자동으로 채워져요. 과목별 10건 이상 쌓이면 과목별 실측 평균에 쓸 예정이에요.',
   ),
 };

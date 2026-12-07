@@ -174,15 +174,7 @@ class CertDetail {
 }
 
 /// 19400 → "19,400원"
-String won(int v) {
-  final s = v.toString();
-  final b = StringBuffer();
-  for (var i = 0; i < s.length; i++) {
-    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
-    b.write(s[i]);
-  }
-  return '$b원';
-}
+String won(int v) => '${groupThousands(v.toString())}원';
 
 /// 2026-12-01 → "2026.12.01"
 String dot(DateTime? d) => d == null

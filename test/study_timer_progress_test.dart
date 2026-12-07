@@ -30,18 +30,21 @@ Json planFor(StudyFixture f, {int id = 5, int version = 3, int minutes = 30}) =>
           'certificationName': 'SAMPLE 기사',
           'subjectName': 'SAMPLE 데이터베이스',
           'minutes': minutes,
+          'creditedMinutes': 0,
         },
         {
           'date': isoDay(f.today),
           'certificationName': 'SAMPLE 다른 시험',
           'subjectName': 'SAMPLE 데이터베이스',
           'minutes': 200,
+          'creditedMinutes': 0,
         },
         {
           'date': isoDay(plusDays(f.today, 1)),
           'certificationName': 'SAMPLE 기사',
           'subjectName': 'SAMPLE 데이터베이스',
           'minutes': 90,
+          'creditedMinutes': 0,
         },
       ],
     };
@@ -472,6 +475,7 @@ void main() {
           'certificationName': 'SAMPLE 기사',
           'subjectName': 'SAMPLE 데이터베이스',
           'minutes': 20,
+          'creditedMinutes': 0,
         });
         return studyEnvelope({'plan': plan});
       },

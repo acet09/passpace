@@ -89,7 +89,7 @@ class ChatPlanSetup {
 
   /// 서버가 질문에서 읽은 값([asked])으로 카드를 연다: 시험을 고르고, 말한 시간·요일·기간을 먼저 넣는다.
   ///
-  /// [12-05] 질문 글은 서버(ChatPlanQuestion)만 읽는다. 앱은 받은 값을 카드에 넣기만 하므로
+  /// [12-05] 질문 글은 서버만 읽는다. 앱은 서버 응답의 값을 카드에 넣기만 하므로
   /// 자격증이 늘거나 읽는 규칙이 바뀌어도 앱을 고치지 않는다.
   factory ChatPlanSetup.from(
     PlanSetup asked,
@@ -389,12 +389,6 @@ class ChatPlanSetup {
     });
     return changed;
   }
-
-  bool familiarityChosen(ChatPlanInputs inputs) => exams.every(
-    (e) => e.subjects.every(
-      (s) => inputs.goals[e.key]?.familiarity[s['name']] != null,
-    ),
-  );
 
   /// 서버에 보낼 계획 요청 (학습계획 만들기 화면과 같은 모양).
   Json buildRequest(ChatPlanInputs inputs) {

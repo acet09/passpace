@@ -11,7 +11,7 @@ import 'admin_results.dart';
 import 'admin_sources.dart';
 import 'admin_update.dart';
 import 'admin_widgets.dart';
-import 'design.dart';
+import '../ui/design.dart';
 
 /// [12-06 용성] 관리자 홈 = 공통 상단(DB·후기 수) + 수집 / 정제 / 결과 3탭 + ⋮ 관리 메뉴.
 /// 수집 탭 버튼은 LLM 을 돌리지 않고(scope=collect), 정제 탭 버튼은 LLM 이 켜진 서버면 비용을 확인한다(scope=refine).
@@ -405,7 +405,7 @@ class _AdminScreenState extends State<AdminScreen> {
     if (value['available'] != true) {
       return Pane(
         child: Text(
-          '이 DB 에는 LLM 정제 기록 표가 없어요 (db/03_llm_extraction.sql).',
+          '이 서버에는 LLM 정제 기록이 아직 준비되지 않았어요.',
           style: style,
         ),
       );

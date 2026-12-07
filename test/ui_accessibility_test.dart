@@ -32,6 +32,7 @@ Json samplePlanData() => {
       'certificationName': '정보처리기사 필기 (2027~)',
       'subjectName': '데이터베이스 구축과 소프트웨어 개발 기초',
       'minutes': 960,
+      'creditedMinutes': 0,
     },
   ],
 };
@@ -441,41 +442,6 @@ void main() {
       });
     }
   }
-  testWidgets('작은 화면의 날짜 선택도 Android 터치 영역을 충족한다', (t) async {
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
-    final semantics = t.ensureSemantics();
-    try {
-      await screen(
-        t,
-        ScrollBody(
-          children: [
-            WeekStrip(
-              selected: DateTime(2026, 11, 15),
-              today: DateTime(2026, 11, 15),
-              plan: samplePlan(),
-              change: (_) {},
-            ),
-          ],
-        ),
-        width: 320,
-        scale: 1.5,
-      );
-      final day = find.byWidgetPredicate(
-        (w) =>
-            w is Semantics &&
-            (w.properties.label ?? '').contains('15일') &&
-            w.properties.button == true,
-      );
-      expect(t.getSize(day).width, greaterThanOrEqualTo(48));
-      final viewport = t.getRect(find.byType(HorizontalChoices));
-      expect(t.getRect(day).left, greaterThanOrEqualTo(viewport.left - 1));
-      expect(t.getRect(day).right, lessThanOrEqualTo(viewport.right + 1));
-      await expectLater(t, meetsGuideline(androidTapTargetGuideline));
-    } finally {
-      semantics.dispose();
-    }
-  });
   testWidgets('큰 글자·키보드·긴 오류에서도 다음 버튼을 사용할 수 있다', (t) async {
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);

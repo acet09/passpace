@@ -26,6 +26,7 @@ typedef _SubjectTime = ({
   Object id,
   String name,
   int minutes,
+  // 통계를 읽지 못했을 때 기록으로 과목별 시간을 보여 주는 경우에만 채운다.
   List<StudyRecord> sources,
   // [12-06 병합] 서버가 합친 과목별 시간. 있으면 sources(기록)는 비어 있다.
   StudySubjectTime? server,
@@ -446,12 +447,11 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
       ]);
       return;
     }
-    // [12-06 병합] 서버가 과목별·날짜별 합계(계획 연결 시간 포함)를 보내면 기록을 내려받지 않는다.
-    //              예전 서버면 기록을 모두 읽어 앱에서 계산한다.
+    // [12-06 병합] 과목별·날짜별 합계(계획 연결 시간 포함)는 서버가 합친 값을 그대로 쓴다.
     await readStats(api, turn, from, to);
     if (!current(api, turn)) return;
     final server = stats?.subjects;
-    if (server != null && server.every((s) => s.onPlanByDay != null)) {
+    if (server != null) {
       setState(() {
         _subjectTimes = [
           for (final s in server)
@@ -466,6 +466,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
       });
       return;
     }
+    // 통계를 읽지 못했을 때만 기록으로 과목별 시간을 보여 준다.
     await readSubjectTimes(api, turn, from, to);
   }
 
@@ -1817,24 +1818,30 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     final api = account;
     if (api == null) return const SizedBox.shrink();
     final subjects = _subjectTimes;
-    final subjectRecords = subjects?.map<InsightsSubjectRecords>((subject) {
-      return (
-        subject: (
-          id: subject.id,
-          name: subject.name == '과목 미연결' ? '자유 학습' : subject.name,
-          minutes: subject.minutes,
-          color: _subjectColor(subject),
-        ),
-        records: subject.sources,
-        daily: switch (subject.server) {
-          final server? => {
-            for (final MapEntry(:key, :value) in server.byDay.entries)
-              key: (minutes: value, onPlan: server.onPlanByDay?[key] ?? 0),
-          },
-          null => null,
-        },
-      );
-    }).toList();
+    InsightsSubject insight(_SubjectTime subject) => (
+      id: subject.id,
+      name: subject.name == '과목 미연결' ? '자유 학습' : subject.name,
+      minutes: subject.minutes,
+      color: _subjectColor(subject),
+    );
+    // 날짜별 값은 서버가 합친 과목에만 있다 (통계를 읽지 못했으면 null).
+    final subjectRecords =
+        subjects == null || subjects.any((subject) => subject.server == null)
+        ? null
+        : <InsightsSubjectRecords>[
+            for (final subject in subjects)
+              (
+                subject: insight(subject),
+                daily: {
+                  for (final MapEntry(:key, :value)
+                      in subject.server!.byDay.entries)
+                    key: (
+                      minutes: value,
+                      onPlan: subject.server!.onPlanByDay[key] ?? 0,
+                    ),
+                },
+              ),
+          ];
     final value = stats;
     return PaceInsights(
       key: ObjectKey(api),
@@ -1853,7 +1860,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
       onUnlinked: subjects?.any((subject) => subject.name == '과목 미연결') == true
           ? () => openRecords(0)
           : null,
-      subjects: subjectRecords?.map((entry) => entry.subject).toList(),
+      subjects: subjects?.map(insight).toList(),
       subjectRecords: subjectRecords,
       details: value == null
           ? null
@@ -1871,14 +1878,7 @@ class StudyRecordsScreenState extends State<StudyRecordsScreen>
     final days = <DateTime, List<StudySubjectSlice>>{};
     for (final subject in times) {
       final color = _subjectColor(subject);
-      final minutesByDay = <DateTime, int>{...?subject.server?.byDay};
-      for (final record in subject.sources) {
-        minutesByDay.update(
-          record.date,
-          (minutes) => minutes + record.minutes,
-          ifAbsent: () => record.minutes,
-        );
-      }
+      final minutesByDay = subject.server?.byDay ?? const <DateTime, int>{};
       for (final entry in minutesByDay.entries) {
         (days[entry.key] ??= []).add((
           name: subject.name,

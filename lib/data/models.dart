@@ -48,15 +48,37 @@ String suggestedPlanName(Json form) {
   return names.isEmpty ? '학습계획' : names.join(', ');
 }
 
+/// 한국 시각(UTC+9)으로 옮긴 값. 연·월·일·시·분을 한국 시각으로 읽을 때 쓴다.
+DateTime inSeoul(DateTime instant) =>
+    instant.toUtc().add(const Duration(hours: 9));
+
 DateTime dayInSeoul([DateTime? now]) {
-  final kst = (now ?? DateTime.now()).toUtc().add(const Duration(hours: 9));
+  final kst = inSeoul(now ?? DateTime.now());
   return DateTime(kst.year, kst.month, kst.day);
 }
+
+/// 한국 날짜 [day]가 끝나는 순간 (다음 날 0시, UTC 값).
+DateTime endOfDayInSeoul(DateTime day) => DateTime.utc(
+  day.year,
+  day.month,
+  day.day + 1,
+).subtract(const Duration(hours: 9));
 
 DateTime plusDays(DateTime d, int n) => DateTime(d.year, d.month, d.day + n);
 String isoDay(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 String shortDay(DateTime d) => '${d.month}월 ${d.day}일';
+
+/// 숫자 글자에 세 자리마다 쉼표를 넣는다 ("12345" → "12,345").
+String groupThousands(String digits) {
+  final out = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+    out.write(digits[i]);
+  }
+  return out.toString();
+}
+
 String durationLabel(int minutes) {
   if (minutes < 60) return '$minutes분';
   final rest = minutes % 60;
@@ -112,26 +134,13 @@ class StudyTask {
   /// [12-02] 앞 날짜의 분량을 뒤로 옮겨 온 것인가 (밀린 분량을 오늘로 가져온 경우 등).
   final bool broughtForward;
 
-  /// creditedMinutes 를 보내지 않는 응답(예전 서버·테스트 자료)은 서버와 같은 규칙으로 센다:
-  /// 조기 완료면 배정 시간 전부, 아니면 기록 + 넘어온 시간을 배정 시간까지.
-  static int _creditedFallback(Json j) {
-    final minutes = j['minutes'] as int;
-    if (j['completed'] == true) return minutes;
-    final done = j['doneMinutes'] is int ? j['doneMinutes'] as int : 0;
-    final carried = j['carriedInMinutes'] is int ? j['carriedInMinutes'] as int : 0;
-    final time = (done < 0 ? 0 : done) + (carried < 0 ? 0 : carried);
-    return time < minutes ? time : minutes;
-  }
-
   StudyTask.from(Json j)
     : date = DateTime.parse(j['date']),
       carriedFrom = j['carriedFromDate'] is String
           ? DateTime.tryParse(j['carriedFromDate'] as String)
           : null,
       done = j['doneMinutes'] is int ? j['doneMinutes'] as int : 0,
-      credited = j['creditedMinutes'] is int
-          ? j['creditedMinutes'] as int
-          : _creditedFallback(j),
+      credited = j['creditedMinutes'] as int,
       carriedIn = j['carriedInMinutes'] is int
           ? j['carriedInMinutes'] as int
           : 0,
@@ -184,17 +193,6 @@ class SavedPlan {
   List<StudyTask> overdue = const [];
   int overdueMinutes = 0, overdueDays = 0;
   bool overdueStale = false;
-
-  /// [12-02] 그날의 진도율(%): 과목마다 진행률에 치는 시간의 합 ÷ 배정 시간의 합 (시간 기준 평균).
-  /// 배정된 학습이 없으면 null.
-  int? percentOn(DateTime d) {
-    var planned = 0, credited = 0;
-    for (final task in on(d)) {
-      planned += task.minutes;
-      credited += task.credited;
-    }
-    return planned <= 0 ? null : credited * 100 ~/ planned;
-  }
 
   /// [12-02] Tasks that belong to day [d] on the home screen: a task pulled ahead to an earlier day still
   /// counts for its original day, so "today's progress" is not diluted by work done in advance.
@@ -473,7 +471,7 @@ class Reply {
 }
 
 /// 서버가 질문 글에서 읽은, 계획 카드를 열 때 넣어 둘 처음 값. 말하지 않은 항목은 null.
-/// [12-05] 앱은 질문 글을 직접 읽지 않는다 (자격증·시간·요일·기간 모두 서버 ChatPlanQuestion 이 읽는다).
+/// [12-05] 앱은 질문 글을 직접 읽지 않는다 (자격증·시간·요일·기간 모두 서버 응답의 값을 쓴다).
 class PlanSetup {
   /// 카드를 열 시험 이름 (카탈로그의 시험 이름).
   final List<String> exams;

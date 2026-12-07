@@ -59,6 +59,7 @@ void main() {
                   'subjectName': item['subjectName'],
                   'date': item['scheduledDate'],
                   'minutes': 120,
+                  'creditedMinutes': 0,
                 },
               {
                 'taskId': 503,
@@ -67,6 +68,7 @@ void main() {
                 'subjectName': fixture.planTasks.first['subjectName'],
                 'date': tomorrow,
                 'minutes': 120,
+                'creditedMinutes': 0,
               },
             ],
           },

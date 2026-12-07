@@ -33,6 +33,7 @@ void main() {
                   'certificationName': 'SAMPLE 기사',
                   'subjectName': '데이터베이스',
                   'minutes': minutes,
+                  'creditedMinutes': 0,
                 },
               ],
             },

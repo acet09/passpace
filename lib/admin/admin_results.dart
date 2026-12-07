@@ -5,7 +5,7 @@ import '../data/models.dart';
 import 'admin_api.dart';
 import 'admin_reviews.dart';
 import 'admin_widgets.dart';
-import 'design.dart';
+import '../ui/design.dart';
 
 /// [12-06 용성] 관리자 결과 탭 (읽기 전용): 자격증별 유효 합격 후기 · 저장된 참고 학습시간 ·
 /// LLM 정제 결과(자격증별 공부 팁·난이도 수 → 과목별 공부 팁 화면) · 수집 데이터 검색.
@@ -203,7 +203,7 @@ class _AdminResultsTabState extends State<AdminResultsTab> {
     if (value['available'] != true) {
       return Pane(
         child: Text(
-          '이 DB 에는 LLM 정제 기록 표가 없어요 (db/03_llm_extraction.sql).',
+          '이 서버에는 LLM 정제 기록이 아직 준비되지 않았어요.',
           style: TextStyle(color: muted, fontSize: 13, height: 1.6),
         ),
       );

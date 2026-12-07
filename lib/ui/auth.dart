@@ -8,7 +8,7 @@ import '../data/api.dart';
 import '../data/models.dart';
 import '../data/session.dart';
 import 'account_withdrawal.dart';
-import 'admin_link.dart';
+import '../admin/admin_link.dart';
 import 'auth_intro.dart';
 import '../main.dart' show setDarkMode;
 import 'design.dart';

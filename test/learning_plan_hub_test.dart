@@ -70,6 +70,7 @@ class HubFixture {
             'certificationName': 'SQLD',
             'subjectName': 'SQL 활용',
             'minutes': 45,
+            'creditedMinutes': 0,
           },
       ],
     },

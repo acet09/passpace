@@ -207,6 +207,7 @@ void main() {
                     : 0,
               },
           ].reversed.toList(),
+          'subjectStudyMinutes': [],
         }),
       );
     }
@@ -562,6 +563,7 @@ void main() {
             },
         ],
         'completionRate': null,
+        'subjectStudyMinutes': [],
       }),
     );
     await t.pumpAndSettle();

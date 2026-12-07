@@ -170,6 +170,7 @@ class Fixture {
         'certificationName': 'SQLD',
         'subjectName': 'SQL 활용',
         'minutes': minutes,
+        'creditedMinutes': 0,
       },
     ],
   };

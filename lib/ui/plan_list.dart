@@ -6,10 +6,7 @@ import 'design.dart';
 import 'pace_colors.dart';
 import 'schedule_editor.dart';
 
-/// 계획을 저장할 때 묻는다: 바로 사용(true) · 목록에만 추가(false) · 취소(null).
-Future<bool?> askPlanSave(BuildContext context, PassApi api) async =>
-    (await askPlanSaveNamed(context, api))?.activate;
-
+/// 계획을 저장할 때 묻는다: 바로 사용 · 목록에만 추가 · 취소(null).
 /// [12-02] 저장 확인 + 계획 이름. 이름을 비워 두면 [suggested](자격증 이름)로 저장된다.
 /// 돌려주는 name 은 사용자가 직접 적었을 때만 값이 있다.
 Future<({bool activate, String? name})?> askPlanSaveNamed(

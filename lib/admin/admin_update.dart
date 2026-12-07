@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../data/models.dart';
 import 'admin_widgets.dart';
-import 'design.dart';
+import '../ui/design.dart';
 
 /// [12-06 용성] 관리자 3탭: 수집 탭 "새 후기 찾기"(scope=collect) · 정제 탭 "후기 정리 실행"(scope=refine)
 /// 서버 후기 업데이트(GET/POST /jobs/update)는 한 번에 하나만 돈다. 진행 상태는 관리자 홈이 3초마다 읽어 넘겨 준다.

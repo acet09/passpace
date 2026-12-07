@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:passpace_mobile/ui/admin_screen.dart';
+import 'package:passpace_mobile/admin/admin_screen.dart';
 
 void main() {
   test('서버가 보낸 종류로 표시한다', () {

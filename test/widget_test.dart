@@ -58,6 +58,7 @@ void main() {
           'certificationName': 'SQLD',
           'subjectName': '모델링',
           'minutes': 75,
+          'creditedMinutes': 0,
         },
       ],
     });
@@ -170,6 +171,7 @@ void main() {
                   'certificationName': 'SQLD',
                   'subjectName': 'SQL 활용',
                   'minutes': 45,
+                  'creditedMinutes': 0,
                 },
               ],
             },
@@ -422,6 +424,7 @@ void main() {
                   'certificationName': 'SQLD 필기',
                   'subjectName': 'SQL 활용',
                   'minutes': 90,
+                  'creditedMinutes': 0,
                 },
               ],
             },

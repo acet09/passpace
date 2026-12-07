@@ -4,7 +4,7 @@ import '../data/api.dart';
 import '../data/models.dart';
 import 'admin_api.dart';
 import 'admin_info.dart';
-import 'design.dart';
+import '../ui/design.dart';
 
 Json adminObject(Object? value) => object(value);
 Json adminOptional(Object? value) => value is Json ? value : {};
@@ -19,13 +19,8 @@ String? adminUsd(Object? value) {
 
 /// [12-06] 12345 -> 12,345
 String adminCount(Object? value) {
-  final digits = adminNumber(value).abs().toString();
-  final out = StringBuffer(adminNumber(value) < 0 ? '-' : '');
-  for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
-    out.write(digits[i]);
-  }
-  return out.toString();
+  final n = adminNumber(value);
+  return '${n < 0 ? '-' : ''}${groupThousands(n.abs().toString())}';
 }
 String adminText(Object? value) =>
     value == null || value == '' ? '—' : '$value';

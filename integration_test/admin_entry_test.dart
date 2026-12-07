@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:passpace_mobile/main.dart';
-import 'package:passpace_mobile/ui/admin_screen.dart';
+import 'package:passpace_mobile/admin/admin_screen.dart';
 
 import '../test/support/admin_fixture.dart';
 import '../test/admin_native_test.dart' show tapVisible;

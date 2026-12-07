@@ -45,6 +45,7 @@ void main() {
                 'certificationName': task['certificationName'],
                 'subjectName': task['subjectName'],
                 'minutes': task['taskId'] == 501 ? firstMinutes : 120,
+                'creditedMinutes': 0,
               },
           ],
         };
@@ -126,6 +127,7 @@ void main() {
                       'certificationName': item['certificationName'],
                       'subjectName': item['subjectName'],
                       'minutes': 120,
+                      'creditedMinutes': 0,
                     },
                 ],
               },
@@ -178,7 +180,7 @@ void main() {
     addTearDown(fixture.dispose);
     await fixture.session.restore();
     final api = fixture.session.account!;
-    await api.movePlanTask(5, 501, 3, tomorrow);
+    await api.changePlanTask(5, 501, 3, date: tomorrow);
     expect(changes, [
       {'expectedPlanVersion': 3, 'scheduledDate': isoDay(tomorrow)},
     ]);

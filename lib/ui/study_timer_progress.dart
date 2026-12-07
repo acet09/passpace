@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../data/api.dart';
 import '../data/models.dart';
+import '../data/study_history.dart';
 import '../data/study_models.dart';
 import '../data/study_timer.dart';
 import 'home_study_summary.dart';
@@ -206,20 +207,12 @@ class _StudyTimerProgressState extends State<StudyTimerProgress>
         finish(chooseAgain);
         return;
       }
-      final choices = <StudyTaskChoice>[];
-      for (var page = 0; page <= 10000; page++) {
-        final result = await api.studyPlanTasks(page: page);
-        if (!current(turn, api)) return;
-        if (result.page != page ||
-            result.items.any((t) => t.status != 'ACTIVE')) {
-          throw const FormatException('Unexpected current plan tasks');
-        }
-        choices.addAll(result.items);
-        if (!result.hasNext) break;
-        if (page == 10000 || result.items.isEmpty) {
-          throw const FormatException('Incomplete current plan tasks');
-        }
-      }
+      final choices = await readActivePlanTasks(
+        api,
+        isCurrent: () => current(turn, api),
+        what: 'current plan tasks',
+      );
+      if (choices == null) return;
       final linked = choices.where((t) => t.id == task.id).firstOrNull;
       if (linked == null ||
           linked.planId != task.planId ||

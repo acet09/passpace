@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:passpace_mobile/data/api.dart';
-import 'package:passpace_mobile/ui/admin_api.dart';
+import 'package:passpace_mobile/admin/admin_api.dart';
 
 import 'support/admin_fixture.dart';
 

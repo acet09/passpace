@@ -51,6 +51,7 @@ void main() {
                   'certificationName': certification,
                   'subjectName': name,
                   'minutes': minutes,
+                  'creditedMinutes': 0,
                 },
             ],
           },

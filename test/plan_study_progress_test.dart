@@ -170,6 +170,7 @@ void main() {
           'date': isoDay(day),
           'subjectName': '과목',
           'minutes': 120,
+          'creditedMinutes': 0,
         },
       ],
     });
@@ -242,6 +243,7 @@ void main() {
           'date': isoDay(tomorrow),
           'subjectName': '과목',
           'minutes': 150,
+          'creditedMinutes': 0,
         },
       ],
     });
@@ -337,6 +339,7 @@ void main() {
             'subjectName': '과목',
             'minutes': minutes,
             'completed': completed,
+            'creditedMinutes': completed ? minutes : 0,
           },
       ],
     });
@@ -568,6 +571,7 @@ void main() {
                       'certificationName': 'SAMPLE 기사',
                       'subjectName': name,
                       'minutes': 60,
+                      'creditedMinutes': 0,
                     },
                 ],
               },
@@ -626,6 +630,7 @@ void main() {
                     'certificationName': 'SAMPLE 기사',
                     'subjectName': 'SAMPLE 정보처리기사의 긴 과목 이름',
                     'minutes': 120,
+                    'creditedMinutes': 0,
                   },
                 ],
               },
@@ -760,14 +765,14 @@ void main() {
       isTrue,
     );
 
-    final choice = askPlanSave(t.element(screen), api);
+    final choice = askPlanSaveNamed(t.element(screen), api);
     await t.pumpAndSettle();
     expect(find.textContaining('기록 탭'), findsOneWidget);
     final activate = find.widgetWithText(FilledButton, '바로 사용');
     expect(t.widget<FilledButton>(activate).onPressed, isNull);
     await t.tap(find.text('목록에만 추가'));
     await t.pumpAndSettle();
-    expect(await choice, isFalse);
+    expect((await choice)?.activate, isFalse);
   });
 
   testWidgets('과목별 통계는 서버가 합산한 값을 쓰고 기록을 전부 내려받지 않는다', (t) async {
@@ -823,40 +828,6 @@ void main() {
             r.url.queryParameters['page'] == '1',
       ),
       isFalse,
-    );
-  });
-
-  testWidgets('계획 연결 시간을 보내지 않는 예전 서버면 기록을 읽어 과목별 통계를 만든다', (t) async {
-    final fixture = StudyFixture(onPlanMinutes: false);
-    addTearDown(fixture.dispose);
-    final day = isoDay(fixture.today);
-    for (var id = 3; id < 105; id++) {
-      fixture.history.add({
-        'sessionId': id,
-        'studyDate': day,
-        'durationMinutes': 2,
-        'taskId': 502,
-        'planId': 5,
-        'subjectId': 12,
-        'subjectName': 'SAMPLE 데이터베이스',
-        'inputMethod': 'MANUAL',
-      });
-    }
-    await boot(t, fixture);
-    await nav(t, '기록');
-    await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
-    await tapStudy(t, find.byKey(const ValueKey('insights-details')));
-    final area = find.byKey(const ValueKey('study-subject-breakdown'));
-    for (final text in ['SAMPLE 데이터베이스', '3시간 24분']) {
-      expect(find.descendant(of: area, matching: find.text(text)), findsOneWidget);
-    }
-    expect(
-      fixture.requests.any(
-        (r) =>
-            r.url.path == '/study/sessions' &&
-            r.url.queryParameters['page'] == '1',
-      ),
-      isTrue,
     );
   });
 
@@ -981,6 +952,7 @@ void main() {
                       'certificationName': 'SAMPLE 기사',
                       'subjectName': name,
                       'minutes': 60,
+                      'creditedMinutes': 0,
                     },
                 ],
               },

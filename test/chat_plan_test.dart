@@ -25,7 +25,7 @@ http.Response envelope(Object? data, [int code = 200]) => http.Response.bytes(
 );
 
 void main() {
-  // [12-05] 질문 글을 읽는 일은 서버로 옮겼다 (서버 ChatPlanQuestionTest 가 같은 사례를 확인한다).
+  // [12-05] 질문 글을 읽는 일은 서버로 옮겼다 (서버 쪽 테스트가 같은 사례를 확인한다).
   // 여기서는 서버가 읽어 보낸 값(planSetup)을 카드에 넣는 것만 확인한다.
   Catalog catalogOf(List<String> names, {String? suggested}) => Catalog.from({
     'goals': [

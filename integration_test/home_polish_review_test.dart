@@ -65,6 +65,7 @@ void main() {
                           'subjectName': name,
                           'certificationName': certification,
                           'minutes': goal,
+                          'creditedMinutes': 0,
                           if (carried && id == 501)
                             'carriedFromDate': isoDay(pastFree),
                         },
@@ -75,6 +76,7 @@ void main() {
                         'certificationName': certification,
                         'minutes': 40,
                         'doneMinutes': 40,
+                        'creditedMinutes': 40,
                       },
                       {
                         'taskId': 511,
@@ -82,6 +84,7 @@ void main() {
                         'subjectName': subjects.first.$2,
                         'certificationName': certification,
                         'minutes': 90,
+                        'creditedMinutes': 0,
                       },
                     ],
                   },

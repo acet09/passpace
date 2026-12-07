@@ -6,7 +6,7 @@ import '../data/models.dart';
 
 import 'admin_api.dart';
 import 'admin_widgets.dart';
-import 'design.dart';
+import '../ui/design.dart';
 
 /// [12-04] 한 화면에 섞여 있던 작업을 둘로 나눴다.
 /// fetch = 자료 가져오기(시험일정 · 자격증 정보), post = 후처리(참고 학습시간 재집계 · 과목 언급 채우기)
@@ -35,6 +35,9 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
   String? busy;
   Object? error;
   Json? subject;
+
+  /// 자격증 번호 → 이름. 자격증 목록에서 한 번만 읽는다
+  Map<int, String>? certNames;
   bool subjectLoading = false;
   Timer? timer;
 
@@ -180,7 +183,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
     }
     if (data['tableReady'] == false) {
       return Text(
-        '서버 DB에 과목 언급 테이블이 없어요. db/01_schema.sql 실행 후 다시 확인해 주세요.',
+        '서버에 과목 언급을 저장할 곳이 아직 준비되지 않았어요. 서버 준비를 마친 뒤 다시 확인해 주세요.',
         style: TextStyle(color: muted, height: 1.6),
       );
     }
@@ -248,6 +251,18 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
     );
   }
 
+  /// 자격증 이름은 자격증 목록에서 읽는다. 읽지 못하면 번호만 보여 준다
+  Future<Map<int, String>> loadCertNames() async {
+    final known = certNames;
+    if (known != null) return known;
+    try {
+      final list = await widget.api.session.publicApi.certifications();
+      return certNames = {for (final c in list) c.id: c.name};
+    } catch (_) {
+      return const {};
+    }
+  }
+
   /// [11-19] 참고 학습시간 재집계: 결과를 표로 보여 준다 (웹 관리자 화면과 같은 내용).
   Future<void> runReference() async {
     if (busy != null) return;
@@ -270,8 +285,12 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
       final lines = result is List
           ? result.whereType<Map>().map((e) => Json.from(e)).toList()
           : <Json>[];
+      final names = await loadCertNames();
+      if (!mounted) return;
       await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => _ReferenceResultScreen(lines)),
+        MaterialPageRoute<void>(
+          builder: (_) => _ReferenceResultScreen(lines, names),
+        ),
       );
     } catch (e) {
       if (mounted) setState(() => error = e);
@@ -315,7 +334,7 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
     (
       '수기 자료 다시 읽기',
       'MANUAL',
-      '서버의 수기 자료 파일(manual/certs.json)을 다시 읽어요. 수집으로 들어온 값과 일정은 그대로 두고, 수기로 넣은 값만 파일대로 맞춰요.',
+      '서버의 수기 자료 파일을 다시 읽어요. 수집으로 들어온 값과 일정은 그대로 두고, 수기로 넣은 값만 파일대로 맞춰요.',
     ),
     ('정보처리기사 일정', 'EXAM', '공공데이터 API로 정보처리기사 시험일정만 다시 가져와요.'),
     ('SQLD·ADsP 일정', 'SQLD', '데이터 자격검정 API로 SQLD·ADsP 시험일정만 다시 가져와요.'),
@@ -463,7 +482,10 @@ class _AdminOperationsScreenState extends State<AdminOperationsScreen> {
 /// [11-19] 참고 학습시간 재집계 결과 표. 기본은 "전공 전체" 줄만, 스위치로 전공별 줄까지 본다.
 class _ReferenceResultScreen extends StatefulWidget {
   final List<Json> lines;
-  const _ReferenceResultScreen(this.lines);
+
+  /// 자격증 번호 → 이름 (없는 번호는 번호만 보여 준다)
+  final Map<int, String> names;
+  const _ReferenceResultScreen(this.lines, this.names);
   @override
   State<_ReferenceResultScreen> createState() => _ReferenceResultScreenState();
 }
@@ -473,11 +495,8 @@ class _ReferenceResultScreenState extends State<_ReferenceResultScreen> {
   static const _exams = {'WRITTEN': '필기', 'PRACTICAL': '실기'};
   static const _majors = {'MAJOR': '전공', 'NON_MAJOR': '비전공'};
 
-  /// CERTIFICATIONS.certification_id → 이름 (db/02_seed.sql 기준)
-  static const _certs = {1: '정보처리기사', 2: 'SQLD', 3: '컴활 1급', 4: 'ADsP'};
-
-  static String _cert(Object? id) {
-    final name = id is num ? _certs[id.toInt()] : null;
+  String _cert(Object? id) {
+    final name = id is num ? widget.names[id.toInt()] : null;
     return name == null
         ? '자격증 ${adminText(id)}'
         : '자격증 ${adminText(id)}($name)';

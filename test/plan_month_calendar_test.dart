@@ -16,12 +16,14 @@ SavedPlan sample() => SavedPlan.from({
       'certificationName': 'SQLD',
       'subjectName': 'SQL 활용',
       'minutes': 45,
+      'creditedMinutes': 0,
     },
     {
       'date': '2028-02-29',
       'certificationName': 'SQLD',
       'subjectName': '모델링',
       'minutes': 30,
+      'creditedMinutes': 0,
     },
   ],
 });

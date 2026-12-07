@@ -50,6 +50,7 @@ void main() {
                     'subjectName': subjects[i].$3,
                     'certificationName': subjects[i].$4,
                     'minutes': minutes,
+                    'creditedMinutes': 0,
                   },
                 {
                   'taskId': 504,
@@ -57,6 +58,7 @@ void main() {
                   'subjectName': subjects[2].$3,
                   'certificationName': subjects[2].$4,
                   'minutes': 90,
+                  'creditedMinutes': 0,
                 },
               ],
             },
@@ -86,6 +88,7 @@ void main() {
                     'durationMinutes': i == 0 ? minutes : 0,
                   },
               ],
+              'subjectStudyMinutes': [],
             });
           }
         }
@@ -690,6 +693,7 @@ void main() {
               'subjectName': matrixSubjects[i].$1,
               'certificationName': certification,
               'minutes': offset == 6 ? goal ~/ matrixSubjects.length : goal,
+              'creditedMinutes': 0,
             },
     ];
     final matrix = StudyFixture(

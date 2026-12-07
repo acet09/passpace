@@ -325,7 +325,7 @@ class PassApi {
           data is Json &&
           (status == 405 && data['code'] == 'METHOD_NOT_ALLOWED' ||
               status == 404 && data['code'] == 'NOT_FOUND_ENDPOINT')) {
-        throw ApiError('회원탈퇴는 1122jhg 서버에 연결하면 사용할 수 있어요.', status);
+        throw ApiError('이 서버에서는 회원탈퇴를 쓸 수 없어요.', status);
       }
       if (envelope['status'] == 'ERROR' &&
           envelope['code'] == status &&
@@ -394,13 +394,6 @@ class PassApi {
     () => _send('DELETE', '$plannerPath/plans/$id'),
     changesActivePlan: planTimer?.task?.planId == id,
   );
-
-  Future<void> movePlanTask(
-    int planId,
-    int taskId,
-    int version,
-    DateTime date,
-  ) => changePlanTask(planId, taskId, version, date: date);
 
   Future<void> changePlanTask(
     int planId,
@@ -510,14 +503,6 @@ class PassApi {
   /// 재편성 추천을 미룬다. 돌려주는 값: 서버가 다시 묻지 않는 날 수.
   Future<int?> dismissReplan() async =>
       (await _send('POST', '$plannerPath/replan/dismiss'))['days'] as int?;
-
-  /// [12-02] AI replan: sends why the plan slipped, gets the cause analysis and the explanation of the new schedule.
-  Future<Json> explainReplan(String reason, String? detail) => _send(
-    'POST',
-    '$plannerPath/replan/explain',
-    body: {'reason': reason, 'detail': ?detail},
-    seconds: 120,
-  );
 
   /// [12-02] AI study strategy: subject order and methods for the exams of a calculated plan.
   Future<Json> strategy(List<Json> goals) => _send(

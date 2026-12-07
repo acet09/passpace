@@ -25,6 +25,7 @@ StudyStats _stats(
     ),
     'dailyStudyMinutes': days,
     'completionRate': ?completionRate,
+    'subjectStudyMinutes': [],
   });
 }
 
@@ -82,14 +83,9 @@ void main() {
             'date': isoDay(date),
             'subjectName': '보안 관리',
             'minutes': 120,
+            'creditedMinutes': 0,
           },
       ],
-    });
-    final record = StudyRecord.from({
-      'sessionId': 1,
-      'taskId': 1,
-      'studyDate': isoDay(today),
-      'durationMinutes': 30,
     });
     await t.pumpWidget(
       MaterialApp(
@@ -106,8 +102,7 @@ void main() {
               subjectRecords: [
                 (
                   subject: (id: 1, name: '보안 관리', minutes: 30, color: null),
-                  records: [record],
-                  daily: null,
+                  daily: {today: (minutes: 30, onPlan: 30)},
                 ),
               ],
               onHistory: () {},
@@ -159,6 +154,7 @@ void main() {
           'date': isoDay(today),
           'subjectName': name,
           'minutes': 120,
+          'creditedMinutes': 0,
         },
       ],
     });
@@ -187,15 +183,7 @@ void main() {
                     minutes: 300,
                     color: Colors.teal,
                   ),
-                  records: [
-                    StudyRecord.from({
-                      'sessionId': 1,
-                      'taskId': 1,
-                      'studyDate': isoDay(today),
-                      'durationMinutes': 300,
-                    }),
-                  ],
-                  daily: null,
+                  daily: {today: (minutes: 300, onPlan: 300)},
                 ),
               ],
               onHistory: () {},
@@ -238,6 +226,7 @@ void main() {
           'date': isoDay(today),
           'subjectName': '보안 관리',
           'minutes': 120,
+          'creditedMinutes': 0,
         },
       ],
     });
@@ -256,7 +245,6 @@ void main() {
               subjectRecords: [
                 (
                   subject: (id: 1, name: '보안 관리', minutes: 300, color: null),
-                  records: const [],
                   daily: {today: (minutes: 300, onPlan: 60)},
                 ),
               ],

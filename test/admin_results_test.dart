@@ -87,4 +87,77 @@ void main() {
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
+
+  // 재집계 결과에는 자격증 번호만 온다 → 이름은 자격증 목록에서 읽는다
+  const recountLines = [
+    {
+      'certificationId': 7,
+      'examType': 'WRITTEN',
+      'majorType': null,
+      'sampleCount': 12,
+      'meanHours': 80,
+      'result': 'SAMPLE 저장',
+      'naverUsed': 0,
+      'naverCount': 0,
+      'naverMedian': null,
+    },
+    {
+      'certificationId': 99,
+      'examType': 'WRITTEN',
+      'majorType': null,
+      'sampleCount': 2,
+      'meanHours': null,
+      'result': 'SAMPLE 부족',
+      'naverUsed': 0,
+      'naverCount': 0,
+      'naverMedian': null,
+    },
+  ];
+  Future<void> recount(WidgetTester t) async {
+    await tapVisible(t, find.text('정제'));
+    await tapVisible(t, find.text('과목 정리·참고시간 다시 집계'));
+    await tapVisible(t, find.text('참고 학습시간 재집계'));
+    await t.tap(find.text('실행하기'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('재집계 결과의 자격증 이름은 자격증 목록에서 읽고 목록에 없는 번호는 번호만 보여 준다', (t) async {
+    final f = AdminFixture(
+      override: (r) async => switch (r.url.path) {
+        '/admin/collect/jobs/reference/start' => adminResponse(recountLines),
+        '/api/certifications' => adminResponse({
+          'certifications': [
+            {'certificationId': 7, 'name': 'SAMPLE 자격증'},
+          ],
+        }),
+        _ => null,
+      },
+    );
+    await openAdmin(t, fixture: f);
+    await recount(t);
+    expect(find.textContaining('자격증 7(SAMPLE 자격증) · 필기'), findsOneWidget);
+    expect(find.textContaining('자격증 99 · 필기'), findsOneWidget);
+    expect(
+      f.requests.where((r) => r.url.path == '/api/certifications'),
+      hasLength(1),
+    );
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('자격증 목록을 읽지 못하면 재집계 결과에 번호만 보여 준다', (t) async {
+    final f = AdminFixture(
+      override: (r) async => switch (r.url.path) {
+        '/admin/collect/jobs/reference/start' => adminResponse(recountLines),
+        '/api/certifications' => adminResponse({'detail': 'SAMPLE'}, 500),
+        _ => null,
+      },
+    );
+    await openAdmin(t, fixture: f);
+    await recount(t);
+    expect(find.textContaining('자격증 7 · 필기'), findsOneWidget);
+    expect(find.textContaining('자격증 99 · 필기'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
 }

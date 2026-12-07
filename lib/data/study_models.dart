@@ -38,16 +38,21 @@ class StudyRecord {
       inputMethod = data['inputMethod'] as String?;
 }
 
-class StudyRecordPage {
-  final List<StudyRecord> items;
+/// 쪽 단위 응답의 공통 모양: 항목, 쪽 번호, 다음 쪽이 있는가.
+abstract class StudyPage<T> {
+  final List<T> items;
   final int page, pageSize;
   final bool hasNext;
 
-  StudyRecordPage.from(Json data)
-    : items = List.unmodifiable(rows(data['items']).map(StudyRecord.from)),
+  StudyPage(Json data, T Function(Json) item)
+    : items = List.unmodifiable(rows(data['items']).map(item)),
       page = _integer(data['page'], 0, 10000),
       pageSize = _integer(data['pageSize'], 1, 100),
       hasNext = data['hasNext'] as bool;
+}
+
+class StudyRecordPage extends StudyPage<StudyRecord> {
+  StudyRecordPage.from(Json data) : super(data, StudyRecord.from);
 }
 
 class StudyTaskChoice {
@@ -89,15 +94,8 @@ class StudyTaskChoice {
   };
 }
 
-class StudyTaskPage {
-  final List<StudyTaskChoice> items;
-  final int page, pageSize;
-  final bool hasNext;
-  StudyTaskPage.from(Json data)
-    : items = List.unmodifiable(rows(data['items']).map(StudyTaskChoice.from)),
-      page = _integer(data['page'], 0, 10000),
-      pageSize = _integer(data['pageSize'], 1, 100),
-      hasNext = data['hasNext'] as bool;
+class StudyTaskPage extends StudyPage<StudyTaskChoice> {
+  StudyTaskPage.from(Json data) : super(data, StudyTaskChoice.from);
 }
 
 /// Shows each subject once while preserving an actual, owned task reference.
@@ -163,8 +161,7 @@ class StudySubjectTime {
   final Map<DateTime, int> byDay;
 
   /// [12-06 병합] 날짜별 계획 연결 시간: 그날 배정된 할 일(진행 중인 계획)에 연결한 기록의 시간.
-  /// 예전 서버는 보내지 않는다 → null (앱이 기록을 읽어 계산한다).
-  final Map<DateTime, int>? onPlanByDay;
+  final Map<DateTime, int> onPlanByDay;
 
   StudySubjectTime.from(Json data)
     : subjectId = _id(data['subjectId']),
@@ -180,17 +177,10 @@ class StudySubjectTime {
             1440,
           ),
       },
-      onPlanByDay = _onPlan(data['dailyStudyMinutes']);
-
-  static Map<DateTime, int>? _onPlan(Object? days) {
-    final found = <DateTime, int>{};
-    for (final day in rows(days)) {
-      final value = day['onPlanMinutes'];
-      if (value is! int) return null;
-      found[studyDate(day['studyDate'])] = _integer(value, 0, 1440);
-    }
-    return found;
-  }
+      onPlanByDay = {
+        for (final day in rows(data['dailyStudyMinutes']))
+          studyDate(day['studyDate']): _integer(day['onPlanMinutes'], 0, 1440),
+      };
 }
 
 /// [12-05] 과목별 공부시간은 덧붙인 정보다. 한 과목의 값이 이상해도 그 과목만 빼고 통계 화면은 보여 준다.
@@ -211,8 +201,8 @@ class StudyStats {
   final int totalMinutes;
   final List<StudyDay> days;
 
-  /// 과목별 공부시간 (많은 순). 예전 서버는 보내지 않는다 → null.
-  final List<StudySubjectTime>? subjects;
+  /// 과목별 공부시간 (많은 순).
+  final List<StudySubjectTime> subjects;
 
   /// [12-02] 기간 안에 배정된 할 일 중 배정 시간만큼 기록한 할 일의 비율(%). 배정된 할 일이 없으면 null.
   final double? completionRate;
@@ -221,10 +211,10 @@ class StudyStats {
     this.start,
     this.end,
     this.totalMinutes,
-    this.days, [
+    this.days,
     this.completionRate,
     this.subjects,
-  ]);
+  );
 
   factory StudyStats.from(Json data) {
     final start = studyDate(data['startDate']);
@@ -258,7 +248,7 @@ class StudyStats {
       data['completionRate'] is num
           ? (data['completionRate'] as num).toDouble()
           : null,
-      data['subjectStudyMinutes'] is List ? _subjects(data) : null,
+      _subjects(data),
     );
   }
 }

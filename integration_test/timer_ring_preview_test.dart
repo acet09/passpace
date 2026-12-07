@@ -28,6 +28,7 @@ void main() {
             'certificationName': 'SAMPLE 기사',
             'subjectName': f.planTasks.first['subjectName'],
             'minutes': 30,
+            'creditedMinutes': 0,
           },
         ];
         return studyEnvelope({'plan': plan});

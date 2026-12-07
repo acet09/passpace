@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../data/models.dart';
 import 'admin_api.dart';
 import 'admin_widgets.dart';
-import 'design.dart';
+import '../ui/design.dart';
 
 /// [12-06] 관리자 3탭: 수집 탭 고급 = 크롤링 · 네이버 검색 수집, 정제 탭 고급 = 네이버 본문 재판정
 enum AdminCollectPart { collect, refine }

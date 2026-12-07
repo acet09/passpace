@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:passpace_mobile/ui/admin_link.dart';
-import 'package:passpace_mobile/ui/admin_widgets.dart';
+import 'package:passpace_mobile/admin/admin_link.dart';
+import 'package:passpace_mobile/admin/admin_widgets.dart';
 import 'package:passpace_mobile/ui/design.dart';
 
 import 'support/admin_fixture.dart';

@@ -30,12 +30,8 @@ class StudyMemoryStore implements SessionStore {
 }
 
 /// SAMPLE API stand-in. Production screens contain no fixture records.
-/// 서버(StudyServiceImpl.bySubject)가 하는 과목별 묶음을 흉내 낸다.
-List<Json> _bySubjectRows(
-  List<Json> records,
-  List<Json> planTasks, {
-  bool onPlanMinutes = true,
-}) {
+/// 서버가 하는 과목별 묶음을 흉내 낸다.
+List<Json> _bySubjectRows(List<Json> records, List<Json> planTasks) {
   final groups = <String, Json>{};
   for (final r in records) {
     final task = planTasks.where((t) => t['taskId'] == r['taskId']).firstOrNull;
@@ -88,8 +84,7 @@ List<Json> _bySubjectRows(
             {
               'studyDate': e.key,
               'durationMinutes': e.value,
-              if (onPlanMinutes)
-                'onPlanMinutes': (g['onPlan'] as Map<String, int>)[e.key],
+              'onPlanMinutes': (g['onPlan'] as Map<String, int>)[e.key],
             },
         ],
       }
@@ -114,10 +109,7 @@ class StudyFixture {
   late final Session session;
   final DateTime today = dayInSeoul();
 
-  /// [12-06 병합] false = 날짜별 계획 연결 시간을 보내지 않는 예전 서버
-  final bool onPlanMinutes;
-
-  StudyFixture({this.override, bool empty = false, this.onPlanMinutes = true}) {
+  StudyFixture({this.override, bool empty = false}) {
     planTasks.addAll([
       {
         'taskId': 501,
@@ -267,11 +259,7 @@ class StudyFixture {
           ),
           'dailyStudyMinutes': daily,
           'completionRate': null,
-          'subjectStudyMinutes': _bySubjectRows(
-            all,
-            planTasks,
-            onPlanMinutes: onPlanMinutes,
-          ),
+          'subjectStudyMinutes': _bySubjectRows(all, planTasks),
         });
       }
       return studyEnvelope({'ko': 'SAMPLE 지원하지 않는 요청'}, 404);

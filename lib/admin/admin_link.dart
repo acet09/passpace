@@ -4,7 +4,7 @@ import '../data/session.dart';
 import 'admin_api.dart';
 import 'admin_screen.dart';
 import 'admin_widgets.dart';
-import 'design.dart';
+import '../ui/design.dart';
 
 export 'admin_api.dart' show showsAdminPage;
 

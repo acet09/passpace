@@ -52,35 +52,14 @@ List<_TrendDay> _trendDays(
   bool planReady,
   List<InsightsSubjectRecords>? history,
 ) {
-  final tasksByDate = {
-    for (final entry in planned.entries)
-      entry.key: entry.value.map((task) => task.id).nonNulls.toSet(),
-  };
   final breakdown = <DateTime, List<_TrendMetric>>{};
   for (final group in history ?? const <InsightsSubjectRecords>[]) {
-    final durations = <DateTime, (int, int)>{
-      // [12-06 병합] 서버가 날짜별로 합친 값이 있으면 기록 없이 그대로 쓴다.
-      for (final MapEntry(:key, :value) in group.daily?.entries ?? const [])
-        key: (value.minutes, value.onPlan),
-    };
-    for (final record in group.daily == null
-        ? group.records
-        : const <StudyRecord>[]) {
-      final date = record.date;
-      final (minutes, linked) = durations[date] ?? (0, 0);
-      durations[date] = (
-        minutes + record.minutes,
-        linked +
-            (tasksByDate[date]?.contains(record.taskId) == true
-                ? record.minutes
-                : 0),
-      );
-    }
-    for (final entry in durations.entries) {
-      (breakdown[entry.key] ??= []).add((
+    // [12-06 병합] 서버가 날짜별로 합친 값을 그대로 쓴다.
+    for (final MapEntry(:key, :value) in group.daily.entries) {
+      (breakdown[key] ??= []).add((
         subject: group.subject,
-        minutes: entry.value.$1,
-        linked: entry.value.$2,
+        minutes: value.minutes,
+        linked: value.onPlan,
       ));
     }
   }

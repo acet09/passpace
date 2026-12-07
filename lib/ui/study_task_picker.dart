@@ -4,6 +4,7 @@ import '../data/api.dart';
 import '../data/models.dart'
     show StudyTask, durationLabel, isoDay, studiedLabel;
 import '../data/session.dart';
+import '../data/study_history.dart';
 import '../data/study_models.dart';
 import 'design.dart';
 import 'pace_colors.dart';
@@ -98,20 +99,12 @@ class _StudyTaskPickerState extends State<StudyTaskPicker> {
       items = [];
     });
     try {
-      final all = <StudyTaskChoice>[];
-      for (var next = 0; next <= 10000; next++) {
-        final result = await api.studyPlanTasks(page: next);
-        if (!current(turn)) return;
-        if (result.page != next ||
-            result.items.any((t) => t.status != 'ACTIVE')) {
-          throw FormatException('Unexpected plan choices');
-        }
-        all.addAll(result.items);
-        if (!result.hasNext) break;
-        if (next == 10000 || result.items.isEmpty) {
-          throw FormatException('Incomplete plan choices');
-        }
-      }
+      final all = await readActivePlanTasks(
+        api,
+        isCurrent: () => current(turn),
+        what: 'plan choices',
+      );
+      if (all == null) return;
       // 배정·공부 시간은 안내용이다. 읽지 못해도 과목은 고를 수 있다.
       var found = <int, StudyTask>{};
       try {

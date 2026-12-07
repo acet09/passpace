@@ -50,16 +50,7 @@ class StudyTimer extends ChangeNotifier {
       locked ||
       phase == StudyTimerPhase.running ||
       elapsed > Duration.zero;
-  DateTime _day(DateTime instant) {
-    final seoul = instant.toUtc().add(const Duration(hours: 9));
-    return DateTime(seoul.year, seoul.month, seoul.day);
-  }
-
-  DateTime get _boundary => DateTime.utc(
-    date!.year,
-    date!.month,
-    date!.day + 1,
-  ).subtract(const Duration(hours: 9));
+  DateTime get _boundary => endOfDayInSeoul(date!);
   DateTime? get endOfDayUtc => date == null ? null : _boundary;
 
   Future<void> alignElapsed(int milliseconds) async {
@@ -146,7 +137,7 @@ class StudyTimer extends ChangeNotifier {
         if (phase == StudyTimerPhase.running) {
           final anchorText = data['anchor'] as String;
           final anchor = DateTime.parse(anchorText);
-          if (!anchorText.endsWith('Z') || _day(anchor) != date) {
+          if (!anchorText.endsWith('Z') || dayInSeoul(anchor) != date) {
             throw const FormatException('Timer anchor');
           }
           final current = now().toUtc();
@@ -163,7 +154,7 @@ class StudyTimer extends ChangeNotifier {
               86400000,
               amount + math.min(delta, remaining),
             );
-            if (delta >= remaining || _day(current) != date) {
+            if (delta >= remaining || dayInSeoul(current) != date) {
               phase = StudyTimerPhase.paused;
               dayEnded = true;
             } else {
@@ -176,7 +167,7 @@ class StudyTimer extends ChangeNotifier {
         //         그대로 두면 과목을 바꾸지 못하고 새 계획의 "바로 사용"까지 막으므로 지운다.
         if (phase == StudyTimerPhase.paused &&
             date != null &&
-            date != _day(now()) &&
+            date != dayInSeoul(now()) &&
             _milliseconds < 60000) {
           phase = StudyTimerPhase.idle;
           date = null;
@@ -242,12 +233,12 @@ class StudyTimer extends ChangeNotifier {
       return false;
     }
     final current = now().toUtc();
-    if (date != null && date != _day(current)) {
+    if (date != null && date != dayInSeoul(current)) {
       dayEnded = true;
       await _write();
       return false;
     }
-    date ??= _day(current);
+    date ??= dayInSeoul(current);
     _anchor = current;
     _anchorTicks = ticks();
     phase = StudyTimerPhase.running;
