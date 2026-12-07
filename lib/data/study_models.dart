@@ -38,16 +38,21 @@ class StudyRecord {
       inputMethod = data['inputMethod'] as String?;
 }
 
-class StudyRecordPage {
-  final List<StudyRecord> items;
+/// 쪽 단위 응답의 공통 모양: 항목, 쪽 번호, 다음 쪽이 있는가.
+abstract class StudyPage<T> {
+  final List<T> items;
   final int page, pageSize;
   final bool hasNext;
 
-  StudyRecordPage.from(Json data)
-    : items = List.unmodifiable(rows(data['items']).map(StudyRecord.from)),
+  StudyPage(Json data, T Function(Json) item)
+    : items = List.unmodifiable(rows(data['items']).map(item)),
       page = _integer(data['page'], 0, 10000),
       pageSize = _integer(data['pageSize'], 1, 100),
       hasNext = data['hasNext'] as bool;
+}
+
+class StudyRecordPage extends StudyPage<StudyRecord> {
+  StudyRecordPage.from(Json data) : super(data, StudyRecord.from);
 }
 
 class StudyTaskChoice {
@@ -89,15 +94,8 @@ class StudyTaskChoice {
   };
 }
 
-class StudyTaskPage {
-  final List<StudyTaskChoice> items;
-  final int page, pageSize;
-  final bool hasNext;
-  StudyTaskPage.from(Json data)
-    : items = List.unmodifiable(rows(data['items']).map(StudyTaskChoice.from)),
-      page = _integer(data['page'], 0, 10000),
-      pageSize = _integer(data['pageSize'], 1, 100),
-      hasNext = data['hasNext'] as bool;
+class StudyTaskPage extends StudyPage<StudyTaskChoice> {
+  StudyTaskPage.from(Json data) : super(data, StudyTaskChoice.from);
 }
 
 /// Shows each subject once while preserving an actual, owned task reference.
@@ -105,6 +103,9 @@ List<StudyTaskChoice> distinctStudySubjects(
   Iterable<StudyTaskChoice> tasks,
   DateTime date, {
   int? selectedId,
+
+  /// [12-06] 배정 시간을 다 채운 분량인가. 같은 과목이면 덜 채운 분량을 대표로 보여 준다.
+  bool Function(StudyTaskChoice task)? filled,
 }) {
   final groups = <String, StudyTaskChoice>{};
   String identity(StudyTaskChoice task) {
@@ -120,6 +121,7 @@ List<StudyTaskChoice> distinctStudySubjects(
     if (a.id == selectedId) return -1;
     if (b.id == selectedId) return 1;
     if (a.status != b.status) return a.status == 'ACTIVE' ? -1 : 1;
+    if (filled != null && filled(a) != filled(b)) return filled(a) ? 1 : -1;
     final ad = a.scheduledDate?.difference(date).inDays;
     final bd = b.scheduledDate?.difference(date).inDays;
     final distance = (ad?.abs() ?? 0x7fffffff).compareTo(
@@ -145,10 +147,62 @@ class StudyDay {
       minutes = _integer(data['durationMinutes'], 0, 1440);
 }
 
+/// [12-05] 한 과목의 공부시간. 서버가 기록을 과목별로 묶어 보낸다 (앱은 합산하지 않는다).
+class StudySubjectTime {
+  final int? subjectId;
+  final String name;
+
+  /// 할 일에 연결한 기록인가 (false = 과목 미연결 묶음).
+  final bool linked;
+
+  /// 이 과목의 자격증 (과목 색을 찾는 데 쓴다, 모르면 null).
+  final String? exam;
+  final int minutes;
+  final Map<DateTime, int> byDay;
+
+  /// [12-06 병합] 날짜별 계획 연결 시간: 그날 배정된 할 일(진행 중인 계획)에 연결한 기록의 시간.
+  final Map<DateTime, int> onPlanByDay;
+
+  StudySubjectTime.from(Json data)
+    : subjectId = _id(data['subjectId']),
+      name = data['name'] as String,
+      linked = data['linked'] == true,
+      exam = data['certificationName'] as String?,
+      minutes = _integer(data['durationMinutes'], 1, 1440 * 366),
+      byDay = {
+        for (final day in rows(data['dailyStudyMinutes']))
+          studyDate(day['studyDate']): _integer(
+            day['durationMinutes'],
+            1,
+            1440,
+          ),
+      },
+      onPlanByDay = {
+        for (final day in rows(data['dailyStudyMinutes']))
+          studyDate(day['studyDate']): _integer(day['onPlanMinutes'], 0, 1440),
+      };
+}
+
+/// [12-05] 과목별 공부시간은 덧붙인 정보다. 한 과목의 값이 이상해도 그 과목만 빼고 통계 화면은 보여 준다.
+List<StudySubjectTime> _subjects(Json data) {
+  final found = <StudySubjectTime>[];
+  for (final row in data['subjectStudyMinutes'] as List) {
+    try {
+      found.add(StudySubjectTime.from(row as Json));
+    } catch (_) {
+      // 읽지 못한 과목은 건너뛴다.
+    }
+  }
+  return List.unmodifiable(found);
+}
+
 class StudyStats {
   final DateTime start, end;
   final int totalMinutes;
   final List<StudyDay> days;
+
+  /// 과목별 공부시간 (많은 순).
+  final List<StudySubjectTime> subjects;
 
   /// [12-02] 기간 안에 배정된 할 일 중 배정 시간만큼 기록한 할 일의 비율(%). 배정된 할 일이 없으면 null.
   final double? completionRate;
@@ -157,9 +211,10 @@ class StudyStats {
     this.start,
     this.end,
     this.totalMinutes,
-    this.days, [
+    this.days,
     this.completionRate,
-  ]);
+    this.subjects,
+  );
 
   factory StudyStats.from(Json data) {
     final start = studyDate(data['startDate']);
@@ -193,6 +248,7 @@ class StudyStats {
       data['completionRate'] is num
           ? (data['completionRate'] as num).toDouble()
           : null,
+      _subjects(data),
     );
   }
 }

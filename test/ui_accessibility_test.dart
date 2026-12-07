@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -10,11 +12,13 @@ import 'package:passpace_mobile/main.dart';
 import 'package:passpace_mobile/data/models.dart';
 import 'package:passpace_mobile/ui/dashboard.dart';
 import 'package:passpace_mobile/ui/design.dart';
-import 'package:passpace_mobile/ui/planner.dart';
+import 'package:passpace_mobile/ui/pace_colors.dart';
+import 'package:passpace_mobile/ui/plan_preview.dart';
 import 'package:passpace_mobile/ui/plan_comparison.dart';
-import 'package:passpace_mobile/data/plan_comparison.dart';
 
 import 'support/draft_storage.dart';
+import 'support/study_fixture.dart';
+import 'timer_navigation_test.dart' show boot, nav;
 
 Json samplePlanData() => {
   'planId': 1,
@@ -28,6 +32,7 @@ Json samplePlanData() => {
       'certificationName': '정보처리기사 필기 (2027~)',
       'subjectName': '데이터베이스 구축과 소프트웨어 개발 기초',
       'minutes': 960,
+      'creditedMinutes': 0,
     },
   ],
 };
@@ -67,7 +72,133 @@ Future<void> screen(
 }
 
 void main() {
-  testWidgets('화면과 과목 상세의 배경은 흰색이며 파란 강조색을 유지한다', (t) async {
+  double contrast(Color a, Color b) {
+    final l1 = a.computeLuminance(), l2 = b.computeLuminance();
+    return l1 >= l2 ? (l1 + .05) / (l2 + .05) : (l2 + .05) / (l1 + .05);
+  }
+
+  testWidgets('다크 모드에서 비활성 버튼 안내에도 충분한 대비를 유지한다', (t) async {
+    darkMode.value = true;
+    addTearDown(() => darkMode.value = false);
+    await screen(
+      t,
+      ColoredBox(
+        color: pal.surface,
+        child: const PrimaryAction('공부 가능시간을 선택해 주세요', null),
+      ),
+      width: 412,
+      scale: 1,
+    );
+    final action = find.byType(FilledButton);
+    expect(t.widget<FilledButton>(action).onPressed, isNull);
+    final label = find.descendant(of: action, matching: find.byType(RichText));
+    final material = find.descendant(
+      of: action,
+      matching: find.byType(Material),
+    );
+    final background = Color.alphaBlend(
+      t.widget<Material>(material).color!,
+      pal.surface,
+    );
+    final foreground = Color.alphaBlend(
+      t.widget<RichText>(label).text.style!.color!,
+      background,
+    );
+    expect(contrast(foreground, background), greaterThanOrEqualTo(4.5));
+  });
+  test('Athletic White 작은 글자, 상태 및 진행 그래픽의 대비', () {
+    for (final colors in [
+      PaceColors.light,
+      PaceColors.homeLight,
+      PaceColors.dark,
+    ]) {
+      for (final (foreground, background) in [
+        (colors.text, colors.canvas),
+        (colors.textSecondary, colors.canvas),
+        (colors.textSecondary, colors.surface),
+        (colors.textSecondary, colors.surfaceSecondary),
+        (colors.textSecondary, colors.warningSurface),
+        (colors.onBrand, colors.brand),
+        (colors.actionText, colors.surface),
+        (colors.actionText, colors.surfaceSecondary),
+        (colors.success, colors.surface),
+        (colors.warning, colors.surface),
+        (colors.warning, colors.warningSurface),
+        (colors.error, colors.surface),
+      ]) {
+        expect(
+          contrast(foreground, background),
+          greaterThanOrEqualTo(4.5),
+          reason: '${foreground.toARGB32()} on ${background.toARGB32()}',
+        );
+      }
+      for (final fill in [
+        colors.progressFill,
+        colors.goalRingFill,
+        const Color(0xff8868d5),
+        const Color(0xff17846f),
+        const Color(0xffc66a2c),
+      ]) {
+        final edge = colors.graphicOutline(fill, colors.progressTrack) ?? fill;
+        expect(contrast(edge, colors.progressTrack), greaterThanOrEqualTo(3));
+        expect(contrast(edge, colors.surface), greaterThanOrEqualTo(3));
+      }
+    }
+  });
+
+  for (final (dark, canvas, brand) in [
+    (false, Color(0xfff7f8fa), Color(0xffd0ef76)),
+    (true, Color(0xff101722), Color(0xffc8e881)),
+  ]) {
+    testWidgets('홈에 Athletic White 적용 · 다크 모드 $dark', (t) async {
+      final fixture = StudyFixture();
+      darkMode.value = dark;
+      addTearDown(() => darkMode.value = false);
+      addTearDown(fixture.dispose);
+      await boot(t, fixture);
+
+      ThemeData screenTheme() =>
+          Theme.of(t.element(find.byType(NavigationBar)));
+
+      expect(screenTheme().scaffoldBackgroundColor, canvas);
+      expect(screenTheme().navigationBarTheme.indicatorColor, brand);
+      expect(find.text('오늘의 학습'), findsOneWidget);
+      await nav(t, '내 정보');
+      expect(screenTheme().scaffoldBackgroundColor, pal.paper);
+      expect(screenTheme().colorScheme.primary, brand);
+      await nav(t, '홈');
+      expect(screenTheme().scaffoldBackgroundColor, canvas);
+    });
+  }
+
+  testWidgets('다크 모드 전환 중에도 입력을 막지 않고 현재 탭을 유지한다', (t) async {
+    final fixture = StudyFixture();
+    FlutterSecureStorage.setMockInitialValues({});
+    addTearDown(() => darkMode.value = false);
+    addTearDown(fixture.dispose);
+    await boot(t, fixture);
+    await nav(t, '내 정보');
+
+    final change = setDarkMode(true);
+    Object? pointerError;
+    try {
+      GestureBinding.instance.handlePointerEvent(
+        const PointerHoverEvent(position: Offset(1, 1)),
+      );
+    } catch (error) {
+      pointerError = error;
+    }
+    await t.pumpAndSettle();
+    expect(pointerError, isNull);
+    await change;
+    expect(await FlutterSecureStorage().read(key: darkModeKey), '1');
+    expect(find.text('다크 모드'), findsOneWidget);
+    await nav(t, '홈');
+    final theme = Theme.of(t.element(find.byType(NavigationBar)));
+    expect(theme.scaffoldBackgroundColor, PaceColors.dark.canvas);
+  });
+
+  testWidgets('과목 상세는 기존 배경과 라임 강조색을 사용한다', (t) async {
     final task = samplePlan().byDay.values.single.single;
     await t.pumpWidget(
       MaterialApp(
@@ -87,8 +218,8 @@ void main() {
     expect(theme.scaffoldBackgroundColor, lightPalette.paper);
     expect(theme.appBarTheme.backgroundColor, lightPalette.paper);
     expect(theme.bottomSheetTheme.backgroundColor, Colors.white);
-    expect(theme.colorScheme.primary, lightPalette.blue);
-    expect(theme.navigationBarTheme.indicatorColor, lightPalette.pale);
+    expect(theme.colorScheme.primary, PaceColors.light.brand);
+    expect(theme.navigationBarTheme.indicatorColor, PaceColors.light.brand);
     await t.tap(find.text('과목 상세 열기'));
     await t.pumpAndSettle();
     final sheet = t.widget<BottomSheet>(find.byType(BottomSheet));
@@ -237,12 +368,13 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(planTab);
         await t.pumpAndSettle();
-        await t.tap(find.byTooltip('학습계획 메뉴'));
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('학습계획 관리'));
         await t.pumpAndSettle();
         final create = find.byKey(const ValueKey('plan-menu-create'));
         await t.tap(create);
         await t.pumpAndSettle();
-        final defaults = find.text('새 계획 기본값');
+        final defaults = find.text('기본 학습 설정');
         await t.ensureVisible(defaults);
         await t.pumpAndSettle();
         await t.tap(defaults);
@@ -264,6 +396,26 @@ void main() {
           'days': [
             {'date': '2026-11-15', 'allocatedMinutes': 960, 'allocations': []},
           ],
+          // 서버가 계산해 주는 "지금 쓰는 계획과의 차이"
+          'comparison': {
+            'planId': 1,
+            'versionNo': 1,
+            'token': '1:1',
+            'beforeMinutes': p.on(DateTime(2026, 11, 15)).single.minutes,
+            'afterMinutes': 0,
+            'added': 0,
+            'removed': 1,
+            'adjusted': 0,
+            'changes': [
+              {
+                'date': '2026-11-15',
+                'certificationName': p.on(DateTime(2026, 11, 15)).single.exam,
+                'subjectName': p.on(DateTime(2026, 11, 15)).single.subject,
+                'before': p.on(DateTime(2026, 11, 15)).single.minutes,
+                'after': 0,
+              },
+            ],
+          },
         });
         await screen(
           t,
@@ -271,7 +423,10 @@ void main() {
             children: [
               TaskTile(p.on(DateTime(2026, 11, 15)).single, onTap: () {}),
               WeekLoad(preview.weekAt(0)),
-              PlanComparisonSummary(PlanComparison(p, preview)),
+              PlanComparisonSummary(
+                preview.comparison!,
+                feasible: preview.feasible,
+              ),
             ],
           ),
           width: width,
@@ -287,41 +442,6 @@ void main() {
       });
     }
   }
-  testWidgets('작은 화면의 날짜 선택도 Android 터치 영역을 충족한다', (t) async {
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
-    final semantics = t.ensureSemantics();
-    try {
-      await screen(
-        t,
-        ScrollBody(
-          children: [
-            WeekStrip(
-              selected: DateTime(2026, 11, 15),
-              today: DateTime(2026, 11, 15),
-              plan: samplePlan(),
-              change: (_) {},
-            ),
-          ],
-        ),
-        width: 320,
-        scale: 1.5,
-      );
-      final day = find.byWidgetPredicate(
-        (w) =>
-            w is Semantics &&
-            (w.properties.label ?? '').contains('15일') &&
-            w.properties.button == true,
-      );
-      expect(t.getSize(day).width, greaterThanOrEqualTo(48));
-      final viewport = t.getRect(find.byType(HorizontalChoices));
-      expect(t.getRect(day).left, greaterThanOrEqualTo(viewport.left - 1));
-      expect(t.getRect(day).right, lessThanOrEqualTo(viewport.right + 1));
-      await expectLater(t, meetsGuideline(androidTapTargetGuideline));
-    } finally {
-      semantics.dispose();
-    }
-  });
   testWidgets('큰 글자·키보드·긴 오류에서도 다음 버튼을 사용할 수 있다', (t) async {
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);

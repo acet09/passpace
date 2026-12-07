@@ -71,7 +71,8 @@ class _EditProfileState extends State<EditProfile> {
                     enabled: !busy,
                     maxLength: 50,
                     textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(labelText: '닉네임'),
+                    decoration: athleticInputDecoration(context)
+                        .copyWith(labelText: '닉네임'),
                   ),
                   FieldGap(),
                   TextField(
@@ -79,13 +80,15 @@ class _EditProfileState extends State<EditProfile> {
                     enabled: !busy,
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.done,
-                    decoration: InputDecoration(labelText: '이메일'),
+                    decoration: athleticInputDecoration(context)
+                        .copyWith(labelText: '이메일'),
                   ),
                   FieldGap(),
                   DropdownButtonFormField<String>(
                     initialValue: major,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: '전공 구분'),
+                    decoration: athleticInputDecoration(context)
+                        .copyWith(labelText: '전공 구분'),
                     items: majorChoices.entries
                         .map(
                           (e) => DropdownMenuItem(

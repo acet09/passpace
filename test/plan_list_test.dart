@@ -67,6 +67,7 @@ void main() {
                   'certificationName': 'SQLD',
                   'subjectName': 'SQL 기본 및 활용',
                   'minutes': 90,
+                  'creditedMinutes': 0,
                 },
               ],
             },

@@ -4,11 +4,24 @@ import '../data/api.dart';
 import '../data/models.dart';
 import 'admin_api.dart';
 import 'admin_info.dart';
-import 'design.dart';
+import '../ui/design.dart';
 
 Json adminObject(Object? value) => object(value);
 Json adminOptional(Object? value) => value is Json ? value : {};
 int adminNumber(Object? value) => value is num ? value.toInt() : 0;
+
+/// [12-06 비용 절감] 달러 금액 표시. 숫자가 아니면(옛 서버) null → 줄을 숨긴다
+String? adminUsd(Object? value) {
+  if (value is! num) return null;
+  if (value > 0 && value < 0.01) return '\$0.01 미만';
+  return '\$${value.toStringAsFixed(2)}';
+}
+
+/// [12-06] 12345 -> 12,345
+String adminCount(Object? value) {
+  final n = adminNumber(value);
+  return '${n < 0 ? '-' : ''}${groupThousands(n.abs().toString())}';
+}
 String adminText(Object? value) =>
     value == null || value == '' ? '—' : '$value';
 const adminSources = {
@@ -20,19 +33,27 @@ const adminSources = {
   'DUMMY': '더미',
   'OTHER': '기타',
 };
-const adminCertificates = {
-  'ALL': '전체 자격증',
-  '1320': '정보처리기사',
-  'SQLD': 'SQLD',
-  'CA1': '컴활 1급',
-  'ADSP': 'ADsP',
-  // [11-26] 추가 자격증
-  'SAFETY': '산업안전기사',
-  'CA2': '컴활 2급',
-  'BIGDATA': '빅데이터분석기사',
-  'ACC1': '전산회계 1급',
-  'ACC2': '전산회계 2급',
-};
+
+/// 자격증 코드 → 이름 (자격증 필터와 건수 표의 이름).
+/// [12-05] 목록을 앱에 적어 두지 않고 서버(/overview/home 의 certificates)가 DB 값으로 내려준다.
+/// 자격증이 늘어도 앱을 고치지 않는다. 받기 전에는 "전체 자격증"만 있다.
+final adminCertificates = <String, String>{'ALL': '전체 자격증'};
+
+/// 서버가 보낸 [{code, name}] 을 [adminCertificates] 에 넣는다. 목록이 아니거나 비어 있으면 그대로 둔다.
+void setAdminCertificates(Object? rows) {
+  if (rows is! List) return;
+  final found = <String, String>{
+    for (final row in rows)
+      if (row is Map && row['code'] is String && row['name'] is String)
+        row['code'] as String: row['name'] as String,
+  };
+  if (found.isEmpty) return;
+  adminCertificates
+    ..clear()
+    ..['ALL'] = '전체 자격증'
+    ..addAll(found);
+}
+
 const adminStatuses = {
   'ALL': '전체 상태',
   'VALID': '검증됨 · VALID',

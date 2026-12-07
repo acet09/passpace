@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passpace_mobile/data/api.dart';
 import 'package:passpace_mobile/data/models.dart';
-import 'package:passpace_mobile/ui/design.dart' show muted, lightPalette;
+import 'package:passpace_mobile/ui/design.dart' show darkMode, muted;
+import 'package:passpace_mobile/ui/pace_colors.dart';
 import 'package:passpace_mobile/ui/subject_color_picker.dart';
 
 import 'study_records_test.dart' show tapStudy;
@@ -31,6 +32,9 @@ void main() {
           (color.computeLuminance() + .05);
       expect(contrast, greaterThanOrEqualTo(3));
     }
+    addTearDown(() => darkMode.value = false);
+    darkMode.value = true;
+    expect(automaticSubjectColors(subjects, 'SAMPLE 계정'), colors);
   });
 
   testWidgets('자동 색은 겹치지 않고 직접 고른 같은 색은 앱을 다시 열어도 유지된다', (t) async {
@@ -55,6 +59,7 @@ void main() {
                   'subjectName': item['subjectName'],
                   'date': item['scheduledDate'],
                   'minutes': 120,
+                  'creditedMinutes': 0,
                 },
               {
                 'taskId': 503,
@@ -63,6 +68,7 @@ void main() {
                 'subjectName': fixture.planTasks.first['subjectName'],
                 'date': tomorrow,
                 'minutes': 120,
+                'creditedMinutes': 0,
               },
             ],
           },
@@ -112,17 +118,48 @@ void main() {
         fixture.requests.where((r) => r.url.path == '/study/sessions').length;
     final beforePlan = historyReads();
     await nav(t, '학습계획');
-    expect(await planDot(501), firstAutomatic);
+    Color? planTint(Color? color) => color == null
+        ? null
+        : Color.alphaBlend(
+            color.withValues(alpha: .13),
+            PaceColors.homeLight.canvas,
+          );
+    expect(await planDot(501), planTint(firstAutomatic));
     expect(find.byKey(const ValueKey('plan-month-calendar')), findsOneWidget);
     final planProgress = find.byKey(const ValueKey('plan-task-progress-501'));
     expect(barColor(planProgress), firstAutomatic);
     expect(t.widget<LinearProgressIndicator>(planProgress).value, .5);
     expect(historyReads(), beforePlan);
+    await tapStudy(t, find.byTooltip('학습계획 관리'));
+    await tapStudy(t, find.text('과목 색상 관리'));
+    final editor = find.byKey(const ValueKey('plan-subject-colors'));
+    expect(editor, findsOneWidget);
+    await tapStudy(
+      t,
+      find.descendant(
+        of: editor,
+        matching: find.text(fixture.planTasks.first['subjectName'] as String),
+      ),
+    );
+    await tapStudy(t, find.text('청록').last);
+    expect(
+      find.descendant(of: editor, matching: find.text('청록')),
+      findsWidgets,
+    );
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(await planDot(501), planTint(teal));
     await nav(t, '홈');
-    await pick(501, '청록');
+    expect(
+      find.descendant(
+        of: marker,
+        matching: find.byIcon(Icons.auto_stories_outlined),
+      ),
+      findsOneWidget,
+    );
     expect(
       (t.widget<DecoratedBox>(marker).decoration as BoxDecoration).color,
-      teal,
+      Color.alphaBlend(teal.withValues(alpha: .13), PaceColors.light.canvas),
     );
     expect(barColor(bar), teal);
     expect(t.widget<LinearProgressIndicator>(bar).value, .5);
@@ -145,7 +182,7 @@ void main() {
     await showDay(tomorrow);
     final preview = find.byKey(const ValueKey('home-week-selected-day'));
     expect(
-      find.descendant(of: preview, matching: find.text('2시간')),
+      find.descendant(of: preview, matching: find.text('목표 2시간')),
       findsOneWidget,
     );
     await showDay(emptyDay);
@@ -167,7 +204,7 @@ void main() {
       isTrue,
     );
     await tapStudy(t, find.byKey(ValueKey('calendar-day-$tomorrow')));
-    expect(await planDot(503), teal);
+    expect(await planDot(503), planTint(teal));
     expect(find.byKey(const ValueKey('plan-task-progress-503')), findsNothing);
     await nav(t, '홈');
     await pick(502, '청록');
@@ -200,7 +237,10 @@ void main() {
     final connectedDot = find.byKey(const ValueKey('study-task-color-502'));
     expect(
       (t.widget<DecoratedBox>(connectedDot).decoration as BoxDecoration).color,
-      secondAutomatic,
+      Color.alphaBlend(
+        secondAutomatic!.withValues(alpha: .15),
+        PaceColors.homeLight.canvas,
+      ),
     );
     await tapStudy(t, find.byKey(const ValueKey('study-task-502')));
     expect(ringColor(), secondAutomatic);
@@ -213,11 +253,18 @@ void main() {
     final manualDot = find.byKey(const ValueKey('study-task-color-501'));
     expect(
       (t.widget<DecoratedBox>(manualDot).decoration as BoxDecoration).color,
-      teal,
+      Color.alphaBlend(
+        teal.withValues(alpha: .15),
+        PaceColors.homeLight.canvas,
+      ),
     );
-    await tapStudy(t, find.text('과목 연결 없음'));
-    expect(ringColor(), lightPalette.blue);
+    await tapStudy(t, find.text('자유 학습'));
+    final pace = PaceColors.homeLight;
+    expect(ringColor(), pace.graphicOutline(pace.brand, pace.progressTrack));
+    expect(t.widget<CircularProgressIndicator>(ring).value, 0);
 
+    fixture.planTasks.first['subjectId'] = 11;
+    fixture.history.first['subjectId'] = 11;
     fixture.planTasks.add({
       ...fixture.planTasks.first,
       'taskId': 810,
@@ -231,13 +278,11 @@ void main() {
       'planId': 10,
       'durationMinutes': 20,
     });
-    Color? dotColor(String key) =>
-        (t.widget<DecoratedBox>(find.byKey(ValueKey(key))).decoration
-                as BoxDecoration)
-            .color;
+    Color? iconColor(String key) =>
+        t.widget<Icon>(find.byKey(ValueKey(key))).color;
     await tapStudy(t, find.byKey(const ValueKey('open-study-history')));
-    expect(dotColor('study-record-color-1'), teal);
-    expect(dotColor('study-record-color-3'), teal);
+    expect(iconColor('study-record-color-1'), teal);
+    expect(iconColor('study-record-color-3'), teal);
     expect(find.byKey(const ValueKey('study-record-color-2')), findsNothing);
     fixture.history.add({
       ...fixture.history.first,
@@ -248,10 +293,18 @@ void main() {
       'durationMinutes': 10,
     });
     await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
-    expect(dotColor('study-subject-color-0'), teal);
-    final subjectBar = find.byKey(const ValueKey('study-subject-bar-0'));
-    expect(barColor(subjectBar), teal);
-    expect(t.widget<LinearProgressIndicator>(subjectBar).value, 1);
+    final swatch = t.widget<DecoratedBox>(
+      find.byKey(const ValueKey('study-subject-color-0')),
+    );
+    expect((swatch.decoration as BoxDecoration).color, teal);
+    final donut = find.byKey(const ValueKey('insights-donut'));
+    expect(donut, findsOneWidget);
+    await tapStudy(t, find.byKey(const ValueKey('insights-subject-0')));
+    expect(
+      t.widget<Text>(find.byKey(const ValueKey('insights-donut-label'))).data,
+      'SAMPLE 정보처리기사의 긴 과목 이름',
+    );
+    await tapStudy(t, find.byKey(const ValueKey('insights-subject-0')));
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('study-subject-breakdown')),
@@ -259,7 +312,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('study-subject-color-1')), findsNothing);
+    expect(find.byKey(const ValueKey('study-subject-color-1')), findsOneWidget);
+    await tapStudy(t, find.byKey(const ValueKey('insights-details')));
     final breakdown = find.byKey(const ValueKey('study-selected-subjects'));
     Finder selectedText(String value) =>
         find.descendant(of: breakdown, matching: find.text(value));
@@ -311,7 +365,7 @@ void main() {
     await tapStudy(t, databaseFilter);
     expect(t.widget<FilterChip>(databaseChip).selected, isTrue);
     expect(t.widget<Text>(selectedDay).data, '10분');
-    expect(t.widget<Text>(total).data, '2시간');
+    expect(t.widget<Text>(total).textSpan!.toPlainText(), '2시간');
     expect(selectedText('SAMPLE 정보처리기사의 긴 과목 이름'), findsNothing);
     expect(t.renderObject(plot), paints..rect(color: secondAutomatic));
     await tapStudy(t, find.byTooltip('이전 날짜'));

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:passpace_mobile/ui/admin_link.dart';
-import 'package:passpace_mobile/ui/admin_widgets.dart';
+import 'package:passpace_mobile/admin/admin_link.dart';
+import 'package:passpace_mobile/admin/admin_widgets.dart';
 import 'package:passpace_mobile/ui/design.dart';
 
 import 'support/admin_fixture.dart';
@@ -100,7 +100,7 @@ void main() {
     );
     final f = await openAdmin(t);
     expect(find.text('수집 관리'), findsOneWidget);
-    expect(find.text('수집 데이터'), findsOneWidget);
+    expect(find.text('수집 범위'), findsOneWidget); // [12-06] 수집 데이터는 결과 탭
     expect(browserCalls, isEmpty);
     final adminRequests = f.requests.where(
       (r) => r.url.path.startsWith('/admin/'),
@@ -153,6 +153,8 @@ void main() {
   });
   testWidgets('초기화는 대상 건수와 정확한 확인 문구를 요구하며 취소는 삭제하지 않는다', (t) async {
     final f = await openAdmin(t);
+    await t.tap(find.byTooltip('관리 메뉴')); // [12-06] 복구·초기화는 ⋮ 메뉴 한 곳
+    await t.pumpAndSettle();
     await tapVisible(t, find.text('복구 리포트·후기 초기화'));
     await tapVisible(t, find.text('후기 초기화'));
     expect(find.textContaining('velog 2건 · 티스토리 1건'), findsOneWidget);
@@ -197,7 +199,8 @@ void main() {
   });
   testWidgets('후기 페이지 이동과 상세 조회는 서버 페이지·기존 데이터를 사용한다', (t) async {
     final f = await openAdmin(t);
-    await tapVisible(t, find.text('수집 데이터'));
+    await tapVisible(t, find.text('결과')); // [12-06] 수집 데이터는 결과 탭
+    await tapVisible(t, find.text('수집 데이터').last);
     expect(find.text('전체 21건 · 1 / 2쪽'), findsOneWidget);
     await t.tap(find.text('다음'));
     await t.pumpAndSettle();
@@ -311,7 +314,8 @@ void main() {
       },
     );
     await openAdmin(t, fixture: f);
-    await tapVisible(t, find.text('후기 수집'));
+    await tapVisible(t, find.text('정제')); // [12-06] 재판정은 정제 탭 고급
+    await tapVisible(t, find.text('네이버 본문 재판정'));
     expect(find.textContaining('블로그 4900건'), findsOneWidget);
     await tapVisible(t, find.text('재판정 시작'));
     await t.tap(find.text('시작하기'));
@@ -335,8 +339,15 @@ void main() {
       ) async {
         await openAdmin(t, width: width, scale: scale);
         expect(t.takeException(), isNull);
-        for (final menu in ['후기 수집', '수집 범위', '수집 데이터']) {
-          await tapVisible(t, find.text(menu));
+        // [12-06] 메뉴마다 들어 있는 탭을 먼저 고른다
+        for (final (tab, menu) in [
+          ('수집', '후기 수집'),
+          ('수집', '수집 범위'),
+          ('정제', '네이버 본문 재판정'),
+          ('결과', '수집 데이터'),
+        ]) {
+          await tapVisible(t, find.text(tab));
+          await tapVisible(t, find.text(menu).last);
           if (menu == '수집 데이터') await tapVisible(t, find.text('조회 조건'));
           await t.drag(
             find.byType(SingleChildScrollView).first,

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:passpace_mobile/ui/admin_info.dart';
-import 'package:passpace_mobile/ui/admin_widgets.dart';
+import 'package:passpace_mobile/admin/admin_info.dart';
+import 'package:passpace_mobile/admin/admin_widgets.dart';
 
 /// [용성·11-21] 수집 영역 제목 옆 "수집자료정보" 링크와 설명 페이지
 void main() {

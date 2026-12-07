@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../data/study_models.dart';
 import 'design.dart';
+import 'pace_colors.dart';
 
 typedef StudySubjectColor = Color? Function(StudyTaskChoice task);
 
@@ -22,16 +23,24 @@ class SubjectColorDot extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: label,
-    child: SizedBox.square(
-      dimension: size,
-      child: DecoratedBox(
-        key: markerKey,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  Widget build(BuildContext context) {
+    final colors = PaceColors.maybeOf(context);
+    final outline = colors?.graphicOutline(color, colors.surface);
+    return Semantics(
+      label: label,
+      child: SizedBox.square(
+        dimension: size,
+        child: DecoratedBox(
+          key: markerKey,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: outline == null ? null : Border.all(color: outline),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 enum SubjectColorChoice {
@@ -72,9 +81,12 @@ enum SubjectColorChoice {
 }
 
 // 어두운 화면에서는 카드 위에서도 보이도록 막대 바탕(rail)에 섞는다.
-Color subjectColorTrack(Color color) => pal.dark
-    ? Color.alphaBlend(color.withValues(alpha: .22), pal.rail)
-    : Color.alphaBlend(color.withValues(alpha: .12), paper);
+Color subjectColorTrack(Color color, {Palette? palette}) {
+  final p = palette ?? pal;
+  return p.dark
+      ? Color.alphaBlend(color.withValues(alpha: .22), p.rail)
+      : Color.alphaBlend(color.withValues(alpha: .12), p.paper);
+}
 
 Map<String, Color> automaticSubjectColors(
   Iterable<String> subjectKeys,
@@ -100,7 +112,11 @@ Map<String, Color> automaticSubjectColors(
       .42 + random.nextDouble() * .18,
     ).toColor();
     final luminance = color.computeLuminance();
-    final trackLuminance = subjectColorTrack(color).computeLuminance();
+    // 색 배정은 테마와 무관하다. 표시할 때만 각 표면에 맞춰 대비를 보완한다.
+    final trackLuminance = subjectColorTrack(
+      color,
+      palette: lightPalette,
+    ).computeLuminance();
     if (luminance >= .17 &&
         (trackLuminance + .05) / (luminance + .05) >= 3 &&
         used.add(color.toARGB32())) {
@@ -120,6 +136,7 @@ Future<SubjectColorChoice?> showSubjectColorPicker(
   required Color automatic,
 }) {
   final currentColor = selected.color ?? automatic;
+  final colors = PaceColors.of(context);
   final automaticIsNamed = SubjectColorChoice.values.any(
     (choice) => choice.color == automatic,
   );
@@ -141,19 +158,80 @@ Future<SubjectColorChoice?> showSubjectColorPicker(
             PageTitle('과목 색상'),
             const SizedBox(height: 4),
             HelpText(subject),
+            const SizedBox(height: 12),
+            Builder(
+              builder: (context) {
+                final colors = PaceColors.of(context);
+                final tint = Color.alphaBlend(
+                  currentColor.withValues(alpha: .16),
+                  colors.surfaceSecondary,
+                );
+                return Pane(
+                  padding: 12,
+                  color: colors.surfaceSecondary,
+                  child: Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: 32,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: tint,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.auto_stories_outlined,
+                            size: 16,
+                            color:
+                                colors.graphicOutline(currentColor, tint) ??
+                                currentColor,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            HelpText('현재 적용 색상'),
+                            const SizedBox(height: 6),
+                            Container(
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: currentColor,
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: 8),
             for (final choice in choices)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                leading: Icon(
-                  Icons.circle,
-                  size: 18,
-                  color: choice.color ?? automatic,
+                leading: SizedBox.square(
+                  dimension: 36,
+                  child: Center(
+                    child: SubjectColorDot(choice.color ?? automatic, size: 17),
+                  ),
+                ),
+                selectedColor: colors.actionText,
+                textColor: colors.text,
+                selectedTileColor: Color.alphaBlend(
+                  colors.brand.withValues(alpha: .22),
+                  colors.surface,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 title: Text(choice.labelFor(automatic)),
                 selected: (choice.color ?? automatic) == currentColor,
                 trailing: (choice.color ?? automatic) == currentColor
-                    ? const Icon(Icons.check_rounded)
+                    ? Icon(Icons.check_rounded, color: colors.actionText)
                     : null,
                 onTap: () => Navigator.pop(
                   sheetContext,

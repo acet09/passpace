@@ -58,6 +58,7 @@ void main() {
           'certificationName': 'SQLD',
           'subjectName': '모델링',
           'minutes': 75,
+          'creditedMinutes': 0,
         },
       ],
     });
@@ -170,6 +171,7 @@ void main() {
                   'certificationName': 'SQLD',
                   'subjectName': 'SQL 활용',
                   'minutes': 45,
+                  'creditedMinutes': 0,
                 },
               ],
             },
@@ -200,17 +202,16 @@ void main() {
     expect(find.text('D-35'), findsOneWidget);
     final mark = find.descendant(
       of: find.byType(AppBar),
-      matching: find.byType(Image),
+      matching: find.byType(PaceMark),
     );
-    expect(
-      (t.widget<Image>(mark).image as AssetImage).assetName,
-      'assets/passpace_launcher.png',
-    );
+    expect(mark, findsOneWidget);
+    final logo = find.descendant(of: mark, matching: find.byType(Image));
+    expect(t.widget<Image>(logo).image, const AssetImage(PaceMark.asset));
     expect(find.text(shortDay(plusDays(today, 35))), findsNothing);
     expect(find.text('SQL 활용'), findsOneWidget);
     expect(
       t.getTopLeft(find.text('D-35')).dy,
-      lessThan(t.getTopLeft(find.text('오늘 진행한 학습')).dy),
+      lessThan(t.getTopLeft(find.text('오늘 공부한 시간')).dy),
     );
     expect(
       t.getBottomLeft(find.text('SQL 활용')).dy,
@@ -423,6 +424,7 @@ void main() {
                   'certificationName': 'SQLD 필기',
                   'subjectName': 'SQL 활용',
                   'minutes': 90,
+                  'creditedMinutes': 0,
                 },
               ],
             },

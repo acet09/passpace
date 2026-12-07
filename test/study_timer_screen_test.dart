@@ -222,13 +222,26 @@ void main() {
     await openStudy(t, fixture);
     await tapStudy(t, find.byKey(const ValueKey('study-timer-open')));
     expect(find.textContaining('25초'), findsOneWidget);
+    await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
+    expect(
+      t
+          .widget<Text>(find.byKey(const ValueKey('study-total')))
+          .textSpan!
+          .toPlainText(),
+      '1시간 30분',
+    );
+    expect(fixture.requests.where((r) => r.method == 'POST'), isEmpty);
+    await tapStudy(t, find.byKey(const ValueKey('study-timer-open')));
     await tapStudy(t, find.text('기록 저장'));
     final request = fixture.requests.singleWhere((r) => r.method == 'POST');
     expect(jsonDecode(request.body)['durationMinutes'], 1);
     expect(fixture.history.last['durationMinutes'], 1);
     await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
     expect(
-      t.widget<Text>(find.byKey(const ValueKey('study-total'))).data,
+      t
+          .widget<Text>(find.byKey(const ValueKey('study-total')))
+          .textSpan!
+          .toPlainText(),
       '1시간 31분',
     );
     expect(t.takeException(), isNull);
@@ -257,7 +270,11 @@ void main() {
     }
     expect(find.text('4개 과목'), findsOneWidget);
     expect(
-      fixture.requests.where((r) => r.url.path == '/study/plan-tasks'),
+      fixture.requests.where(
+        (r) =>
+            r.url.path == '/study/plan-tasks' &&
+            r.url.queryParameters['includeReplaced'] == 'false',
+      ),
       hasLength(2),
     );
     expect(t.takeException(), isNull);

@@ -1,3 +1,5 @@
+import 'plan_comparison.dart';
+
 typedef Json = Map<String, dynamic>;
 
 Json object(Object? value) {
@@ -46,19 +48,49 @@ String suggestedPlanName(Json form) {
   return names.isEmpty ? '학습계획' : names.join(', ');
 }
 
+/// 한국 시각(UTC+9)으로 옮긴 값. 연·월·일·시·분을 한국 시각으로 읽을 때 쓴다.
+DateTime inSeoul(DateTime instant) =>
+    instant.toUtc().add(const Duration(hours: 9));
+
 DateTime dayInSeoul([DateTime? now]) {
-  final kst = (now ?? DateTime.now()).toUtc().add(const Duration(hours: 9));
+  final kst = inSeoul(now ?? DateTime.now());
   return DateTime(kst.year, kst.month, kst.day);
 }
+
+/// 한국 날짜 [day]가 끝나는 순간 (다음 날 0시, UTC 값).
+DateTime endOfDayInSeoul(DateTime day) => DateTime.utc(
+  day.year,
+  day.month,
+  day.day + 1,
+).subtract(const Duration(hours: 9));
 
 DateTime plusDays(DateTime d, int n) => DateTime(d.year, d.month, d.day + n);
 String isoDay(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 String shortDay(DateTime d) => '${d.month}월 ${d.day}일';
+
+/// 숫자 글자에 세 자리마다 쉼표를 넣는다 ("12345" → "12,345").
+String groupThousands(String digits) {
+  final out = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+    out.write(digits[i]);
+  }
+  return out.toString();
+}
+
 String durationLabel(int minutes) {
   if (minutes < 60) return '$minutes분';
   final rest = minutes % 60;
   return '${minutes ~/ 60}시간${rest == 0 ? '' : ' $rest분'}';
+}
+
+/// [12-06] 공부한 시간 문구. [studied]는 넘어온 시간([carriedIn])을 포함한다.
+/// 넘어온 시간만 있으면 같은 숫자를 두 번 쓰지 않는다.
+String studiedLabel(int studied, int carriedIn) {
+  if (carriedIn <= 0) return '공부 ${durationLabel(studied)}';
+  if (studied <= carriedIn) return '${durationLabel(carriedIn)} 넘어옴';
+  return '공부 ${durationLabel(studied)} (${durationLabel(carriedIn)} 넘어옴)';
 }
 
 class Profile {
@@ -88,19 +120,32 @@ class StudyTask {
   final bool completed;
 
   /// 진행률에 치는 시간(분): 조기 완료면 배정 시간 전부, 아니면 배정 시간까지만 센 기록.
-  int get credited => completed || done >= minutes ? minutes : done;
+  /// [12-05] 규칙은 서버에만 있다 (creditedMinutes). 앱은 받은 값을 쓴다.
+  final int credited;
+
+  /// [12-05] 같은 과목의 다른 분량에서 배정 시간을 넘겨 공부해 이 분량으로 넘어온 시간(분).
+  /// 서버가 계산한다 (carriedInMinutes). 예전 서버는 보내지 않는다 → 0.
+  final int carriedIn;
 
   /// 뒤 날짜의 분량을 앞으로 당겨 온 것인가 ("다음 분량 미리 하기").
-  bool get pulledAhead => carriedFrom != null && carriedFrom!.isAfter(date);
+  /// [12-05] 구분은 서버가 한다 (moveKind).
+  final bool pulledAhead;
 
   /// [12-02] 앞 날짜의 분량을 뒤로 옮겨 온 것인가 (밀린 분량을 오늘로 가져온 경우 등).
-  bool get broughtForward => carriedFrom != null && carriedFrom!.isBefore(date);
+  final bool broughtForward;
+
   StudyTask.from(Json j)
     : date = DateTime.parse(j['date']),
       carriedFrom = j['carriedFromDate'] is String
           ? DateTime.tryParse(j['carriedFromDate'] as String)
           : null,
       done = j['doneMinutes'] is int ? j['doneMinutes'] as int : 0,
+      credited = j['creditedMinutes'] as int,
+      carriedIn = j['carriedInMinutes'] is int
+          ? j['carriedInMinutes'] as int
+          : 0,
+      pulledAhead = j['moveKind'] == 'PULLED_AHEAD',
+      broughtForward = j['moveKind'] == 'BROUGHT_FORWARD',
       completed = j['completed'] == true,
       id = j['taskId'] as int?,
       exam = j['certificationName'] as String? ?? '',
@@ -127,30 +172,27 @@ class SavedPlan {
     for (final item in rows(j['tasks']).map(StudyTask.from)) {
       byDay.putIfAbsent(isoDay(item.date), () => []).add(item);
     }
+    final late = j['overdue'];
+    if (late is Map) {
+      final ids = (late['taskIds'] as List? ?? const []).toSet();
+      final days = byDay.keys.toList()..sort();
+      overdue = [
+        for (final day in days)
+          for (final task in byDay[day]!)
+            if (ids.contains(task.id)) task,
+      ];
+      overdueMinutes = late['remainingMinutes'] as int? ?? 0;
+      overdueDays = late['days'] as int? ?? 0;
+      overdueStale = late['stale'] == true;
+    }
   }
   List<StudyTask> on(DateTime d) => byDay[isoDay(d)] ?? const [];
 
-  /// [12-02] 밀린 학습: [today] 전 날짜에 배정됐는데 아직 끝내지 않은 할 일 (오래된 것부터).
-  List<StudyTask> overdue(DateTime today) {
-    final key = isoDay(today);
-    final days = byDay.keys.where((d) => d.compareTo(key) < 0).toList()..sort();
-    return [
-      for (final day in days)
-        for (final task in byDay[day]!)
-          if (task.id != null && task.credited < task.minutes) task,
-    ];
-  }
-
-  /// [12-02] 그날의 진도율(%): 과목마다 진행률에 치는 시간의 합 ÷ 배정 시간의 합 (시간 기준 평균).
-  /// 배정된 학습이 없으면 null.
-  int? percentOn(DateTime d) {
-    var planned = 0, credited = 0;
-    for (final task in on(d)) {
-      planned += task.minutes;
-      credited += task.credited;
-    }
-    return planned <= 0 ? null : credited * 100 ~/ planned;
-  }
+  /// [12-02] 밀린 학습: 오늘 전 날짜에 배정됐는데 아직 끝내지 않은 할 일 (오래된 것부터).
+  /// [12-05] 무엇이 밀렸는지, 남은 시간, 다시 나누기를 권할 만큼 오래됐는지는 서버가 정한다.
+  List<StudyTask> overdue = const [];
+  int overdueMinutes = 0, overdueDays = 0;
+  bool overdueStale = false;
 
   /// [12-02] Tasks that belong to day [d] on the home screen: a task pulled ahead to an earlier day still
   /// counts for its original day, so "today's progress" is not diluted by work done in advance.
@@ -232,6 +274,9 @@ class CatalogExam {
   final String key, name;
   final DateTime? suggested;
   final String? scheduleNote, evidence;
+
+  /// DB 자격증 번호 (자격증 정보 화면과 잇는 값, DB 에 없는 임시 항목은 null)
+  final int? certId;
   final bool temporary;
   final List<Json> subjects;
 
@@ -243,6 +288,7 @@ class CatalogExam {
   CatalogExam.from(Json j)
     : key = j['key'] as String,
       name = j['certificationName'] as String,
+      certId = (j['certificationId'] as num?)?.toInt(),
       suggested = DateTime.tryParse(j['suggestedExamDate'] as String? ?? ''),
       scheduleNote = j['scheduleNotice'] as String?,
       temporary = j['temporaryCatalog'] == true,
@@ -283,22 +329,19 @@ class Preview {
   final int stretchMinutes;
   final List<DateTime> stretchedDates;
 
-  /// 올림 때문에 못 넣은 분량을 넣으려면 30분씩 더 해야 하는 날 수.
-  int get stretchDaysNeeded => (missingMinutes + 29) ~/ 30;
+  /// [12-05] 아래 넷은 서버가 정한다 (앱은 부족 여부나 안내 문장을 따로 계산하지 않는다).
+  /// 부족분이 전부 30분 올림 때문에 생긴 것인가.
+  final bool shortByRounding;
 
-  /// 부족분이 전부 30분 올림 때문에 생긴 것인가 (올림이 없었다면 기간 안에 들어갔을 일정).
-  bool get shortByRounding =>
-      missingMinutes > 0 && missingMinutes <= roundingMinutes;
+  /// 그럴 때 30분씩 더 해야 하는 날 수.
+  final int stretchDaysNeeded;
 
-  /// 그럴 때 보여 줄 안내. 내리지 않고 하루 시간을 더 배정하도록 권한다.
-  String roundingAdvice({required bool byWeekday}) =>
-      '과목별 시간 30분 단위 올림으로 ${durationLabel(roundingMinutes)} 증가 · '
-      '그중 ${durationLabel(missingMinutes)} 미배정\n'
-      '${byWeekday && additionalDailyMinutes > 0
-          ? '공부하는 날마다 ${durationLabel(additionalDailyMinutes)}씩 더 배정 권장'
-          : minimumDailyMinutes != null && minimumDailyMinutes! > 0
-          ? '하루 ${durationLabel(minimumDailyMinutes!)}으로 늘리면 전부 배정 가능'
-          : '하루 시간을 30분 더 배정 권장'}';
+  /// 부족 안내 문장 (부족하지 않으면 null), 자격증별 최소 시간 안내.
+  final String? shortageAdvice;
+  final List<String> shortageDetails;
+
+  /// 지금 쓰는 계획과의 차이 (학습계획 만들기의 미리보기에만 온다).
+  final PlanComparison? comparison;
   final List<Json> goals;
   late final List<Json> _orderedDays = [...days]
     ..sort((a, b) => (a['date'] as String).compareTo(b['date'] as String));
@@ -338,6 +381,13 @@ class Preview {
           for (final d in j['stretchedDates'] as List)
             if (d is String) DateTime.parse(d),
       ],
+      shortByRounding = j['shortByRounding'] == true,
+      stretchDaysNeeded = j['stretchDaysNeeded'] as int? ?? 0,
+      shortageAdvice = j['shortageAdvice'] as String?,
+      shortageDetails = strings(j['shortageDetails'] ?? const []),
+      comparison = j['comparison'] is Map
+          ? PlanComparison.from(object(j['comparison']))
+          : null,
       goals = rows(j['goals'] ?? []);
 }
 
@@ -388,11 +438,11 @@ class Reply {
   /// 열려 있는 계획 카드에 반영할 변경 (조정 요청이 아니면 null).
   final PlanChange? planChange;
 
-  /// 서버가 질문에서 읽은, 계획 카드를 열 시험 이름 (없으면 앱이 질문 글에서 찾는다).
+  /// 자격증을 추천한 답변이면 추천한 시험 이름 ("계획 만들기" 버튼으로 보여 준다).
   final List<String>? planGoals;
 
-  /// 서버가 질문에서 읽은 시험 이름별 하루 시간(분). 자격증마다 시간을 따로 말했을 때만 온다.
-  final Map<String, int>? planGoalMinutes;
+  /// 계획 카드를 열 때(notice = AUTO_PLAN_SETUP) 넣어 둘 처음 값. 서버가 질문 글에서 읽었다.
+  final PlanSetup? planSetup;
 
   /// true = a stored answer loaded from a past conversation (no card, no change to apply).
   final bool past;
@@ -405,7 +455,7 @@ class Reply {
       notice = null,
       planChange = null,
       planGoals = null,
-      planGoalMinutes = null;
+      planSetup = null;
   Reply.from(Json j)
     : conversation = j['conId'] as int,
       answer = j['answer'] as String,
@@ -416,13 +466,84 @@ class Reply {
       planGoals = j['planGoals'] is List
           ? (j['planGoals'] as List).whereType<String>().toList()
           : null,
-      planGoalMinutes = j['planGoalMinutes'] is Json
-          ? {
-              for (final e in (j['planGoalMinutes'] as Json).entries)
-                if (e.value is int) e.key: e.value as int,
-            }
-          : null,
+      planSetup = PlanSetup.from(j['planSetup']),
       sources = strings(j['sources']);
+}
+
+/// 서버가 질문 글에서 읽은, 계획 카드를 열 때 넣어 둘 처음 값. 말하지 않은 항목은 null.
+/// [12-05] 앱은 질문 글을 직접 읽지 않는다 (자격증·시간·요일·기간 모두 서버 응답의 값을 쓴다).
+class PlanSetup {
+  /// 카드를 열 시험 이름 (카탈로그의 시험 이름).
+  final List<String> exams;
+
+  /// 하루 총 공부시간(분). 자격증별 시간이면 그 합, 요일별 시간이면 가장 긴 요일의 시간.
+  final int? dailyMinutes;
+
+  /// 시험 이름 → 그 시험의 하루 시간(분). 있으면 자격증별 시간으로 연다 (빠진 시험은 카드에서 묻는다).
+  final Map<String, int>? examMinutes;
+
+  /// 공부 요일 (1=월 … 7=일).
+  final Set<int>? weekdays;
+
+  /// 요일 → 분. 있으면 요일별 시간으로 연다.
+  final Map<int, int>? weekdayMinutes;
+  final DateTime? start, end;
+
+  /// "총 100시간"처럼 말한 전체 공부시간(시간).
+  final int? budgetHours;
+  const PlanSetup({
+    required this.exams,
+    this.dailyMinutes,
+    this.examMinutes,
+    this.weekdays,
+    this.weekdayMinutes,
+    this.start,
+    this.end,
+    this.budgetHours,
+  });
+
+  /// 모양이 맞지 않는 값은 버린다. 시험이 하나도 없으면 null.
+  static PlanSetup? from(Object? value) {
+    if (value is! Json || value['exams'] is! List) return null;
+    final exams = (value['exams'] as List).whereType<String>().toList();
+    if (exams.isEmpty) return null;
+    bool minutes(Object? n) => n is int && n >= 30 && n <= 960;
+    bool day(Object? d) => d is int && d >= 1 && d <= 7;
+    final daily = value['dailyMinutes'];
+    final perExam = value['examMinutes'];
+    final days = value['weekdays'];
+    final perDay = value['weekdayMinutes'];
+    final budget = value['budgetHours'];
+    final examMinutes = perExam is Json
+        ? {
+            for (final e in perExam.entries)
+              if (minutes(e.value)) e.key: e.value as int,
+          }
+        : null;
+    final dayMinutes = perDay is Json
+        ? {
+            for (final e in perDay.entries)
+              if (day(int.tryParse(e.key)) && minutes(e.value))
+                int.parse(e.key): e.value as int,
+          }
+        : null;
+    return PlanSetup(
+      exams: exams,
+      dailyMinutes: minutes(daily) ? daily as int : null,
+      examMinutes: examMinutes == null || examMinutes.isEmpty
+          ? null
+          : examMinutes,
+      weekdays: days is List && days.isNotEmpty && days.every(day)
+          ? days.cast<int>().toSet()
+          : null,
+      weekdayMinutes: dayMinutes == null || dayMinutes.isEmpty
+          ? null
+          : dayMinutes,
+      start: DateTime.tryParse(value['startDate'] as String? ?? ''),
+      end: DateTime.tryParse(value['endDate'] as String? ?? ''),
+      budgetHours: budget is int ? budget : null,
+    );
+  }
 }
 
 /// 서버가 "계획 카드를 이렇게 바꿔라"고 보낸 값. 범위는 서버가 확인했고, 바꾸지 않는 항목은 null·빈 목록.

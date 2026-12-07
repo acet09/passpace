@@ -4,8 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:passpace_mobile/data/session.dart';
 import 'package:passpace_mobile/main.dart';
-import 'package:passpace_mobile/ui/admin_api.dart';
-import 'package:passpace_mobile/ui/admin_widgets.dart';
+import 'package:passpace_mobile/admin/admin_api.dart';
+import 'package:passpace_mobile/admin/admin_widgets.dart';
 
 import '../test/admin_native_test.dart' show tapVisible;
 import '../test/support/draft_storage.dart';

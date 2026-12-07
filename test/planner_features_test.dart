@@ -9,6 +9,7 @@ import 'package:passpace_mobile/data/api.dart';
 import 'package:passpace_mobile/data/models.dart';
 import 'package:passpace_mobile/data/plan_draft.dart';
 import 'package:passpace_mobile/ui/design.dart';
+import 'package:passpace_mobile/ui/plan_preview.dart';
 import 'package:passpace_mobile/ui/planner.dart';
 
 import 'support/draft_storage.dart';
@@ -19,6 +20,9 @@ http.Response success(Object? data) => http.Response.bytes(
 );
 
 class Fixture {
+  Fixture({this.withSecondExam = false});
+
+  final bool withSecondExam;
   final today = dayInSeoul();
   final storage = MemoryDraftStorage();
   late final repository = PlanDraftRepository(
@@ -60,6 +64,15 @@ class Fixture {
                 {'subjectId': 22, 'name': '모델링', 'baseHours': 10},
               ],
             },
+            if (withSecondExam)
+              {
+                'key': 'info',
+                'certificationName': '정보처리기사 실기',
+                'suggestedExamDate': isoDay(plusDays(today, 70)),
+                'subjects': [
+                  {'subjectId': 33, 'name': '정보처리 실무', 'baseHours': 10},
+                ],
+              },
           ],
         });
       }
@@ -84,9 +97,26 @@ class Fixture {
               ],
             },
           ],
+          'comparison': comparison(),
         });
       }
       if (r.url.path == '$plannerPath/save') {
+        // 서버처럼: 미리보기에서 비교한 계획이 그사이 바뀌었으면 저장을 막는다.
+        final compared = r.url.queryParameters['compared'];
+        if (compared != null && compared != token()) {
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'status': 'FAILURE',
+                'code': 409,
+                'data': {
+                  'detail': '사용 중인 계획이 바뀌었어요. 최신 변경 내용을 확인한 뒤 다시 저장해 주세요.',
+                },
+              }),
+            ),
+            409,
+          );
+        }
         saves++;
         return success({'planId': 3});
       }
@@ -95,6 +125,39 @@ class Fixture {
     emulatorOrigin,
     token: 'fixture',
   );
+  String token() =>
+      active == null ? 'none' : '${active!['planId']}:${active!['versionNo']}';
+
+  /// 서버가 미리보기에 넣어 주는 "지금 쓰는 계획과의 차이" (새 계획은 오늘 SQL 활용 60분).
+  Json comparison() {
+    final before = active == null
+        ? 0
+        : (active!['tasks'] as List).fold<int>(
+            0,
+            (n, t) => n + ((t as Map)['minutes'] as int),
+          );
+    return {
+      'planId': active?['planId'],
+      'versionNo': active?['versionNo'],
+      'token': token(),
+      'beforeMinutes': before,
+      'afterMinutes': 60,
+      'added': before == 0 ? 1 : 0,
+      'removed': 0,
+      'adjusted': before == 0 || before == 60 ? 0 : 1,
+      'changes': [
+        if (before != 60)
+          {
+            'date': isoDay(today),
+            'certificationName': 'SQLD',
+            'subjectName': 'SQL 활용',
+            'before': before,
+            'after': 60,
+          },
+      ],
+    };
+  }
+
   Json plan(int id, int version, int minutes) => {
     'planId': id,
     'versionNo': version,
@@ -107,6 +170,7 @@ class Fixture {
         'certificationName': 'SQLD',
         'subjectName': 'SQL 활용',
         'minutes': minutes,
+        'creditedMinutes': 0,
       },
     ],
   };
@@ -165,10 +229,63 @@ Future<void> toPreview(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets('검색과 빈 결과에서도 여러 시험과 변경한 목표일을 유지한다', (t) async {
+    final f = Fixture(withSecondExam: true);
+    await open(t, f);
+    await next(t);
+    final search = find.byKey(const ValueKey('planner-exam-search'));
+    final sql = find.byKey(const ValueKey('exam-card-sqld'));
+    final info = find.byKey(const ValueKey('exam-card-info'));
+
+    await t.enterText(search, ' s q L d ');
+    await t.pumpAndSettle();
+    expect(sql, findsOneWidget);
+    expect(info, findsNothing);
+    await tap(
+      t,
+      find.descendant(of: sql, matching: find.byType(CheckboxListTile)),
+    );
+    await tap(t, find.textContaining('저장한 목표일 사용'));
+
+    await t.ensureVisible(search);
+    await t.enterText(search, '정보 처리 기사');
+    await t.pumpAndSettle();
+    expect(find.text('선택해 둔 시험'), findsOneWidget);
+    expect(sql, findsOneWidget);
+    await tap(
+      t,
+      find.descendant(of: info, matching: find.byType(CheckboxListTile)),
+    );
+    expect(find.text('선택한 시험 2개'), findsOneWidget);
+
+    await t.ensureVisible(search);
+    await t.enterText(search, '없는 시험');
+    await t.pumpAndSettle();
+    expect(find.text('검색 결과가 없어요'), findsOneWidget);
+    expect(sql, findsOneWidget);
+    expect(info, findsOneWidget);
+    final sqlEnd = find.descendant(
+      of: sql,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is DateField && widget.label == '목표 시험일',
+      ),
+    );
+    expect(t.widget<DateField>(sqlEnd).value, plusDays(f.today, 35));
+    await tap(t, find.byTooltip('검색어 지우기'));
+    expect(find.text('검색 결과가 없어요'), findsNothing);
+    expect(find.text('선택한 시험 2개'), findsOneWidget);
+    await next(t);
+    expect(find.text('나에게 맞는 학습량'), findsOneWidget);
+    await tap(t, find.text('이전'));
+    expect(t.widget<DateField>(sqlEnd).value, plusDays(f.today, 35));
+    expect(find.text('선택한 시험 2개'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('요일별 공부시간을 초안에서 복원하고 미리보기에 전달한다', (t) async {
     final f = Fixture();
     await open(t, f);
-    await tap(t, find.text('요일마다 시간 다르게'));
+    await tap(t, find.text('요일별 학습시간 설정'));
     for (final label in ['화', '수', '목', '금', '일']) {
       await tap(t, find.widgetWithText(FilterChip, label));
     }
@@ -221,8 +338,8 @@ void main() {
     final subjects = f.request!['goals'][0]['subjects'] as List;
     expect(subjects[0]['familiarity'], 3);
     for (final subject in subjects) {
-      expect(subject['progressPercent'], 0);
-      expect(subject['actualMinutes'], 0);
+      // 기학습 값·기준시간은 아예 보내지 않는다 (서버가 0 과 자기 기준시간으로 채운다).
+      expect(subject.keys.toSet(), {'name', 'familiarity'});
     }
     expect(f.saves, 0);
     await tap(t, find.byType(BackButton));
@@ -297,7 +414,7 @@ void main() {
     final f = Fixture();
     await open(t, f);
     await t.enterText(find.byType(TextField).first, '120');
-    await tap(t, find.text('새 계획 기본값'));
+    await tap(t, find.text('기본 학습 설정'));
     await tap(t, find.text('기존 값 불러오기'));
     await tap(t, find.text('불러오기'));
     expect(
@@ -324,7 +441,7 @@ void main() {
     expect(find.text('지금 쓰는 계획과 비교'), findsOneWidget);
     await tap(t, find.text('변경 상세 1건 보기'));
     expect(find.text('현재 30분'), findsOneWidget);
-    expect(find.text('새 계획 1시간'), findsOneWidget);
+    expect(find.text('변경 후 1시간'), findsOneWidget);
     expect(f.saves, 0);
     await tap(t, find.byType(BackButton));
     f.active = f.plan(2, 2, 45);

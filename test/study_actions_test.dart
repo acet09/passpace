@@ -36,7 +36,10 @@ void main() {
     expect(jsonDecode(request.body)['expectedDurationMinutes'], 30);
     await tapStudy(t, find.byKey(const ValueKey('open-study-statistics')));
     expect(
-      t.widget<Text>(find.byKey(const ValueKey('study-total'))).data,
+      t
+          .widget<Text>(find.byKey(const ValueKey('study-total')))
+          .textSpan!
+          .toPlainText(),
       '1시간',
     );
     expect(t.takeException(), isNull);
@@ -190,7 +193,7 @@ void main() {
     await tapStudy(t, find.byKey(const ValueKey('history-add')));
     await t.enterText(find.byKey(const ValueKey('study-minutes')), '17');
     await tapStudy(t, find.byKey(const ValueKey('study-task-picker')));
-    expect(find.text('이 날짜에 배정된 과목 없음'), findsOneWidget);
+    expect(find.text('연결할 학습계획 없음'), findsOneWidget);
     await tapStudy(t, find.byType(BackButton));
     await tapStudy(t, find.text('공부시간 저장'));
     final body = jsonDecode(

@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:passpace_mobile/data/api.dart';
 import 'package:passpace_mobile/data/session.dart';
 import 'package:passpace_mobile/ui/auth.dart';
-import 'package:passpace_mobile/ui/admin_link.dart';
+import 'package:passpace_mobile/admin/admin_link.dart';
 import 'package:passpace_mobile/ui/design.dart';
 
 import 'support/admin_fixture.dart';
@@ -104,7 +104,8 @@ void main() {
   testWidgets('관리자 조회 실패는 앱에서 안내하고 재시도로 복구한다', (t) async {
     bool fail = true;
     final fixture = AdminFixture(
-      override: (r) async => r.url.path == '/admin/collect/overview/home' && fail
+      override: (r) async =>
+          r.url.path == '/admin/collect/overview/home' && fail
           ? adminResponse({'detail': 'SAMPLE 오류'}, 503)
           : null,
     );
