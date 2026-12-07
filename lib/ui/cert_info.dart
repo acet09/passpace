@@ -420,6 +420,18 @@ class _DetailBodyState extends State<_DetailBody> {
     final e = d.exams.isEmpty
         ? null
         : d.exams[exam < d.exams.length ? exam : 0];
+    // [12-07] 필기/실기 탭이 있으면 합격률도 고른 탭 것만 보여 준다 (예전에는 필기 탭에서도 실기 합격률이 섞여 나왔다)
+    final rates = d.exams.length > 1 && e != null
+        ? d.passRates
+              .where(
+                (r) =>
+                    r.label == null ||
+                    r.label == e.label ||
+                    // 필기·실기를 나누지 않은 값(예: 최종 취득)은 어느 탭에서나 보여 준다
+                    !d.exams.any((x) => x.label == r.label),
+              )
+              .toList()
+        : d.passRates;
     return ScrollBody(
       children: [
         Wrap(
@@ -615,12 +627,16 @@ class _DetailBodyState extends State<_DetailBody> {
             ),
           ),
         ],
-        if (d.passRates.isNotEmpty) ...[
-          SectionRow('최근 합격률'),
+        if (rates.isNotEmpty) ...[
+          SectionRow(
+            d.exams.length > 1 && e != null && rates.any((r) => r.label == e.label)
+                ? '최근 합격률 · ${e.label}'
+                : '최근 합격률',
+          ),
           Pane(
             child: Column(
               children: [
-                for (final r in d.passRates)
+                for (final r in rates)
                   Padding(
                     padding: EdgeInsets.symmetric(vertical: 6),
                     child: Row(
