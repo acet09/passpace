@@ -43,6 +43,7 @@ import java.util.TreeSet;
  *  - 계획 숫자는 여기서 계산하지 않는다. 바꿀 값은 Java 가 범위를 확인한 것만 앱으로 보내고, 계산은 기존 플래너가 한다
  *  - 범위 밖 질문·지원하지 않는 자격증은 LLM 이 쓴 문장을 쓰지 않고 ChatServiceImpl 의 정해진 문구로 답한다
  *  - 답변에 자료에 없는 숫자가 있으면 1회 다시 요청하고, 그래도 있으면 버린다 (NumberGuard)
+ *  - [12-06] 규칙 글이 새어 나오거나 코드·외국어·너무 긴 글이면 버린다 (ChatGuard.answerProblem)
  *  - 꺼져 있거나(passpace.chat.assistant-enabled=false) 키가 없거나 호출·검증에 실패하면 빈 값
  *    → ChatServiceImpl 은 예전 흐름(정규식 + 정해진 문구) 그대로 답한다
  */
@@ -67,7 +68,7 @@ public class ChatAssistant {
     private record Goal(String name, StudyHoursEvidence.CertificateEstimate estimate) {
     }
 
-    /** 지원 시험 (플래너 카탈로그 MultiGoalPlannerController.SPECS 와 같은 이름이어야 한다 — 테스트로 확인) */
+    /** 지원 시험 (플래너 카탈로그 BasePlanCatalogService.SPECS 와 같은 이름이어야 한다 — 테스트로 확인) */
     private static final List<Goal> GOALS = List.of(
             new Goal("정보처리기사 필기 (2027~)", StudyHoursEvidence.informationProcessingWritten2027()),
             new Goal("정보처리기사 실기", StudyHoursEvidence.informationProcessingPractical()),
@@ -75,14 +76,34 @@ public class ChatAssistant {
             new Goal("ADsP", StudyHoursEvidence.adsp()),
             new Goal("컴퓨터활용능력 1급 필기", StudyHoursEvidence.computerLiteracy1Written()),
             new Goal("컴퓨터활용능력 1급 실기", StudyHoursEvidence.computerLiteracy1Practical()),
-            new Goal("산업안전기사 필기", StudyHoursEvidence.industrialSafetyWritten()),
-            new Goal("산업안전기사 실기", StudyHoursEvidence.industrialSafetyPractical()),
             new Goal("컴퓨터활용능력 2급 필기", StudyHoursEvidence.computerLiteracy2Written()),
             new Goal("컴퓨터활용능력 2급 실기", StudyHoursEvidence.computerLiteracy2Practical()),
             new Goal("빅데이터분석기사 필기", StudyHoursEvidence.bigDataWritten()),
             new Goal("빅데이터분석기사 실기", StudyHoursEvidence.bigDataPractical()),
-            new Goal("전산회계 1급", StudyHoursEvidence.accounting1()),
-            new Goal("전산회계 2급", StudyHoursEvidence.accounting2()));
+            // [12-05] IT 자격증 11종
+            new Goal("정보보안기사 필기", StudyHoursEvidence.infoSecurityWritten()),
+            new Goal("정보보안기사 실기", StudyHoursEvidence.infoSecurityPractical()),
+            new Goal("정보처리산업기사 필기", StudyHoursEvidence.infoProcessingIndustrialWritten()),
+            new Goal("정보처리산업기사 실기", StudyHoursEvidence.infoProcessingIndustrialPractical()),
+            new Goal("사무자동화산업기사 필기", StudyHoursEvidence.officeAutomationWritten()),
+            new Goal("사무자동화산업기사 실기", StudyHoursEvidence.officeAutomationPractical()),
+            new Goal("웹디자인개발기능사 필기", StudyHoursEvidence.webDesignWritten()),
+            new Goal("웹디자인개발기능사 실기", StudyHoursEvidence.webDesignPractical()),
+            new Goal("컴퓨터그래픽기능사 필기", StudyHoursEvidence.computerGraphicsWritten()),
+            new Goal("컴퓨터그래픽기능사 실기", StudyHoursEvidence.computerGraphicsPractical()),
+            new Goal("네트워크관리사 2급 필기", StudyHoursEvidence.networkAdmin2Written()),
+            new Goal("네트워크관리사 2급 실기", StudyHoursEvidence.networkAdmin2Practical()),
+            new Goal("리눅스마스터 2급", StudyHoursEvidence.linuxMaster2()),
+            // [12-07] 1차·2차를 따로 준비하는 경우
+            new Goal("리눅스마스터 2급 1차", StudyHoursEvidence.linuxMaster2First()),
+            new Goal("리눅스마스터 2급 2차", StudyHoursEvidence.linuxMaster2Second()),
+            new Goal("리눅스마스터 1급 1차", StudyHoursEvidence.linuxMaster1First()),
+            new Goal("리눅스마스터 1급 2차", StudyHoursEvidence.linuxMaster1Second()),
+            new Goal("SQLP", StudyHoursEvidence.sqlp()),
+            new Goal("ADP 필기", StudyHoursEvidence.adpWritten()),
+            new Goal("ADP 실기", StudyHoursEvidence.adpPractical()),
+            new Goal("DAsP", StudyHoursEvidence.dasp()),
+            new Goal("AWS SAA", StudyHoursEvidence.awsSaa()));
 
     /** 상담 도우미가 고를 수 있는 시험 이름 */
     static final List<String> GOAL_NAMES = GOALS.stream().map(Goal::name).toList();
@@ -151,9 +172,19 @@ public class ChatAssistant {
                 log.warn("상담 답변에 자료에 없는 숫자 {} - 예전 흐름으로 답합니다", violations);
                 return Optional.empty();
             }
+            // [12-06] 규칙 글 유출·코드·한국어가 아닌 답·너무 긴 글은 쓰지 않는다 (ChatGuard)
+            String problem = result.map(r -> ChatGuard.answerProblem(r.answer())).orElse(null);
+            if (problem != null) {
+                log.warn("상담 답변을 쓰지 않습니다 ({}) - 예전 흐름으로 답합니다", problem);
+                return Optional.empty();
+            }
             return result;
         } catch (LlmUnavailableException | JsonProcessingException e) {
             log.warn("상담 도우미 호출 실패, 예전 흐름으로 답합니다: {}", e.getMessage());
+            return Optional.empty();
+        } catch (RuntimeException e) {
+            // [12-06] 예상하지 못한 응답 모양 등: 사용자에게 오류 화면 대신 예전 흐름의 정해진 안내가 가게 한다
+            log.warn("상담 도우미 응답 처리 실패, 예전 흐름으로 답합니다", e);
             return Optional.empty();
         }
     }

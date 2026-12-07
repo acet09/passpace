@@ -12,7 +12,6 @@ import com.passpace.crawler.SourcePermissions.Permission;
 import com.passpace.crawler.UrlText;
 import com.passpace.dto.collect.CollectDtos.CandidateView;
 import com.passpace.dto.collect.CollectDtos.CollectJobStatus;
-import com.passpace.dto.collect.CollectDtos.CollectResult;
 import com.passpace.dto.collect.CollectDtos.DiscoverReport;
 import com.passpace.dto.collect.CollectDtos.FetchedPage;
 import com.passpace.dto.collect.CollectDtos.PreviewReport;
@@ -72,7 +71,6 @@ import java.util.concurrent.atomic.AtomicReference;
  *     직접 지정: collect/review_seed_urls.txt 의 글 주소도 후보에 더한다.
  *  2. 사이트별 허용 확인(DATA_SOURCES.permission_checked_at)이 없으면 그 사이트는 건너뜀
  *  3. 이미 저장한 URL·목록 작성일이 3년 지난 글은 건너뛰고, 관리자가 정한 건수(10~1000)만 가져온다
- *     (예전 동기 버튼은 review-max-per-run 건)
  *  4. 글 → 자격증 판단 → 규칙 추출 → 정책 검사(3년·작성일·전재 금지·일정 대조) → 저장
  *     저장 값: 구조화 값 + 요약문 + URL + 작성일 + 작성자 해시 + 수집일 (원문·아이디 저장 안 함)
  *  5. 403·429 는 즉시 전체 중단, robots 금지 경로는 그 주소만 건너뜀
@@ -103,7 +101,6 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
     /** 티스토리 검색어를 마지막으로 검색한 시각 (같은 검색어는 6시간에 한 번만) */
     private final Map<String, Long> searchReadAt = new ConcurrentHashMap<>();
     private static final long SEARCH_TTL_MS = 6L * 60 * 60 * 1000;
-    private final int maxPerRun;
     private final int tistoryRssMax;
     /** 티스토리 블로그 RSS 를 마지막으로 읽은 시각 (같은 블로그는 24시간에 한 번만 읽는다) */
     private final Map<String, Long> rssReadAt = new ConcurrentHashMap<>();
@@ -125,7 +122,6 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
                                     StudyReferenceAggregator referenceAggregator,
                                     ReviewUrlLedger ledger, RecoveryReporter recoveryReporter, SourceRegistry sources,
                                     TistorySearchBrowser tistorySearch,
-                                    @Value("${passpace.collect.review-max-per-run:20}") int maxPerRun,
                                     @Value("${passpace.collect.tistory-rss-max:400}") int tistoryRssMax) {
         this.fetcher = fetcher;
         this.extractor = extractor;
@@ -141,7 +137,6 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         this.sources = sources;
         this.tistorySearch = tistorySearch;
         this.tistoryRssMax = tistoryRssMax;
-        this.maxPerRun = maxPerRun;
     }
 
     /** [11-16] 과목 언급 저장소. 테이블이 없어도 저장소 쪽에서 건너뛰므로 수집은 그대로 동작한다 */
@@ -162,18 +157,6 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
 
     /** 지금(또는 마지막) 실행 */
     private final AtomicReference<Run> current = new AtomicReference<>();
-
-    /** 예전 버튼(동기 실행, review-max-per-run 건). 화면은 startCollect 를 쓴다 */
-    @Override
-    public CollectResult collectReviews() {
-        Run run = new Run(maxPerRun, null, MODE_NEW, false, false);
-        if (naverRunning() || !tryStart(run)) {
-            return new CollectResult("REVIEW_DISCOVER", "CRAWL", 0, 0, 0, "BUSY", "이미 후기 수집이 실행 중입니다.");
-        }
-        run.finish(execute(run));
-        lastFailed = new ArrayList<>(run.failedUrls);
-        return run.toResult();
-    }
 
     static final String MODE_NEW = "NEW";          // 탐색 + 직접 지정 + 수집 이력 중 새 글
     static final String MODE_RECOVER = "RECOVER";  // 수집 이력에서 한 번이라도 저장했던 글만 (목록 탐색 안 함)
@@ -787,18 +770,6 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
             return new CollectJobStatus("IDLE", "ALL", 0, 0, 0, 0, 0, 0, 0, 0, Map.of(), null, 0,
                     "이번 서버 실행 중 수집한 적이 없습니다.", MODE_NEW, 0, null);
         }
-
-        CollectResult toResult() {
-            int success = sum(c -> c.success), failed = sum(c -> c.failed);
-            String status = "STOPPED".equals(state) ? "STOPPED"
-                    : success == 0 && failed == 0 ? "SKIPPED"
-                    : failed == 0 ? "SUCCESS" : (success > 0 ? "PARTIAL" : "FAILED");
-            String msg = "저장 " + success + "건(VALID " + sum(c -> c.valid) + "건 포함), 건너뜀 "
-                    + (sum(c -> c.skipped) + alreadySaved.get()) + "건, 실패 " + failed + "건, 3년 지난 글 미리 제외 "
-                    + oldSkipped.get() + "건 " + message();
-            return new CollectResult("REVIEW_DISCOVER", "CRAWL", success, failed,
-                    sum(c -> c.skipped) + alreadySaved.get(), status, msg);
-        }
     }
 
     // =====================================================================
@@ -939,24 +910,28 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
     // =====================================================================
 
     Analysis analyze(String url, ReviewSite site, Long sourceId, LocalDate listedDate) {
+        String tooLong = ReviewIngestService.urlTooLong(url);   // [12-06] 저장 시 SQL 오류 방지 → 글을 받기 전에 건너뜀
+        if (tooLong != null) return Analysis.skip(url, null, listedDate, tooLong);
         FetchedPage page = fetcher.fetchPost(url, site, authorHasher);
         LocalDate postedAt = page.postedAt() != null ? page.postedAt() : listedDate;   // 피드 작성일로 보충
 
         Optional<String> code = CertificateDetector.detect(page.title(), page.text());
         if (code.isEmpty()) {
-            return Analysis.skip(url, null, postedAt, "대상 자격증(정보처리기사·SQLD·컴활 1·2급·ADsP·산업안전기사·빅분기·전산회계 1·2급) 판단 불가 또는 둘 이상 언급");
+            return Analysis.skip(url, null, postedAt, "대상 자격증(IT 자격증 17종) 판단 불가 또는 둘 이상 언급");
+        }
+        if (!com.passpace.crawler.CollectFocus.allowsCode(code.get())) {   // [12-07] 수집 대상 제한
+            return Analysis.skip(url, null, postedAt, "수집 대상 제한: " + code.get() + " 은 이번 수집 대상이 아님");
         }
         Optional<Long> certId = examRoundRepository.findCertificationId(code.get());
         if (certId.isEmpty()) {
-            return Analysis.skip(url, code.get(), postedAt, "CERTIFICATIONS 에 " + code.get() + " 없음 (db/02_seed.sql)");
+            return Analysis.skip(url, code.get(), postedAt, "CERTIFICATIONS 에 " + code.get() + " 없음 (자격증 미등록)");
         }
 
-        // [11-26] 빅분기·전산회계: 다른 자격증과 섞인 글이면 그 자격증 구간만 판정 (기존 4종은 본문 그대로)
+        // [11-26] 빅분기 등: 다른 자격증과 섞인 글이면 그 자격증 구간만 판정 (기존 4종은 본문 그대로)
         String judgeText = CertificateDetector.textFor(code.get(), page.title(), page.text());
         ExtractedReview review = extractor.extract(page.title(), judgeText);
-        if (CertificateDetector.writtenOnly(code.get()) && review.examType() != ExamType.WRITTEN) {
-            review = RuleBasedReviewExtractor.withExamType(review, ExamType.WRITTEN);   // SQLD·ADsP·전산회계는 시험이 1종류
-        }
+        // SQLD·ADsP 등은 시험이 1종류 → WRITTEN, [12-07] 리눅스마스터 1급은 1차 → WRITTEN·2차 → PRACTICAL
+        review = CertificateDetector.adjustExamType(code.get(), review, page.title(), judgeText);
 
         LocalDate officialDate = null;
         if (review.examYear() != null && review.roundNo() != null && review.examType() != null) {

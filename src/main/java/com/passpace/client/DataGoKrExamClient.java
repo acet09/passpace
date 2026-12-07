@@ -5,16 +5,15 @@ import com.passpace.error.exception.CollectException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.passpace.dto.collect.CollectDtos.ExamScheduleItem;
+import com.passpace.util.SleepUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -22,7 +21,7 @@ import java.util.List;
 
 /**
  * [용성] 공공데이터포털 국가자격 시험일정 조회 API(15074408) 호출.
- *  - 인증키(passpace.collect.data-go-kr-key)가 없으면 → 샘플 파일(collect/sample_exam_schedule.json) 사용
+ *  - 인증키(passpace.collect.data-go-kr-key)가 없으면 호출하지 않는다 (hasKey() 로 먼저 확인, 샘플로 대신하지 않음)
  *  - resultCode 99(큐넷 일시 오류)는 3초 간격 최대 3회 재시도
  *  - HTTP 403 은 "활용신청 승인 직후 키 반영 대기"인 경우가 많다 → 그대로 기록하고 중단
  */
@@ -80,25 +79,8 @@ public class DataGoKrExamClient {
                 last = new CollectException("NETWORK", "API 호출 실패: " + e.getMessage());
                 log.warn("API 호출 실패 {}회째: {}", attempt, e.getMessage());
             }
-            sleep(3000);
+            SleepUtil.sleep(3000);
         }
         throw last;
-    }
-
-    /** 키가 없을 때 쓰는 샘플 (실제 일정 아님) */
-    public List<ExamScheduleItem> readSample() {
-        try (InputStream in = new ClassPathResource("collect/sample_exam_schedule.json").getInputStream()) {
-            return parser.parse(objectMapper.readTree(in));
-        } catch (IOException e) {
-            throw new CollectException("SAMPLE_ERROR", "샘플 파일을 읽지 못했습니다: " + e.getMessage());
-        }
-    }
-
-    private static void sleep(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 }

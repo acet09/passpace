@@ -3,6 +3,7 @@ package com.passpace.client;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.passpace.error.exception.CollectException;
+import com.passpace.util.SleepUtil;
 import org.jsoup.Jsoup;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -239,7 +240,7 @@ public class NaverCafeClient {
         HttpResponse<String> res;
         synchronized (lock) {
             long wait = lastRequestAt + delayMs - System.currentTimeMillis();
-            if (wait > 0) sleep(wait);
+            if (wait > 0) SleepUtil.sleep(wait);
             lastRequestAt = System.currentTimeMillis();
             try {
                 res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -257,13 +258,5 @@ public class NaverCafeClient {
         // 401·403 은 "그 글을 볼 권한 없음(등업 필요·비공개)"일 수도 있어 여기서 멈추지 않는다.
         // 연달아 계속 나면(쿠키 만료·차단) ReviewRejudgeService 가 멈춘다
         return new Res(s, res.body() == null ? "" : res.body());
-    }
-
-    private static void sleep(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 }

@@ -71,6 +71,14 @@ class PlanScheduleServiceTest {
         verify(schedules, never()).update(anyLong(), anyLong(), anyLong(), any(), any(), anyInt(), anyInt());
     }
 
+    @Test void tasksFilledByCarriedOverTimeAreKept() {
+        when(schedules.lockEntry(1, 2, 3)).thenReturn(Optional.of(entry(today, 7)));
+        when(schedules.savedMinutes(1, 3, today)).thenReturn(0L);
+        when(schedules.creditedMinutes(1, 2, 3)).thenReturn(90L);
+        assertCode(ErrorCode.DATA_INTEGRITY_VIOLATION, 3, new Change(7, today.plusDays(2), 120));
+        verify(schedules, never()).update(anyLong(), anyLong(), anyLong(), any(), any(), anyInt(), anyInt());
+    }
+
     private void assertCode(ErrorCode expected, long taskId, Change change) {
         assertEquals(expected, assertThrows(BaseAppException.class,
                 () -> service.change(member, 2, taskId, change)).getErrorCode());

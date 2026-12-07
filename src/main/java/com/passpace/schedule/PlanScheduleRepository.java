@@ -12,8 +12,11 @@ import java.util.Optional;
 public class PlanScheduleRepository {
     private final JdbcTemplate jdbc;
 
-    public PlanScheduleRepository(JdbcTemplate jdbc) {
+    private final com.passpace.repository.ChatPlanStore plans;
+
+    public PlanScheduleRepository(JdbcTemplate jdbc, com.passpace.repository.ChatPlanStore plans) {
         this.jdbc = jdbc;
+        this.plans = plans;
     }
 
     public record Entry(int version, LocalDate start, LocalDate end, LocalDate date, int minutes) {}
@@ -67,6 +70,16 @@ public class PlanScheduleRepository {
                 SELECT COALESCE(SUM(actual_minutes), 0) FROM STUDY_SESSIONS
                 WHERE user_id = ? AND task_id = ? AND study_date = ?
                 """, Long.class, userId, taskId, date);
+    }
+
+    /**
+     * [동건 12-05] 이 할 일에서 진행한 것으로 인정하는 시간(분): 날짜와 상관없이 연결한 기록 + 같은 과목에서 넘어온 시간.
+     * 조기 완료한 할 일은 배정 시간 전부. 홈·학습계획 화면의 진행률과 같은 규칙(ChatPlanStore.withCarry)이다.
+     */
+    public long creditedMinutes(long userId, long planId, long taskId) {
+        return plans.tasksOf(userId, planId).stream().filter(t -> t.taskId() == taskId)
+                .mapToLong(com.passpace.repository.ChatPlanStore.Task::creditedMinutes)
+                .findFirst().orElse(0);
     }
 
     public long otherPlannedMinutes(long userId, long planId, long taskId, LocalDate date) {

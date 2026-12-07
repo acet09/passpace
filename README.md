@@ -22,10 +22,9 @@ src/main/resources/
 ├─ templates/fragments/layout.html   [한결] 공통 헤더·푸터
 ├─ templates/fragments/chatbot.html  [동건] 챗봇 위젯 (모든 페이지 하단에 들어감)
 ├─ templates/{home, user/*}          [한결]
-├─ templates/collect/admin.html      [용성] 수집 실행 화면
 ├─ prompts/                          [동건] LLM 지시문
 └─ collect/                          [용성] 후기 탐색 목록·직접 지정 URL, 샘플 시험일정
-db/  01_schema.sql (표 20개) + 02_data.sql (자료, 저장소 제외 · 제출 zip 에 포함) — 서버 시작 때 빈 DB 면 자동으로 넣음
+db/  01_schema.sql (표 21개) + 02_data.sql (자료, 저장소 제외 · 제출 zip 에 포함) — 서버 시작 때 빈 DB 면 자동으로 넣음
 collect-data/manual/certs.json       [용성] 수집으로 구할 수 없는 값(응시료·예상 일정 등) — 서버가 읽어 DB 에 넣음
 ```
 
@@ -64,9 +63,12 @@ collect-data/manual/certs.json       [용성] 수집으로 구할 수 없는 값
 | `GET /auth/user-info` | 로그인 | 내 정보 (헤더 "닉네임 님") |
 | `PUT /users/me` · `GET/PUT /users/me/goal` | 로그인 | 마이페이지. 회원정보를 바꾸면 **새 토큰**을 돌려준다 |
 | `/api/chat/**` | 로그인 | 챗봇·통합 학습계획 |
-| `/admin/collect/**` (API) | ADMIN | 수집 관리. 화면 껍데기 `GET /admin/collect` 만 열려 있다 |
-| `/`, `/login`, `/signup`, `/mypage`, `/admin/collect`, css·js | 누구나 | HTML 껍데기. 내용은 JS 가 토큰으로 API 를 불러 채운다 |
+| `/admin/collect/**` (API) | ADMIN | 수집 관리 (앱 관리자 화면이 부른다. 웹 관리자 화면은 12-06 삭제) |
+| `/`, `/login`, `/signup`, `/mypage`, css·js | 누구나 | HTML 껍데기. 내용은 JS 가 토큰으로 API 를 불러 채운다 |
 
+- [12-06] 앱 관리자 홈은 **수집 / 정제 / 결과** 3탭이다. 수집 탭 "새 후기 찾기" = `POST /admin/collect/jobs/update/start?scope=collect` (velog·티스토리 크롤링 → 네이버 검색, LLM 없음), 정제 탭 "후기 정리 실행" = `…?scope=refine` (본문 판정 → LLM 정제 → 과목 정리 → 참고시간 집계, LLM 이 켜진 서버면 앱이 비용을 확인하고 `llm=false` 로 뺄 수 있다). 파라미터 없이 부르면 예전처럼 6단계 전부.
+- [12-06] 결과 탭은 읽기만 한다: `GET /admin/collect/overview/llm` (LLM 정제 결과·자격증별 공부 팁 수, `?certId=` 면 과목별 공부 팁), `GET /admin/collect/overview/reference` (저장된 참고 학습시간).
+- [12-06] LLM 정제 비용 절감: 근거가 틀린 답은 Sonnet 대신 같은 모델에 버린 값을 알려 주고 한 번 더 묻는다 (`passpace.collect.llm.recheck-mode` 기본 `RETRY`, 예전 방식 `UPPER`, 끄기 `OFF`). 규칙 프롬프트는 캐시해 입력 요금을 줄인다. 대상은 통계에 쓰이는 후기(자격증 상한 없이) → '확인 필요'로 멈춘 후기 → 나머지 순. 정제 탭에 누적 비용과 실행 전 예상 비용(토큰 × 표준 단가 추정)을 보여 준다.
 - 응답은 항상 `{"status":"SUCCESS|ERROR","code":200,"data":...}`. 실패 이유는 `error/ErrorCode` 한 곳에 모여 있다
 - 권한 규칙은 `config/SecurityConfig` 한 곳, 토큰 없이 열리는 주소는 `jwt/SecurityPaths` 한 곳에서만 고친다
 - 로그아웃 = 브라우저에 저장된 토큰 지우기 (서버 API 없음). 토큰 유효시간 24시간
@@ -79,6 +81,7 @@ collect-data/manual/certs.json       [용성] 수집으로 구할 수 없는 값
 ### 3-1. 준비물
 - JDK 21, IntelliJ, MariaDB 10.11 이상, DBeaver
 - (챗봇) Claude API 키 — 없어도 앱은 실행되고 챗봇은 "기본 안내"로 답한다. 7장 참고 (예전 로컬 LLM Ollama 는 쓰지 않는다)
+- (후기 LLM 정제, 선택) 수집용 Claude API 키 — 관리자 정제 탭에서 LLM 정제를 돌리는 PC 만 필요하다. 없으면 규칙 판정만 쓴다. LLM 결과는 이미 `02_data.sql`·팀 도커 DB 에 들어 있다. `application-local.yml.example` 의 `collect.llm` 참고
 
 ### 3-2. DB
 ```sql
@@ -86,13 +89,13 @@ CREATE USER IF NOT EXISTS 'passpace'@'localhost' IDENTIFIED BY 'passpace';
 GRANT ALL ON passpace_merged.* TO 'passpace'@'localhost';
 ```
 **자동 (기본)** — MariaDB 를 켜 두고 3-3 설정만 하면, 서버를 처음 실행할 때 DB 가 비어 있으면 `passpace_merged` DB 를 만들고 `db/01_schema.sql` → `db/02_data.sql` 을 넣는다 (1~2분).
-- 성공 확인: 실행 창에 `[PASS PACE DB 자동 준비] DB 준비 완료: 표 20개`
+- 성공 확인: 실행 창에 `[PASS PACE DB 자동 준비] DB 준비 완료: 표 21개`
 - 표가 이미 있으면 아무것도 하지 않는다 (데이터를 덮어쓰지 않음). 끄려면 `passpace.db.auto-load: false`
 - 넣다가 실패하면 만든 표를 지우고 실행 창에 `DB 준비 실패: ...` 를 남긴다
 
 **직접 (자동이 안 될 때)** — DBeaver(root) 에서 `CREATE DATABASE IF NOT EXISTS passpace_merged CHARACTER SET utf8mb4;` 실행 후, `db/01_schema.sql` → `db/02_data.sql` 순서로 열어 **스크립트 실행(Alt+X)**.
 
-- `01_schema.sql`: 표 20개 (팀 공용 DB 구조 그대로). `02_data.sql`: 자격증 20종(지원 17종) · 과목 · 시험 정보 · 일정 · 합격률 · 수집 후기 · 확인용 계정
+- `01_schema.sql`: 표 21개 (팀 공용 DB 구조 그대로, 12-06 후기 LLM 정제 기록 `REVIEW_LLM_EXTRACTIONS` 추가). 이미 쓰는 DB 에는 `db/03_llm_extraction.sql` 만 실행하면 된다. `02_data.sql`: 자격증 20종(지원 17종) · 과목 · 시험 정보 · 일정 · 합격률 · 수집 후기 · 확인용 계정
 - `02_data.sql` 은 회원 정보가 들어 있어 저장소에 올리지 않는다 (.gitignore). 제출 zip 에 들어 있다
 - 수집으로 구할 수 없는 값은 `collect-data/manual/certs.json` 에 적는다. 서버 시작 때, 또는 관리자 화면 "수기 자료 다시 읽기"(`POST /admin/collect/jobs/sync/start?target=MANUAL`) 로 DB 에 넣으며, 수집한 값이 있는 칸은 덮어쓰지 않는다
 - 관리자 지정: `UPDATE USERS SET role = 'ADMIN' WHERE login_id = '내 아이디';` 실행 후 **다시 로그인**

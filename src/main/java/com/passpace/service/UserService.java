@@ -12,6 +12,6 @@ public interface UserService {
     /** @throws com.passpace.error.exception.UserException NOT_FOUND_USER */
     UserProfile getProfile(Long userId);
 
-    /** @throws com.passpace.error.exception.UserException DUPLICATED_EMAIL (다른 회원이 쓰는 이메일) */
+    /** @throws com.passpace.error.exception.UserException DUPLICATED_EMAIL (다른 회원이 쓰는 이메일) · DUPLICATED_NICKNAME (다른 회원이 쓰는 닉네임) */
     void updateProfile(Long userId, UpdateUserRequestDto request);
 }

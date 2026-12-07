@@ -76,7 +76,7 @@ class JwtUtilTest {
     @Test
     void 공개_주소와_API_주소가_겹치지_않는다() {
         assertThat(SecurityPaths.isPublic("/auth/login")).isTrue();
-        assertThat(SecurityPaths.isPublic("/admin/collect")).isTrue();          // 화면 껍데기
+        assertThat(SecurityPaths.isPublic("/admin/collect")).isFalse();         // [12-06] 웹 관리자 화면 삭제 → 더 이상 열려 있지 않음
         assertThat(SecurityPaths.isPublic("/admin/collect/overview/db")).isFalse();    // 데이터 API → ADMIN 토큰 필요
         assertThat(SecurityPaths.isPublic("/api/chat")).isFalse();
         assertThat(SecurityPaths.isPublic("/users/me")).isFalse();

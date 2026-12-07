@@ -61,6 +61,18 @@ public class JdbcUserRepository implements UserRepository {
     }
 
     @Override
+    public boolean existsByNickname(String nickname, Long excludeUserId) {
+        // [용성 · 12-05] USERS.nickname 에는 UNIQUE 가 없어서 가입·수정 때 코드로 막는다
+        if (excludeUserId == null) {
+            Long count = jdbc.queryForObject("SELECT COUNT(*) FROM USERS WHERE nickname = ?", Long.class, nickname);
+            return count != null && count > 0;
+        }
+        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM USERS WHERE nickname = ? AND user_id <> ?",
+                Long.class, nickname, excludeUserId);
+        return count != null && count > 0;
+    }
+
+    @Override
     public Long insert(String loginId, String passwordHash,
                        String nickname, String email, MajorType majorType) {
         String sql = """

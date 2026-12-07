@@ -32,7 +32,12 @@ public class UserServiceImpl implements UserService {
         if (userRepository.existsByEmail(request.email(), userId)) {
             throw new UserException(ErrorCode.DUPLICATED_EMAIL);
         }
+        // [용성 · 12-05] 다른 회원이 쓰는 닉네임으로는 바꿀 수 없다 (본인 닉네임 그대로는 통과)
+        String nickname = request.nickname() == null ? null : request.nickname().strip();
+        if (nickname != null && userRepository.existsByNickname(nickname, userId)) {
+            throw new UserException(ErrorCode.DUPLICATED_NICKNAME);
+        }
 
-        userRepository.updateProfile(userId, request.nickname(), request.email(), request.majorType());
+        userRepository.updateProfile(userId, nickname, request.email(), request.majorType());
     }
 }

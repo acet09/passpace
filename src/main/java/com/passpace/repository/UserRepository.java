@@ -14,6 +14,9 @@ public interface UserRepository {
     /** @param excludeUserId 본인 수정 시 본인은 제외 (가입 시 null) */
     boolean existsByEmail(String email, Long excludeUserId);
 
+    /** [용성 · 12-05] 닉네임 중복 확인. @param excludeUserId 본인 수정 시 본인은 제외 (가입 시 null) */
+    boolean existsByNickname(String nickname, Long excludeUserId);
+
     /** @return 새 user_id */
     Long insert(String loginId, String passwordHash, String nickname, String email, MajorType majorType);
 

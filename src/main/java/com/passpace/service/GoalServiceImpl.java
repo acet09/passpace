@@ -71,9 +71,9 @@ public class GoalServiceImpl implements GoalService {
 
         Integer dailyMinutes = form.getDailyMinutes();
         if (dailyMinutes != null
-                && (dailyMinutes < 10 || dailyMinutes > 720)) {
+                && (dailyMinutes < 10 || dailyMinutes > 960)) {   // 하루 최대 16시간
             throw new IllegalArgumentException(
-                    "하루 가용시간은 10~720분이어야 합니다."
+                    "하루 가용시간은 10~960분(16시간)이어야 합니다."
             );
         }
 
