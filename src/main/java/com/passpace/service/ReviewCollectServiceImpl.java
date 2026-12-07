@@ -956,9 +956,8 @@ public class ReviewCollectServiceImpl implements ReviewCollectService {
         // [11-26] 빅분기 등: 다른 자격증과 섞인 글이면 그 자격증 구간만 판정 (기존 4종은 본문 그대로)
         String judgeText = CertificateDetector.textFor(code.get(), page.title(), page.text());
         ExtractedReview review = extractor.extract(page.title(), judgeText);
-        if (CertificateDetector.writtenOnly(code.get()) && review.examType() != ExamType.WRITTEN) {
-            review = RuleBasedReviewExtractor.withExamType(review, ExamType.WRITTEN);   // SQLD·ADsP 등은 시험이 1종류
-        }
+        // SQLD·ADsP 등은 시험이 1종류 → WRITTEN, [12-07] 리눅스마스터 1급은 1차 → WRITTEN·2차 → PRACTICAL
+        review = CertificateDetector.adjustExamType(code.get(), review, page.title(), judgeText);
 
         LocalDate officialDate = null;
         if (review.examYear() != null && review.roundNo() != null && review.examType() != null) {

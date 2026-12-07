@@ -284,7 +284,8 @@ class ChatAssistantTest {
         assertThat(facts).doesNotContain("산업안전기사", "전산회계");
         assertThat(facts).contains("- 컴퓨터활용능력 2급 필기: 컴퓨터 일반(12.5시간), 스프레드시트 일반(12.5시간)");
         // [12-05] IT 자격증 11종 (시험 18개 추가 → 모두 32개), [12-07] 비IT 4개 뺌 → 28개
-        assertThat(ChatAssistant.GOAL_NAMES).hasSize(28).contains("정보보안기사 필기", "정보처리산업기사 실기",
+        // [12-07] 리눅스마스터 2급 1차·2차 추가 → 30개
+        assertThat(ChatAssistant.GOAL_NAMES).hasSize(32).contains("리눅스마스터 1급 1차", "리눅스마스터 1급 2차", "정보보안기사 필기", "정보처리산업기사 실기", "리눅스마스터 2급 1차", "리눅스마스터 2급 2차",
                 "리눅스마스터 2급", "SQLP", "ADP 필기", "ADP 실기", "DAsP", "AWS SAA");
         assertThat(facts).contains("- SQLP: 데이터 모델링의 이해(8.3시간), SQL 기본 및 활용(16.5시간), "
                 + "SQL 고급 활용 및 튜닝(57.8시간) / 임시 목표일 2027-03-06");

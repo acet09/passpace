@@ -94,6 +94,11 @@ public class ChatAssistant {
             new Goal("네트워크관리사 2급 필기", StudyHoursEvidence.networkAdmin2Written()),
             new Goal("네트워크관리사 2급 실기", StudyHoursEvidence.networkAdmin2Practical()),
             new Goal("리눅스마스터 2급", StudyHoursEvidence.linuxMaster2()),
+            // [12-07] 1차·2차를 따로 준비하는 경우
+            new Goal("리눅스마스터 2급 1차", StudyHoursEvidence.linuxMaster2First()),
+            new Goal("리눅스마스터 2급 2차", StudyHoursEvidence.linuxMaster2Second()),
+            new Goal("리눅스마스터 1급 1차", StudyHoursEvidence.linuxMaster1First()),
+            new Goal("리눅스마스터 1급 2차", StudyHoursEvidence.linuxMaster1Second()),
             new Goal("SQLP", StudyHoursEvidence.sqlp()),
             new Goal("ADP 필기", StudyHoursEvidence.adpWritten()),
             new Goal("ADP 실기", StudyHoursEvidence.adpPractical()),

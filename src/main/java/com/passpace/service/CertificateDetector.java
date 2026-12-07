@@ -1,5 +1,8 @@
 package com.passpace.service;
 
+import com.passpace.constant.ExamType;
+import com.passpace.domain.ExtractedReview;
+
 import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.LinkedHashSet;
@@ -38,6 +41,8 @@ public final class CertificateDetector {
     static final String CGRAPHIC = "CGRAPHIC";
     static final String NETADMIN2 = "NETADMIN2";
     static final String LINUX2 = "LINUX2";
+    /** [12-07] 리눅스마스터 1급 (1차 필기 → WRITTEN, 2차 실기 → PRACTICAL) */
+    static final String LINUX1 = "LINUX1";
     static final String SQLP = "SQLP";
     static final String ADP = "ADP";
     static final String DASP = "DASP";
@@ -84,6 +89,11 @@ public final class CertificateDetector {
     private static final Pattern NET_WORD = Pattern.compile("네트워크\\s*관리사|네관사");
     private static final Pattern LINUX_OTHER = Pattern.compile("(?:리눅스\\s*마스터|리마)\\s*1\\s*급");
     private static final Pattern LINUX_WORD = Pattern.compile("리눅스\\s*마스터|리마\\s*2\\s*급");
+    /** [12-07] 1급을 말한 글에서 2급은 "2급"을 붙여 쓴 경우만 2급으로 본다 ("리눅스마스터 공부"는 1급 글의 일부) */
+    private static final Pattern LINUX2_EXPLICIT = Pattern.compile("(?:리눅스\\s*마스터|리마)\\s*2\\s*급");
+    /** [12-07] 1급 차수: 2차는 실기(작업형 포함), 1차는 필기 */
+    private static final Pattern ROUND_SECOND = Pattern.compile("2\\s*차|실기|작업형");
+    private static final Pattern ROUND_FIRST = Pattern.compile("1\\s*차|필기");
     private static final Pattern SQLP_WORD = Pattern.compile("(?i)(?<![A-Za-z])SQLP(?![A-Za-z])|SQL\\s*전문가");
     private static final Pattern ADP_WORD = Pattern.compile("(?i)(?<![A-Za-z])ADP(?![A-Za-z])|데이터\\s*분석\\s*전문가");
     private static final Pattern DASP_WORD = Pattern.compile("(?i)(?<![A-Za-z])DAsP(?![A-Za-z])|데이터\\s*아키텍처\\s*준\\s*전문가");
@@ -132,12 +142,38 @@ public final class CertificateDetector {
         if (WEBDESIGN_WORD.matcher(s).find()) f.add(WEBDESIGN);
         if (CGRAPHIC_WORD.matcher(s).find()) f.add(CGRAPHIC);
         if (NET_WORD.matcher(NET_OTHER.matcher(s).replaceAll(" ")).find()) f.add(NETADMIN2);
-        if (LINUX_WORD.matcher(LINUX_OTHER.matcher(s).replaceAll(" ")).find()) f.add(LINUX2);
+        // [12-07] 리눅스마스터 1급도 대상. 1급을 말했으면 2급은 "2급"을 붙여 쓴 경우만 (둘 다 나오면 보류)
+        String withoutLinux1 = LINUX_OTHER.matcher(s).replaceAll(" ");
+        boolean linux1 = !withoutLinux1.equals(s);
+        if (linux1 ? LINUX2_EXPLICIT.matcher(withoutLinux1).find() : LINUX_WORD.matcher(withoutLinux1).find()) f.add(LINUX2);
+        if (linux1) f.add(LINUX1);
         if (SQLP_WORD.matcher(s).find()) f.add(SQLP);
         if (ADP_WORD.matcher(s).find()) f.add(ADP);
         if (DASP_WORD.matcher(s).find()) f.add(DASP);
         if (AWSSAA_WORD.matcher(s).find()) f.add(AWSSAA);
         return f;
+    }
+
+    /**
+     * [12-07] 자격증에 맞게 시험 구분을 고친다 (수집·재판정이 같은 규칙을 쓴다).
+     *  - 필기만 있는 자격증: WRITTEN 으로 고정
+     *  - 리눅스마스터 1급: 제목(없으면 본문)에 "2차·실기·작업형"만 있으면 PRACTICAL, "1차·필기"만 있으면 WRITTEN.
+     *    둘 다 있거나 둘 다 없으면 추출기 값을 그대로 둔다.
+     */
+    public static ExtractedReview adjustExamType(String code, ExtractedReview review, String title, String text) {
+        if (code == null || review == null) return review;
+        if (writtenOnly(code))
+            return review.examType() == ExamType.WRITTEN ? review : RuleBasedReviewExtractor.withExamType(review, ExamType.WRITTEN);
+        if (!LINUX1.equals(code)) return review;
+        ExamType byRound = roundType(title);
+        if (byRound == null) byRound = roundType(text);
+        return byRound == null || byRound == review.examType() ? review : RuleBasedReviewExtractor.withExamType(review, byRound);
+    }
+
+    private static ExamType roundType(String s) {
+        if (s == null) return null;
+        boolean second = ROUND_SECOND.matcher(s).find(), first = ROUND_FIRST.matcher(s).find();
+        return second == first ? null : second ? ExamType.PRACTICAL : ExamType.WRITTEN;
     }
 
     /** [11-26] 필기만 있는 자격증인가 (SQLD·ADsP, [12-03] SQLP·DAsP·AWS SAA·리눅스마스터 2급) */

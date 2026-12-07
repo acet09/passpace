@@ -264,6 +264,18 @@ public final class ChatPlanQuestion {
         return new Cert(id, Pattern.compile(regex), written, practical);
     }
 
+    // [12-07] 리눅스마스터 2급 1차·2차 규칙의 조각 (CERTS 보다 먼저 정해야 한다)
+    /** 1차·2차 앞의 이름: "리눅스마스터", "linux master", "리마 2급", "리마2" ("리마 2차"의 2는 등급이 아니다) */
+    private static final String LINUX_NAME = "(?:리눅스\\s*마스터|(?i:linux\\s*master)|리마\\s*2(?!\\s*차)(?:\\s*급)?+)";
+    /** 이름 뒤의 급수 (리눅스마스터 뒤에만 붙을 수 있다. "리마 2급"은 이미 급수가 들어 있다) */
+    private static final String LINUX_GRADE = "(?:\\s*2\\s*급)?\\s*";
+    /** [12-07] 1급 이름: "리눅스마스터 1급", "리마1", "리마 1급" ("리마 1차"의 1은 등급이 아니다) */
+    private static final String LINUX1_NAME = "(?:(?:리눅스\\s*마스터|(?i:linux\\s*master))\\s*1\\s*급|리마\\s*1(?!\\s*차)(?:\\s*급)?+)";
+    /** 1차와 2차 사이의 이음말: "1차랑 2차", "1·2차", "1, 2차" */
+    private static final String LINUX_AND = "\\s*(?:,|·|/|&|\\+|및|와|과|이랑|랑|하고|그리고)?\\s*";
+    /** 1차와 2차를 함께 말한 경우 */
+    private static final String LINUX_BOTH = "1\\s*(?:차)?" + LINUX_AND + "2\\s*차";
+
     /** 이름이 비슷한 자격증은 서로의 규칙에 걸리지 않는다 ("정보처리산업기사"↔정처기, "SQLP"↔SQLD, "ADP"·"DAsP"↔ADsP). */
     static final List<Cert> CERTS = List.of(
             cert("IPE", "정처기|정보\\s*처리\\s*기사", "정보처리기사 필기 (2027~)", "정보처리기사 실기"),
@@ -281,7 +293,15 @@ public final class ChatPlanQuestion {
             cert("CGRAPHIC", "컴퓨터\\s*그래픽|컴그기|컴그운", "컴퓨터그래픽기능사 필기", "컴퓨터그래픽기능사 실기"),
             // 급수를 말하지 않으면 2급으로 본다 (1급은 지원하지 않음).
             cert("NETADMIN2", "(?:네트워크\\s*관리사|네관사)(?!\\s*1\\s*급)", "네트워크관리사 2급 필기", "네트워크관리사 2급 실기"),
-            cert("LINUX2", "리눅스\\s*마스터(?!\\s*1\\s*급)|리마\\s*2\\s*급", "리눅스마스터 2급", null),
+            // [12-07] 리눅스마스터 2급은 1차·2차를 따로 고를 수 있다. 한쪽만 말하면 그 시험, 둘 다 말하거나("1·2차")
+            //         차수를 말하지 않으면 1차+2차 전체(LINUX2). 세 규칙은 같은 글자에 함께 걸리지 않는다.
+            cert("LINUX2", LINUX_NAME + "(?!\\s*1\\s*급)(?!" + LINUX_GRADE + "[12]\\s*차)|"
+                    + LINUX_NAME + LINUX_GRADE + LINUX_BOTH, "리눅스마스터 2급", null),
+            cert("LINUX2_1", LINUX_NAME + LINUX_GRADE + "1\\s*차(?!" + LINUX_AND + "2\\s*차)", "리눅스마스터 2급 1차", null),
+            cert("LINUX2_2", LINUX_NAME + LINUX_GRADE + "2\\s*차", "리눅스마스터 2급 2차", null),
+            // [12-07] 리눅스마스터 1급은 차수를 말했을 때만 (1차 필기 / 2차 실기). 차수가 없으면 상담 흐름이 묻는다
+            cert("LINUX1_1", LINUX1_NAME + "\\s*(?:1\\s*차|필기)", "리눅스마스터 1급 1차", null),
+            cert("LINUX1_2", LINUX1_NAME + "\\s*(?:2\\s*차|실기|작업형)", "리눅스마스터 1급 2차", null),
             cert("SQLP", "(?i)(?<![A-Za-z])SQLP(?![A-Za-z])|SQL\\s*전문가", "SQLP", null),
             cert("ADP", "(?i)(?<![A-Za-z])ADP(?![A-Za-z])|데이터\\s*분석\\s*전문가", "ADP 필기", "ADP 실기"),
             cert("DASP", "(?i)(?<![A-Za-z])DAsP(?![A-Za-z])|데이터\\s*아키텍처\\s*준\\s*전문가", "DAsP", null),
@@ -329,8 +349,7 @@ public final class ChatPlanQuestion {
      */
     public static List<CertAsk> certs(String message) {
         List<Mention> found = mentions(message);
-        boolean onlyPractical = message.contains("실기") && !message.contains("필기");
-        Map<String, boolean[]> wanted = new LinkedHashMap<>();   // id → {필기, 실기}
+        boolean onlyPractical = message.contains("실기") && !message.contains("필기");        Map<String, boolean[]> wanted = new LinkedHashMap<>();   // id → {필기, 실기}
         for (int i = 0; i < found.size(); i++) {
             Mention mention = found.get(i);
             String part = message.substring(i == 0 ? 0 : mention.start(),

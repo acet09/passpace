@@ -112,7 +112,9 @@ class StudyHoursByMajorTest {
                         "demo-SECENG-WRITTEN", "demo-SECENG-PRACTICAL", "demo-INFOIND-WRITTEN", "demo-INFOIND-PRACTICAL",
                         "demo-OFFICEIND-WRITTEN", "demo-OFFICEIND-PRACTICAL", "demo-WEBDESIGN-WRITTEN",
                         "demo-WEBDESIGN-PRACTICAL", "demo-CGRAPHIC-WRITTEN", "demo-CGRAPHIC-PRACTICAL",
-                        "demo-NETADMIN2-WRITTEN", "demo-NETADMIN2-PRACTICAL", "demo-LINUX2-WRITTEN", "demo-SQLP-WRITTEN",
+                        "demo-NETADMIN2-WRITTEN", "demo-NETADMIN2-PRACTICAL", "demo-LINUX2-WRITTEN",
+                        // [12-07] 리눅스마스터 2급 1차·2차는 전체(LINUX2) 바로 뒤에 온다
+                        "demo-LINUX2_1-WRITTEN", "demo-LINUX2_2-WRITTEN", "demo-LINUX1-WRITTEN", "demo-LINUX1-PRACTICAL", "demo-SQLP-WRITTEN",
                         "demo-ADP-WRITTEN", "demo-ADP-PRACTICAL", "demo-DASP-WRITTEN", "demo-AWSSAA-WRITTEN"),
                 catalog.goals().stream().map(MultiGoalPlannerController.GoalCatalog::key).toList());
         assertEquals(List.of("SQLD", "정보처리기사 필기 (2027~)", "정보처리기사 실기",
@@ -122,7 +124,7 @@ class StudyHoursByMajorTest {
                         "정보보안기사 필기", "정보보안기사 실기", "정보처리산업기사 필기", "정보처리산업기사 실기",
                         "사무자동화산업기사 필기", "사무자동화산업기사 실기", "웹디자인개발기능사 필기", "웹디자인개발기능사 실기",
                         "컴퓨터그래픽기능사 필기", "컴퓨터그래픽기능사 실기", "네트워크관리사 2급 필기", "네트워크관리사 2급 실기",
-                        "리눅스마스터 2급", "SQLP", "ADP 필기", "ADP 실기", "DAsP", "AWS SAA"),
+                        "리눅스마스터 2급", "리눅스마스터 2급 1차", "리눅스마스터 2급 2차", "리눅스마스터 1급 1차", "리눅스마스터 1급 2차", "SQLP", "ADP 필기", "ADP 실기", "DAsP", "AWS SAA"),
                 catalog.goals().stream().map(MultiGoalPlannerController.GoalCatalog::certificationName).toList());
         for (var goal : catalog.goals()) {
             assertFalse(goal.subjects().isEmpty());

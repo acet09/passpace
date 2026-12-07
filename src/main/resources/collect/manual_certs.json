@@ -1235,6 +1235,367 @@
       ]
     },
     {
+      "code": "LINUX2_1",
+      "name": "리눅스마스터 2급 1차",
+      "type": "국가공인 민간자격",
+      "org": "한국정보통신진흥협회",
+      "active": true,
+      "info": {
+        "grade": "2급",
+        "category": "IT",
+        "summary": "리눅스마스터 2급의 1차 시험. 리눅스 일반 지식을 온라인 객관식으로 검정한다 (합격하면 2차 응시 가능)",
+        "eligibility": "제한 없음",
+        "alwaysOpen": false,
+        "writtenExemption": "1차 합격 후 2년 이내(성적 공개일 기준) 2차 응시 가능",
+        "validity": "1차 합격은 2년간 2차 응시 자격으로만 인정 (자격 취득은 2차 합격 시)",
+        "relatedCerts": "리눅스마스터 2급 2차, 리눅스마스터 1급, 네트워크관리사 2급",
+        "officialUrl": "https://www.ihd.or.kr",
+        "applyUrl": "https://www.ihd.or.kr"
+      },
+      "subjects": {
+        "WRITTEN": [
+          "리눅스 일반"
+        ]
+      },
+      "exams": [
+        {
+          "examType": "WRITTEN",
+          "fee": 22000,
+          "questions": 50,
+          "minutes": 60,
+          "method": "온라인 객관식 50문항·60분",
+          "passCriteria": "100점 만점 60점 이상",
+          "scopeYear": 2026
+        }
+      ],
+      "rounds": [
+        {
+          "year": 2026,
+          "round": 1,
+          "examType": "WRITTEN",
+          "regStart": "2026-01-26",
+          "regEnd": "2026-02-04",
+          "examStart": "2026-01-27",
+          "examEnd": "2026-02-05",
+          "projected": false
+        },
+        {
+          "year": 2026,
+          "round": 2,
+          "examType": "WRITTEN",
+          "regStart": "2026-04-27",
+          "regEnd": "2026-05-06",
+          "examStart": "2026-04-28",
+          "examEnd": "2026-05-07",
+          "projected": false
+        },
+        {
+          "year": 2026,
+          "round": 3,
+          "examType": "WRITTEN",
+          "examStart": "2026-08-01",
+          "examEnd": "2026-08-01",
+          "projected": false
+        },
+        {
+          "year": 2026,
+          "round": 4,
+          "examType": "WRITTEN",
+          "examStart": "2026-10-31",
+          "examEnd": "2026-10-31",
+          "projected": false
+        },
+        {
+          "year": 2027,
+          "round": 1,
+          "examType": "WRITTEN",
+          "regStart": "2027-01-25",
+          "regEnd": "2027-02-03",
+          "examStart": "2027-01-26",
+          "examEnd": "2027-02-04",
+          "projected": true
+        },
+        {
+          "year": 2027,
+          "round": 2,
+          "examType": "WRITTEN",
+          "regStart": "2027-04-26",
+          "regEnd": "2027-05-05",
+          "examStart": "2027-04-27",
+          "examEnd": "2027-05-06",
+          "projected": true
+        },
+        {
+          "year": 2027,
+          "round": 3,
+          "examType": "WRITTEN",
+          "examStart": "2027-07-31",
+          "examEnd": "2027-07-31",
+          "projected": true
+        },
+        {
+          "year": 2027,
+          "round": 4,
+          "examType": "WRITTEN",
+          "examStart": "2027-10-30",
+          "examEnd": "2027-10-30",
+          "projected": true
+        }
+      ]
+    },
+    {
+      "code": "LINUX2_2",
+      "name": "리눅스마스터 2급 2차",
+      "type": "국가공인 민간자격",
+      "org": "한국정보통신진흥협회",
+      "active": true,
+      "info": {
+        "grade": "2급",
+        "category": "IT",
+        "summary": "리눅스마스터 2급의 2차 시험. 리눅스 운영·관리와 활용 능력을 객관식으로 검정한다 (합격하면 리눅스마스터 2급 취득)",
+        "eligibility": "1차 합격자 (성적 공개일부터 2년 이내)",
+        "alwaysOpen": false,
+        "writtenExemption": "1차 합격 후 2년 이내 응시",
+        "validity": "없음 (평생 유효, 보수교육 없음)",
+        "relatedCerts": "리눅스마스터 2급 1차, 리눅스마스터 1급, 네트워크관리사 2급",
+        "officialUrl": "https://www.ihd.or.kr",
+        "applyUrl": "https://www.ihd.or.kr"
+      },
+      "subjects": {
+        "WRITTEN": [
+          "리눅스 운영 및 관리",
+          "리눅스 활용"
+        ]
+      },
+      "exams": [
+        {
+          "examType": "WRITTEN",
+          "fee": 44000,
+          "questions": 80,
+          "minutes": 100,
+          "method": "객관식 80문항·100분 (리눅스 운영 및 관리, 리눅스 활용)",
+          "passCriteria": "100점 만점 60점 이상 (과목당 40% 미만 과락)",
+          "scopeYear": 2026
+        }
+      ],
+      "rounds": [
+        {
+          "year": 2026,
+          "round": 1,
+          "examType": "WRITTEN",
+          "regStart": "2026-01-27",
+          "regEnd": "2026-02-06",
+          "examStart": "2026-03-14",
+          "examEnd": "2026-03-14",
+          "result": "2026-04-03",
+          "projected": false
+        },
+        {
+          "year": 2026,
+          "round": 2,
+          "examType": "WRITTEN",
+          "regStart": "2026-04-28",
+          "regEnd": "2026-05-08",
+          "examStart": "2026-06-13",
+          "examEnd": "2026-06-13",
+          "result": "2026-07-03",
+          "projected": false
+        },
+        {
+          "year": 2026,
+          "round": 3,
+          "examType": "WRITTEN",
+          "examStart": "2026-09-12",
+          "examEnd": "2026-09-12",
+          "result": "2026-10-02",
+          "projected": false
+        },
+        {
+          "year": 2026,
+          "round": 4,
+          "examType": "WRITTEN",
+          "examStart": "2026-12-12",
+          "examEnd": "2026-12-12",
+          "result": "2026-12-31",
+          "projected": false
+        },
+        {
+          "year": 2027,
+          "round": 1,
+          "examType": "WRITTEN",
+          "regStart": "2027-01-26",
+          "regEnd": "2027-02-05",
+          "examStart": "2027-03-13",
+          "examEnd": "2027-03-13",
+          "result": "2027-04-02",
+          "projected": true
+        },
+        {
+          "year": 2027,
+          "round": 2,
+          "examType": "WRITTEN",
+          "regStart": "2027-04-27",
+          "regEnd": "2027-05-07",
+          "examStart": "2027-06-12",
+          "examEnd": "2027-06-12",
+          "result": "2027-07-02",
+          "projected": true
+        },
+        {
+          "year": 2027,
+          "round": 3,
+          "examType": "WRITTEN",
+          "examStart": "2027-09-11",
+          "examEnd": "2027-09-11",
+          "result": "2027-10-01",
+          "projected": true
+        },
+        {
+          "year": 2027,
+          "round": 4,
+          "examType": "WRITTEN",
+          "examStart": "2027-12-11",
+          "examEnd": "2027-12-11",
+          "result": "2027-12-30",
+          "projected": true
+        }
+      ]
+    },
+    {
+      "code": "LINUX1",
+      "name": "리눅스마스터 1급",
+      "type": "국가공인 민간자격",
+      "org": "한국정보통신진흥협회",
+      "active": true,
+      "info": {
+        "grade": "1급",
+        "category": "IT",
+        "summary": "리눅스 시스템 설계·운영·관리와 네트워크 서비스 구축 능력을 검정하는 국가공인 민간자격 (1차 필기, 2차 필기+작업식 실기)",
+        "eligibility": "1차: 제한 없음\n2차: 1차 합격자 (성적 공개일부터 2년 이내)",
+        "alwaysOpen": false,
+        "writtenExemption": "1차 합격 후 2년 이내(성적 공개일 기준) 2차 응시",
+        "relatedCerts": "리눅스마스터 2급, 네트워크관리사 2급, 정보보안기사",
+        "officialUrl": "https://www.ihd.or.kr/introducesubject1.do",
+        "applyUrl": "https://www.ihd.or.kr"
+      },
+      "subjects": {
+        "WRITTEN": [
+          "리눅스 실무의 이해",
+          "리눅스 시스템 관리",
+          "네트워크 및 서비스의 활용"
+        ]
+      },
+      "exams": [
+        {
+          "examType": "WRITTEN",
+          "fee": 55000,
+          "questions": 100,
+          "minutes": 100,
+          "method": "1차 필기: 사지선다 100문항·100분",
+          "passCriteria": "100점 만점 60점 이상 (과목당 40% 미만 과락)",
+          "scopeYear": 2026
+        },
+        {
+          "examType": "PRACTICAL",
+          "fee": 77000,
+          "minutes": 100,
+          "method": "2차: 필기 단답·서술식 10문항(40%) + 실기 작업식 5~7문항(60%), 100분",
+          "passCriteria": "100점 만점 60점 이상",
+          "scopeYear": 2026
+        }
+      ],
+      "rounds": [
+        {
+          "year": 2026,
+          "round": 1,
+          "examType": "WRITTEN",
+          "regStart": "2026-01-26",
+          "regEnd": "2026-02-06",
+          "examStart": "2026-03-14",
+          "examEnd": "2026-03-14",
+          "result": "2026-04-03",
+          "projected": false
+        },
+        {
+          "year": 2026,
+          "round": 1,
+          "examType": "PRACTICAL",
+          "regStart": "2026-04-06",
+          "regEnd": "2026-04-17",
+          "examStart": "2026-05-09",
+          "examEnd": "2026-05-09",
+          "result": "2026-05-29",
+          "projected": false
+        },
+        {
+          "year": 2026,
+          "round": 2,
+          "examType": "WRITTEN",
+          "regStart": "2026-07-27",
+          "regEnd": "2026-08-07",
+          "examStart": "2026-09-12",
+          "examEnd": "2026-09-12",
+          "result": "2026-10-02",
+          "projected": false
+        },
+        {
+          "year": 2026,
+          "round": 2,
+          "examType": "PRACTICAL",
+          "regStart": "2026-10-05",
+          "regEnd": "2026-10-16",
+          "examStart": "2026-11-14",
+          "examEnd": "2026-11-14",
+          "result": "2026-12-04",
+          "projected": false
+        },
+        {
+          "year": 2027,
+          "round": 1,
+          "examType": "WRITTEN",
+          "regStart": "2027-01-25",
+          "regEnd": "2027-02-05",
+          "examStart": "2027-03-13",
+          "examEnd": "2027-03-13",
+          "result": "2027-04-02",
+          "projected": false
+        },
+        {
+          "year": 2027,
+          "round": 1,
+          "examType": "PRACTICAL",
+          "regStart": "2027-04-05",
+          "regEnd": "2027-04-16",
+          "examStart": "2027-05-08",
+          "examEnd": "2027-05-08",
+          "result": "2027-05-28",
+          "projected": false
+        },
+        {
+          "year": 2027,
+          "round": 2,
+          "examType": "WRITTEN",
+          "regStart": "2027-08-02",
+          "regEnd": "2027-08-13",
+          "examStart": "2027-09-04",
+          "examEnd": "2027-09-04",
+          "result": "2027-10-01",
+          "projected": false
+        },
+        {
+          "year": 2027,
+          "round": 2,
+          "examType": "PRACTICAL",
+          "regStart": "2027-10-04",
+          "regEnd": "2027-10-15",
+          "examStart": "2027-11-13",
+          "examEnd": "2027-11-13",
+          "result": "2027-12-03",
+          "projected": false
+        }
+      ]
+    },
+    {
       "code": "SQLP",
       "name": "SQLP",
       "type": "국가공인 민간자격",

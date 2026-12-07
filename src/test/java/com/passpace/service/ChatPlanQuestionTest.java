@@ -170,6 +170,31 @@ class ChatPlanQuestionTest {
                 .containsExactly("ADP", "SQLP", "SECENG");
     }
 
+    /** [12-07] 리눅스마스터 2급: 1차·2차 중 하나만 말하면 그 시험, 둘 다 말하거나 차수가 없으면 전체 */
+    @Test
+    void readsLinuxMasterFirstAndSecondExams() {
+        assertThat(read("리눅스마스터 2급 1차 계획 짜줘")).isEqualTo("LINUX2_1 필기");
+        assertThat(read("리눅스마스터 1차 준비")).isEqualTo("LINUX2_1 필기");
+        assertThat(read("리마 2급 1차 계획")).isEqualTo("LINUX2_1 필기");
+        assertThat(read("리눅스마스터 2급 2차 계획")).isEqualTo("LINUX2_2 필기");
+        assertThat(read("리눅스 마스터 2 급 2 차 응시료 알려줘")).isEqualTo("LINUX2_2 필기");
+        // 둘 다 말했거나 차수가 없으면 1차+2차 전체
+        assertThat(read("리눅스마스터 2급 1차랑 2차 계획")).isEqualTo("LINUX2 필기");
+        assertThat(read("리눅스마스터 1·2차 계획")).isEqualTo("LINUX2 필기");
+        assertThat(read("리눅스마스터 2급 1, 2차 일정")).isEqualTo("LINUX2 필기");
+        assertThat(read("리눅스마스터 계획")).isEqualTo("LINUX2 필기");
+        assertThat(read("리마 2급 계획")).isEqualTo("LINUX2 필기");
+        // [12-07] 1급은 차수를 말했을 때 1차(필기)·2차(실기)로 (차수가 없으면 상담 흐름이 묻는다)
+        assertThat(read("리눅스마스터 1급 1차 계획")).isEqualTo("LINUX1_1 필기");
+        assertThat(read("리마1 실기")).isEqualTo("LINUX1_2 필기");
+        assertThat(ChatPlanQuestion.certs("리눅스마스터 1급 계획")).isEmpty();
+        // 다른 자격증과 함께
+        assertThat(read("SQLD랑 리눅스마스터 2급 2차 같이 계획")).isEqualTo("SQLD 필기, LINUX2_2 필기");
+        assertThat(setup("리눅스마스터 2급 1차 계획").exams()).containsExactly("리눅스마스터 2급 1차");
+        assertThat(setup("리눅스마스터 2급 2차 계획").exams()).containsExactly("리눅스마스터 2급 2차");
+        assertThat(setup("리눅스마스터 2급 계획").exams()).containsExactly("리눅스마스터 2급");
+    }
+
     /** 찾는 말 목록의 시험 이름은 상담 도우미·플래너 카탈로그의 이름과 같아야 카드가 열린다. */
     @Test
     void everyCertificateMapsToCatalogGoalNames() {

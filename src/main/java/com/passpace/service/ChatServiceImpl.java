@@ -114,9 +114,11 @@ public class ChatServiceImpl implements ChatService {
         Long conId = request.conId();
         List<String> history;
         List<ChatTurn> turns = List.of();
+        List<ChatTurn> recent = List.of();   // [12-07] 리눅스마스터 상담 흐름이 앞 단계(등급·차수)를 읽는 데 쓴다
         if (conId != null && chatRepository.isOwner(conId, loginUser.getUserId())) {
             history = chatRepository.findRecentUserMessages(conId, HISTORY_LIMIT);
-            if (assistant.enabled()) turns = chatRepository.findRecentTurns(conId, TURN_LIMIT);
+            recent = chatRepository.findRecentTurns(conId, TURN_LIMIT);
+            if (assistant.enabled()) turns = recent;
         } else {
             conId = chatRepository.createConversation(loginUser.getUserId(),
                     message.length() <= 60 ? message : message.substring(0, 60));
@@ -132,10 +134,14 @@ public class ChatServiceImpl implements ChatService {
         if (ChatGuard.isGibberish(message)) return reply(conId, GIBBERISH_TEXT, null);
         String certInfo = certFacts.text();
         String unknownCert = ChatGuard.unsupportedCert(message, certInfo);
-        if (unknownCert != null && ChatPlanQuestion.certs(message).isEmpty())
+        if (unknownCert != null && ChatPlanQuestion.certs(message).isEmpty() && !LinuxMasterFlow.mentionsLinux(message))
             return reply(conId, unsupportedText(unknownCert), null);
 
         LocalDate today = com.passpace.util.KoreaClock.today();
+        // [12-07] 리눅스마스터: 등급(1급/2급) → 차수(1차/2차)를 차례로 되묻고, 정해지면 그 차수 과목으로 계획 카드를 연다
+        LinuxMasterFlow.Decision linux = LinuxMasterFlow.decide(recent, message, today);
+        if (linux != null)
+            return linuxReply(conId, message, linux, turns, request, certId, loginUser.getUserId(), certInfo, today);
         ExtractedCondition current = intentParser.parse(message, today);
         boolean isPlan = intentParser.isPlanQuestion(message, current);
         boolean followUp = false;
@@ -292,7 +298,7 @@ public class ChatServiceImpl implements ChatService {
     /** [12-05] 학습계획을 만들 수 있는 자격증 (안내 문구용). [12-07] 산업안전기사·전산회계 1·2급은 IT 자격증이 아니라 뺐다 → 17종 */
     private static final String CERT_NAMES = "정보처리기사, SQLD, ADsP, 컴퓨터활용능력 1급·2급, "
             + "빅데이터분석기사, 정보보안기사, 정보처리산업기사, 사무자동화산업기사, 웹디자인개발기능사, "
-            + "컴퓨터그래픽기능사, 네트워크관리사 2급, 리눅스마스터 2급, SQLP, ADP, DAsP, AWS SAA";
+            + "컴퓨터그래픽기능사, 네트워크관리사 2급, 리눅스마스터 2급(1차·2차), SQLP, ADP, DAsP, AWS SAA";
 
     private static final String GUIDE_TEXT = CERT_NAMES + " 학습계획을 도와드릴 수 있어요. "
             + "자격증은 몇 개든 함께 묶을 수 있고, 시간이 모자라면 미리 알려 드려요. 예: '정처기 필기랑 SQLD, ADsP 같이 계획 짜줘'. "
@@ -365,8 +371,15 @@ public class ChatServiceImpl implements ChatService {
             new CertGuide("CGRAPHIC", "컴퓨터그래픽기능사는 필기(통합 1과목)와 실기(작업형)입니다.", "컴퓨터그래픽기능사 필기"),
             new CertGuide("NETADMIN2", "네트워크관리사 2급은 필기 4과목(네트워크 일반, TCP/IP, NOS, 네트워크 운용기기)과 실기 1과목입니다.",
                     "네트워크관리사 2급 필기"),
-            new CertGuide("LINUX2", "리눅스마스터 2급은 리눅스 일반, 리눅스 운영 및 관리, 리눅스 활용 3과목입니다(1차·2차 모두 필기).",
+            new CertGuide("LINUX2", "리눅스마스터 2급은 1차(리눅스 일반, 50문항)와 2차(리눅스 운영 및 관리, 리눅스 활용, 80문항)로 "
+                    + "나뉘며 모두 객관식입니다. 1차에 합격하면 2년 안에 2차를 볼 수 있어요. "
+                    + "1차·2차를 따로 계획하려면 '리눅스마스터 2급 1차 계획 세워줘'처럼 말해 주세요.",
                     "리눅스마스터 2급"),
+            // [12-07] 1차·2차를 따로 물은 경우
+            new CertGuide("LINUX2_1", "리눅스마스터 2급 1차는 리눅스 일반 1과목(온라인 객관식 50문항·60분)이며 누구나 응시할 수 있어요.",
+                    "리눅스마스터 2급 1차"),
+            new CertGuide("LINUX2_2", "리눅스마스터 2급 2차는 리눅스 운영 및 관리, 리눅스 활용 2과목(객관식 80문항·100분)이며 "
+                    + "1차 합격 후 2년 안에 응시할 수 있어요.", "리눅스마스터 2급 2차"),
             new CertGuide("SQLP", "SQLP는 데이터 모델링의 이해, SQL 기본 및 활용, SQL 고급 활용 및 튜닝 3과목을 한 번에 봅니다.", "SQLP"),
             new CertGuide("ADP", "ADP는 필기 5과목(데이터 이해, 데이터 처리 기술 이해, 데이터분석 기획, 데이터분석, 데이터 시각화)과 실기 1과목입니다.",
                     "ADP 필기"),
@@ -376,6 +389,11 @@ public class ChatServiceImpl implements ChatService {
             new CertGuide("ADSP", "ADsP는 데이터 이해, 데이터분석 기획, 데이터분석 3과목입니다.", "ADsP"),
             new CertGuide("BIGDATA", "빅데이터분석기사는 필기 4과목(빅데이터 분석 기획, 빅데이터 탐색, 빅데이터 모델링, "
                     + "빅데이터 결과 해석)과 실기 1과목입니다.", "빅분기 필기"),
+            // [12-07] 리눅스마스터 1급 (공부시간은 잠정 기준)
+            new CertGuide("LINUX1_1", "리눅스마스터 1급 1차는 필기 3과목(리눅스 실무의 이해, 리눅스 시스템 관리, 네트워크 및 서비스의 활용, "
+                    + "사지선다 100문항·100분)이에요. 공부시간은 합격 후기를 모으는 중이라 잠정 기준으로 계산해요.", "리눅스마스터 1급 1차"),
+            new CertGuide("LINUX1_2", "리눅스마스터 1급 2차는 실기(단답·서술 10문항 + 작업형 5~7문항, 100분)이며 1차 합격 후 2년 안에 응시할 수 있어요. "
+                    + "공부시간은 잠정 기준으로 계산해요.", "리눅스마스터 1급 2차"),
             new CertGuide("CA1", "컴퓨터활용능력 1급은 필기 3과목(컴퓨터 일반, 스프레드시트 일반, 데이터베이스 일반)과 "
                     + "실기 2과목(스프레드시트 실무, 데이터베이스 실무)입니다.", "컴활 1급 필기"),
             new CertGuide("CA2", "컴퓨터활용능력 2급은 필기 2과목(컴퓨터 일반, 스프레드시트 일반)과 "
@@ -428,6 +446,40 @@ public class ChatServiceImpl implements ChatService {
         return new ChatResponse(AUTO_PLAN_TEXT, conId, 0, false, null, List.of(), "AUTO_PLAN_SETUP", false, null,
                 goals == null || goals.isEmpty() ? null : goals,
                 goalMinutes == null || goalMinutes.isEmpty() ? null : goalMinutes, setup);
+    }
+
+    /**
+     * [12-07] 리눅스마스터 상담 흐름의 할 일을 답으로 바꾼다.
+     * 시험 정보 질문은 상담 도우미가 기준 자료(note)로 답하고, 그 뒤에 다음 단계 질문(suffix)을 붙인다.
+     * 상담 도우미가 꺼져 있거나 답하지 못하면 Java 가 만든 안내(text)로 답한다.
+     */
+    private ChatResponse linuxReply(Long conId, String message, LinuxMasterFlow.Decision d, List<ChatTurn> turns,
+                                    ChatRequest request, long certId, long userId, String certInfo, LocalDate today) {
+        // 정보 질문은 상담 도우미가 먼저 답하고, 그 뒤에 남은 질문(또는 확정 문장)을 붙인다
+        String text = d.text();
+        boolean llmUsed = false;
+        if (d.action() == LinuxMasterFlow.Action.ANSWER_INFO && assistant.enabled()) {
+            ChatAssistant.Result result = assistant.reply(message, turns, ChatAssistant.sanitize(request.plan()),
+                    chatRepository.findPassCriteria(certId).orElse(null), progress(userId, today),
+                    (certInfo == null ? "" : certInfo) + d.note(), today).orElse(null);
+            if (result != null && result.intent() == ChatAssistant.Intent.ANSWER
+                    && result.answer() != null && !result.answer().isBlank()) {
+                text = result.answer() + d.suffix();
+                llmUsed = true;
+            }
+        }
+        if (!d.opensCard()) {
+            chatRepository.insertMessage(conId, "assistant", text);
+            return new ChatResponse(text, conId, 0, false, null, List.of(), null, llmUsed, null, null, null);
+        }
+        // 등급·차수가 정해졌으면 항상 카드로 마무리. 이 흐름에서 말한 하루 시간 등은 카드에 미리 채운다
+        PlanSetup setup = ChatPlanQuestion.setup(d.context(), d.exams(), null, today);
+        if (setup == null) setup = new PlanSetup(d.exams(), null, null, null, null, null, null, null);
+        setup = new PlanSetup(d.exams(), setup.dailyMinutes(), null, setup.weekdays(), setup.weekdayMinutes(),
+                setup.startDate(), setup.endDate(), setup.budgetHours(), d.periods());
+        chatRepository.insertMessage(conId, "assistant", text);
+        return new ChatResponse(text, conId, 0, false, null, List.of(), "AUTO_PLAN_SETUP", llmUsed, null,
+                d.exams(), null, setup);
     }
 
     /** 되묻기 및 안내 답변도 DB에 저장한다. */

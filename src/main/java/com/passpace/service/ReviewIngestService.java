@@ -86,9 +86,7 @@ public class ReviewIngestService {
         }
 
         ExtractedReview review = extractor.extract(title, snippet);
-        if (CertificateDetector.writtenOnly(code.get()) && review.examType() != ExamType.WRITTEN) {
-            review = RuleBasedReviewExtractor.withExamType(review, ExamType.WRITTEN);
-        }
+        review = CertificateDetector.adjustExamType(code.get(), review, title, snippet);
         String text = (title == null ? "" : title) + " " + (snippet == null ? "" : snippet);
         QualityResult quality = qualityChecker.checkSnippet(review, text, postedAt);
         reviewRepository.insertWithNullableSource(null, certId, url, postedAt,

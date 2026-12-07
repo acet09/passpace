@@ -671,6 +671,10 @@ function initializeMultiGoalPlanner(root) {
         for (const cert of active) {
             if (asked.startDate) state.goals[cert.key].startDate = asked.startDate;
             if (asked.endDate) state.goals[cert.key].examDate = asked.endDate;
+            // [12-07] 시험마다 기간을 따로 정한 경우 (리눅스마스터 2급 "둘 다": 1차 먼저, 1차 시험 다음 날부터 2차)
+            const period = asked.examPeriods && asked.examPeriods[cert.certificationName];
+            if (period && period.startDate) state.goals[cert.key].startDate = period.startDate;
+            if (period && period.endDate) state.goals[cert.key].examDate = period.endDate;
         }
         save();
         const messageItem = addMessage('', 'pp-chat-bot');

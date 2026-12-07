@@ -81,7 +81,11 @@ public class MultiGoalPlannerController {
         OFFICEIND("OFFICEIND", "사무자동화산업기사"), WEBDESIGN("WEBDESIGN", "웹디자인개발기능사"),
         CGRAPHIC("CGRAPHIC", "컴퓨터그래픽기능사"), NETADMIN2("NETADMIN2", "네트워크관리사 2급"),
         LINUX2("LINUX2", "리눅스마스터 2급"), SQLP("SQLP", "SQLP"), ADP("ADP", "ADP"), DASP("DASP", "DAsP"),
-        AWSSAA("AWSSAA", "AWS SAA");
+        AWSSAA("AWSSAA", "AWS SAA"),
+        // [12-07] 리눅스마스터 2급 1차·2차 (자격증 정보의 LINUX2_1·LINUX2_2 행). LINUX2 는 1차+2차 전체로 그대로 둔다.
+        LINUX2_1("LINUX2_1", "리눅스마스터 2급 1차"), LINUX2_2("LINUX2_2", "리눅스마스터 2급 2차"),
+        // [12-07] 리눅스마스터 1급 (자격증 정보의 LINUX1 행, 1차 필기·2차 실기). 기준시간은 잠정값
+        LINUX1("LINUX1", "리눅스마스터 1급");
 
         final String demoCode;
         /** [12-05] 새 11종의 자격증 이름. 예전 자격증은 null — 아래 of() 의 이름 규칙을 쓴다. */
@@ -149,6 +153,10 @@ public class MultiGoalPlannerController {
             new GoalSpec(Cert.NETADMIN2, "네트워크관리사 2급 필기", "WRITTEN", Qualification.NETADMIN2_WRITTEN, false),
             new GoalSpec(Cert.NETADMIN2, "네트워크관리사 2급 실기", "PRACTICAL", Qualification.NETADMIN2_PRACTICAL, false),
             new GoalSpec(Cert.LINUX2, "리눅스마스터 2급", "WRITTEN", Qualification.LINUX2, false),
+            new GoalSpec(Cert.LINUX2_1, "리눅스마스터 2급 1차", "WRITTEN", Qualification.LINUX2_1, false),
+            new GoalSpec(Cert.LINUX2_2, "리눅스마스터 2급 2차", "WRITTEN", Qualification.LINUX2_2, false),
+            new GoalSpec(Cert.LINUX1, "리눅스마스터 1급 1차", "WRITTEN", Qualification.LINUX1_1, false),
+            new GoalSpec(Cert.LINUX1, "리눅스마스터 1급 2차", "PRACTICAL", Qualification.LINUX1_2, false),
             new GoalSpec(Cert.SQLP, "SQLP", "WRITTEN", Qualification.SQLP, false),
             new GoalSpec(Cert.ADP, "ADP 필기", "WRITTEN", Qualification.ADP_WRITTEN, false),
             new GoalSpec(Cert.ADP, "ADP 실기", "PRACTICAL", Qualification.ADP_PRACTICAL, false),
@@ -238,7 +246,7 @@ public class MultiGoalPlannerController {
                 "컴퓨터활용능력 2급 필기 2과목·실기 1과목, " +
                         "빅데이터분석기사 필기 4과목·실기 1과목도 지원합니다 (합격 후기 중앙값 기준).",
                 "[12-05] 정보보안기사, 정보처리산업기사, 사무자동화산업기사, 웹디자인개발기능사, 컴퓨터그래픽기능사, " +
-                        "네트워크관리사 2급, 리눅스마스터 2급, SQLP, ADP, DAsP, AWS SAA 도 지원합니다 (합격 후기 중앙값 기준).",
+                        "네트워크관리사 2급, 리눅스마스터 2급(전체·1차·2차), SQLP, ADP, DAsP, AWS SAA 도 지원합니다 (합격 후기 중앙값 기준).",
                 "자격증은 몇 개든 함께 묶어 계획할 수 있습니다. 묶은 자격증은 하루 공부시간을 함께 쓰고, " +
                         "시험일까지 시간이 모자라면 저장 전에 알려 드립니다.",
                 "전공 여부는 로그인 정보(토큰)의 " + major.getLabel() + " 설정을 사용하며, 사용자가 요청으로 변경할 수 없습니다.",

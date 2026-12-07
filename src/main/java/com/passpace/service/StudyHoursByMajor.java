@@ -30,7 +30,11 @@ public final class StudyHoursByMajor {
         // [12-05] IT 자격증 11종 (리눅스마스터 2급·SQLP·DAsP·AWS SAA 는 시험이 하나)
         SECENG_WRITTEN, SECENG_PRACTICAL, INFOIND_WRITTEN, INFOIND_PRACTICAL, OFFICEIND_WRITTEN, OFFICEIND_PRACTICAL,
         WEBDESIGN_WRITTEN, WEBDESIGN_PRACTICAL, CGRAPHIC_WRITTEN, CGRAPHIC_PRACTICAL,
-        NETADMIN2_WRITTEN, NETADMIN2_PRACTICAL, LINUX2, SQLP, ADP_WRITTEN, ADP_PRACTICAL, DASP, AWSSAA
+        NETADMIN2_WRITTEN, NETADMIN2_PRACTICAL, LINUX2, SQLP, ADP_WRITTEN, ADP_PRACTICAL, DASP, AWSSAA,
+        // [12-07] 리눅스마스터 2급을 1차·2차로 나눠서도 계획한다 (LINUX2 = 1차+2차 전체)
+        LINUX2_1, LINUX2_2,
+        // [12-07] 리눅스마스터 1급 1차·2차 (잠정 기준시간)
+        LINUX1_1, LINUX1_2
     }
 
     /** 작성자 중복 없이, 전공 여부가 원문에서 확인된 과목별 기록 사례 수. */
@@ -124,6 +128,10 @@ public final class StudyHoursByMajor {
             case NETADMIN2_WRITTEN -> StudyHoursEvidence.networkAdmin2Written();
             case NETADMIN2_PRACTICAL -> StudyHoursEvidence.networkAdmin2Practical();
             case LINUX2 -> StudyHoursEvidence.linuxMaster2();
+            case LINUX2_1 -> StudyHoursEvidence.linuxMaster2First();
+            case LINUX2_2 -> StudyHoursEvidence.linuxMaster2Second();
+            case LINUX1_1 -> StudyHoursEvidence.linuxMaster1First();
+            case LINUX1_2 -> StudyHoursEvidence.linuxMaster1Second();
             case SQLP -> StudyHoursEvidence.sqlp();
             case ADP_WRITTEN -> StudyHoursEvidence.adpWritten();
             case ADP_PRACTICAL -> StudyHoursEvidence.adpPractical();

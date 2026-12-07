@@ -349,6 +349,61 @@ public final class StudyHoursEvidence {
                 "문항 수: 1차 리눅스 일반 50문항, 2차 80문항 (2차 두 과목의 문항 수는 공식 안내에 없어 40문항씩으로 봄).");
     }
 
+    /**
+     * [12-07] 리눅스마스터 2급 1차 (리눅스 일반 50문항). 1차만 잰 후기가 없어
+     * 2급 전체 합격 후기 64건의 중앙값 38.5시간을 1차 50문항 : 2차 80문항 비율로 나눈 잠정값 (38.5 × 50/130 ≈ 14.8시간).
+     */
+    public static CertificateEstimate linuxMaster2First() {
+        return collectedMedian1205("리눅스마스터 2급 1차 — 1과목 (50문항)", "리눅스마스터 2급 1차", 64, 14.8, "4~910시간(2급 전체)",
+                List.of("리눅스 일반"), null,
+                "1차만 잰 후기가 없어 2급 전체 중앙값 38.5시간을 1차 50문항 : 2차 80문항 비율로 나눔 (38.5 × 50/130).");
+    }
+
+    /**
+     * [12-07] 리눅스마스터 2급 2차 (리눅스 운영 및 관리, 리눅스 활용 80문항). 2차만 잰 후기가 없어
+     * 2급 전체 중앙값 38.5시간을 문항 비율로 나눈 잠정값 (38.5 × 80/130 ≈ 23.7시간). 두 과목은 40문항씩으로 본다.
+     */
+    public static CertificateEstimate linuxMaster2Second() {
+        return collectedMedian1205("리눅스마스터 2급 2차 — 2과목 (80문항)", "리눅스마스터 2급 2차", 64, 23.7, "4~910시간(2급 전체)",
+                List.of("리눅스 운영 및 관리", "리눅스 활용"), new int[]{40, 40},
+                "2차만 잰 후기가 없어 2급 전체 중앙값 38.5시간을 1차 50문항 : 2차 80문항 비율로 나눔 (38.5 × 80/130). "
+                        + "2차 두 과목의 문항 수는 공식 안내에 없어 40문항씩으로 봄.");
+    }
+
+    /** [12-07] 리눅스마스터 1급 2차 실기의 과목 이름 (공식 과목 표기 확인 전이라 한 과목으로 본다) */
+    public static final String LINUX1_PRACTICAL_SUBJECT = "리눅스 실기 (작업형)";
+
+    /**
+     * [12-07] 리눅스마스터 1급 1차 (필기 100문항, 3과목). 앱이 모은 1급 후기가 아직 없어 팀이 정한 잠정 기준시간 100시간.
+     * 웹 조사로 찾은 1차 합격 후기 2건(147시간, 56~100시간)의 가운데쯤. 과목당 문항 수는 공식 안내에 없어 균등 배분.
+     */
+    public static CertificateEstimate linuxMaster1First() {
+        return provisionalLinux1("리눅스마스터 1급 1차 — 3과목 (100문항)", 100.0,
+                List.of("리눅스 실무의 이해", "리눅스 시스템 관리", "네트워크 및 서비스의 활용"), new int[]{20, 20, 20},
+                "웹 조사로 찾은 1차 합격 후기 2건(147시간, 56~100시간)의 가운데쯤으로 팀이 정한 값.");
+    }
+
+    /**
+     * [12-07] 리눅스마스터 1급 2차 (단답·서술 + 작업형 실기, 100분). 2차 합격 후기를 찾지 못해 팀이 정한 잠정 기준시간 60시간
+     * (2급 2차 23.7시간보다 어렵고 작업형 실기가 있어 크게 잡음).
+     */
+    public static CertificateEstimate linuxMaster1Second() {
+        return provisionalLinux1("리눅스마스터 1급 2차 — 실기 (100분)", 60.0, List.of(LINUX1_PRACTICAL_SUBJECT), new int[]{20},
+                "2차 합격 후기를 찾지 못해, 2급 2차(23.7시간)보다 어렵고 작업형 실기가 있는 점을 보고 팀이 정한 값.");
+    }
+
+    private static CertificateEstimate provisionalLinux1(String version, double hours, List<String> subjects, int[] weights,
+                                                         String basis) {
+        return new CertificateEstimate(version,
+                "잠정 기준시간 " + hours + "시간. " + basis,
+                "잠정 기준: 앱이 모은 리눅스마스터 1급 합격 후기가 아직 없어 정한 값이며 실측 통계가 아닙니다. "
+                        + "후기가 10건 이상 모이면 실측값으로 바꿉니다.",
+                hours, 0, 0, OFFICIAL_WEIGHT_STATUS,
+                List.of(new Observation("리눅스마스터 1급 잠정 기준시간 (2026-12-07 팀 결정)", 2026, hours, basis, true, "", true)),
+                officialWeightEstimate(subjects, weights, hours, "잠정 기준시간 — 과목별 실측 아님",
+                        subjects.size() == 1 ? "1과목" : "과목당 문항 수 미공개 → 균등 배분"));
+    }
+
     /** SQLP 3과목 (모델링 10점 · SQL 기본 20점 · 고급 활용 및 튜닝 70점). 합격 후기 18건: 7~240시간, 중앙값 82.5시간. */
     public static CertificateEstimate sqlp() {
         return collectedMedian1205("SQLP — 3과목 (객관식 70문항 + 서술형 2문항)", "SQLP", 18, 82.5, "7~240시간",

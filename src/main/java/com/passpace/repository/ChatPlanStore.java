@@ -441,20 +441,21 @@ public class ChatPlanStore {
     }
 
     /**
-     * 목록에서 계획을 지운다 (할 일까지 함께).
-     * 학습기록이 이 계획의 할 일에 연결돼 있으면 기록이 끊기므로 지우지 않는다.
+     * 목록에서 계획을 지운다 (할 일까지 함께). 사용 중·보관 중 상관없이 바로 지운다.
+     * [12-07] 이 계획에 이어진 모든 데이터를 함께 지운다:
+     * 할 일에 연결된 학습기록(타이머·직접 입력), 재편성 추천, 할 일, 계획.
      */
     @Transactional
     public void delete(long userId, long planId) {
         lockOwner(userId);
         requireOwned(userId, planId);
-        Integer linked = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM STUDY_SESSIONS s
-                JOIN STUDY_PLAN_DETAILS t ON t.task_id = s.task_id
-                WHERE t.plan_id = ? AND t.user_id = ?
-                """, Integer.class, planId, userId);
-        if (linked != null && linked > 0)
-            throw new IllegalArgumentException("이 계획에 연결된 학습기록이 " + linked + "건 있어 삭제할 수 없습니다.");
+        jdbc.update("""
+                DELETE FROM STUDY_SESSIONS
+                WHERE user_id = ? AND task_id IN (
+                    SELECT task_id FROM (
+                        SELECT task_id FROM STUDY_PLAN_DETAILS WHERE plan_id = ? AND user_id = ?
+                    ) linked_tasks)
+                """, userId, planId, userId);
         // 이 계획에 대한 재편성 추천 기록도 함께 지운다 (남아 있으면 계획을 지울 수 없다).
         jdbc.update("DELETE FROM AI_PLAN_PROPOSALS WHERE user_id = ? AND (current_plan_id = ? OR proposed_plan_id = ?)",
                 userId, planId, planId);

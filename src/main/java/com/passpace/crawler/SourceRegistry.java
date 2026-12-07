@@ -152,6 +152,20 @@ public class SourceRegistry {
             "DAsP 독학 합격", "DAsP 합격 수기", "AWS SAA 합격 후기", "AWS SAA 공부시간", "AWS SAA 비전공 합격", "AWS SAA 독학 합격", "AWS SAA 합격 수기");
     static final String DEFAULTS_DONE_FILE_12B = ".defaults-2026-12b.done";
 
+    /**
+     * [12-07] 리눅스마스터 1급 검색어 (1차 필기·2차 실기 공부시간 자료를 모아 1급 학습계획을 켜기 위해).
+     * 기존 PC 에도 서버 시작 시 없는 것만 한 번 추가 (표시 파일 .defaults-2026-12c.done)
+     */
+    static final List<String> NEW_VELOG_KEYWORDS_2026_12C = List.of(
+            "리눅스마스터 1급 합격", "리눅스마스터 1급 후기");
+    static final List<String> NEW_TISTORY_KEYWORDS_2026_12C = List.of(
+            "리눅스마스터 1급 합격 후기", "리눅스마스터 1급 독학 합격", "리눅스마스터 1급 1차 합격", "리눅스마스터 1급 2차 합격");
+    static final List<String> NEW_NAVER_KEYWORDS_2026_12C = List.of(
+            "리눅스마스터 1급 합격 후기", "리눅스마스터 1급 공부시간", "리눅스마스터 1급 비전공 합격", "리눅스마스터 1급 독학 합격",
+            "리눅스마스터 1급 합격 수기", "리눅스마스터 1급 1차 합격 후기", "리눅스마스터 1급 2차 합격 후기",
+            "리눅스마스터 1급 필기 후기", "리눅스마스터 1급 실기 후기");
+    static final String DEFAULTS_DONE_FILE_12C = ".defaults-2026-12c.done";
+
     // ---------------- [11-14] 네이버 검색 API 검색어 ----------------
     static final String NAVER_KEYWORD_FILE = "naver_keywords.txt";
     /** 화면·API 에서 네이버 검색어를 주소 모양으로 다루기 위한 앞부분 (파일에는 검색어만 저장, 삭제 API 공용) */
@@ -269,6 +283,22 @@ public class SourceRegistry {
         applyNewDefaultsOnceC(dir);
         applyNewDefaultsOnceD(dir);
         applyNewDefaultsOnce12B(dir);
+        applyNewDefaultsOnce12C(dir);
+    }
+
+    /** [12-07] 리눅스마스터 1급 검색어를 velog·티스토리·네이버 파일에 없는 것만 한 번 추가 (처음 설치 PC 에도 적용) */
+    private void applyNewDefaultsOnce12C(Path dir) throws IOException {
+        Path done = dir.resolve(DEFAULTS_DONE_FILE_12C);
+        if (Files.exists(done)) return;
+        boolean v = false, t = false, n = false;
+        for (String k : NEW_VELOG_KEYWORDS_2026_12C) v |= listings.add(VELOG_SEARCH + k);
+        for (String k : NEW_TISTORY_KEYWORDS_2026_12C) t |= tistoryKeywords.add(k);
+        for (String k : NEW_NAVER_KEYWORDS_2026_12C) n |= naverKeywords.add(k);
+        if (v) save(listingFile, listingHeader, listings);
+        if (t) save(tistoryKeywordFile, tistoryKeywordHeader, tistoryKeywords);
+        if (n) save(naverKeywordFile, naverKeywordHeader, naverKeywords);
+        Files.writeString(done, "# 2026-12-07 리눅스마스터 1급 검색어를 한 번 추가함. 지우면 서버 시작 시 다시 추가\n",
+                StandardCharsets.UTF_8);
     }
 
     /** [12-03] IT 자격증 11종 검색어를 velog·티스토리·네이버 파일에 없는 것만 한 번 추가 (처음 설치 PC 에도 적용) */

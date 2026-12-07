@@ -211,7 +211,7 @@ public class ReviewBasedPlannerController {
         return ResponseUtil.SUCCESS(Map.of("planId", planId, "planName", name));
     }
 
-    /** 목록에서 계획 삭제 (학습기록이 연결된 계획은 지우지 않는다) */
+    /** 목록에서 계획 삭제 (사용 중·보관 중 상관없이 즉시 삭제, 연결된 학습기록·타이머 기록까지 함께 삭제) */
     @DeleteMapping("/plans/{planId}")
     public ResponseEntity<?> deletePlan(@PathVariable long planId,
                                         @AuthenticationPrincipal JwtPrincipal loginUser) {

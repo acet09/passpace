@@ -485,9 +485,7 @@ public class ReviewRejudgeService {
             review = llm.review();
             subjects = llm.mentions();
         }
-        if (CertificateDetector.writtenOnly(t.certCode()) && review.examType() != ExamType.WRITTEN) {
-            review = RuleBasedReviewExtractor.withExamType(review, ExamType.WRITTEN);
-        }
+        review = CertificateDetector.adjustExamType(t.certCode(), review, title, text);
         LocalDate officialDate = null;
         if (review.examYear() != null && review.roundNo() != null && review.examType() != null) {
             officialDate = examRoundRepository

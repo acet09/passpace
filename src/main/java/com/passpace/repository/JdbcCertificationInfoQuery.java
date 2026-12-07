@@ -30,6 +30,8 @@ public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
 
     // [12-03] 지원 목록에서 뺀 자격증(산업안전기사 · 전산회계 1·2급)은 목록·상세에서 제외한다
     //         [12-07] 도커 DB 에서는 지웠다. 예전 자료가 남은 로컬 DB 를 위해 조건은 남긴다 (db/04_remove_non_it_certs.sql 로 지울 수 있다)
+    // [12-07] 리눅스마스터 2급(LINUX2)은 자격증 정보에서 1차(LINUX2_1)·2차(LINUX2_2) 두 항목으로 나눠 보여 준다.
+    //         LINUX2 행은 플래너·챗봇·후기 자료가 계속 쓰므로 DB 에 남기고 이 메뉴에서만 뺀다.
     private static final String CERT_SQL = """
             SELECT c.certification_id, c.cert_name, c.cert_type, c.issuing_org, c.pass_criteria,
                    i.grade, i.category, i.summary, i.eligibility, i.eligibility_check_url, i.always_open_yn,
@@ -38,7 +40,7 @@ public class JdbcCertificationInfoQuery implements CertificationInfoQuery {
             FROM CERTIFICATIONS c
             LEFT JOIN CERTIFICATION_INFO i ON i.certification_id = c.certification_id
             WHERE c.active_yn = 'Y'
-              AND COALESCE(c.source_exam_code, '') NOT IN ('SAFETY', 'ACC1', 'ACC2')
+              AND COALESCE(c.source_exam_code, '') NOT IN ('SAFETY', 'ACC1', 'ACC2', 'LINUX2')
             """;
 
     private static final String ROUND_SQL = """

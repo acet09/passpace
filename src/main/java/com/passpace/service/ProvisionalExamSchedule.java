@@ -42,6 +42,11 @@ public final class ProvisionalExamSchedule {
                     "https://www.q-net.or.kr/"),
             new Added("네트워크관리사 2급", LocalDate.of(2027, 1, 31), LocalDate.of(2027, 3, 7), "1회",
                     "https://www.icqa.or.kr/"),
+            // [12-07] 1차·2차를 "리눅스마스터 2급"보다 먼저 본다 (이름 앞부분이 같다). 1차는 시험기간 마지막 날.
+            new Added("리눅스마스터 2급 1차", LocalDate.of(2027, 2, 4), null, "1회 1차", "https://www.ihd.or.kr/"),
+            new Added("리눅스마스터 2급 2차", LocalDate.of(2027, 3, 13), null, "1회 2차", "https://www.ihd.or.kr/"),
+            new Added("리눅스마스터 1급 1차", LocalDate.of(2027, 3, 13), null, "1회 1차", "https://www.ihd.or.kr/"),
+            new Added("리눅스마스터 1급 2차", LocalDate.of(2027, 5, 8), null, "1회 2차", "https://www.ihd.or.kr/"),
             new Added("리눅스마스터 2급", LocalDate.of(2027, 3, 13), null, "1회", "https://www.ihd.or.kr/"),
             new Added("SQLP", LocalDate.of(2027, 3, 6), null, "제56회", "https://www.dataq.or.kr/"),
             new Added("ADP", LocalDate.of(2027, 2, 6), LocalDate.of(2027, 5, 1), "제38회", "https://www.dataq.or.kr/"),

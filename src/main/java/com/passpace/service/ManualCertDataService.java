@@ -80,6 +80,8 @@ public class ManualCertDataService {
         try {
             if (Files.notExists(file)) copyDefault();
             root = json.readTree(Files.readString(file));
+            int added = addMissingDefaults(root);
+            if (added > 0) log.info("수기 자격증 자료: 기본 파일에 새로 생긴 자격증 {}종을 manual/certs.json 에 더했습니다", added);
             previous = Files.exists(appliedFile) ? json.readTree(Files.readString(appliedFile)) : json.createObjectNode();
         } catch (Exception e) {
             return new CollectResult("MANUAL", mode, 0, 1, 0, "FAILED", "파일을 읽지 못했습니다: " + e.getMessage());
@@ -266,6 +268,32 @@ public class ManualCertDataService {
             if (in == null) throw new IllegalStateException("기본 파일이 없습니다: " + DEFAULT_RESOURCE);
             Files.copy(in, file);
         }
+    }
+
+    /**
+     * [12-07] 기본 파일(프로그램 안)에는 있는데 manual/certs.json 에 없는 자격증(code 기준)을 파일 끝에 더하고 저장한다.
+     * manual/certs.json 은 처음 한 번만 복사되므로, 이것이 없으면 나중에 기본 파일에 추가한 자격증
+     * (예: 리눅스마스터 2급 1차·2차)이 이미 서버를 돌려 본 PC 에서는 DB 에 들어가지 않는다.
+     * 이미 있는 자격증은 건드리지 않는다 (파일에서 고친 값이 그대로 남는다).
+     *
+     * @return 더한 자격증 수
+     */
+    private int addMissingDefaults(JsonNode root) throws Exception {
+        if (!(root.path("certs") instanceof com.fasterxml.jackson.databind.node.ArrayNode certs)) return 0;
+        JsonNode defaults;
+        try (InputStream in = ManualCertDataService.class.getResourceAsStream(DEFAULT_RESOURCE)) {
+            if (in == null) return 0;
+            defaults = json.readTree(in);
+        }
+        int added = 0;
+        for (JsonNode c : defaults.path("certs")) {
+            String code = text(c.path("code"));
+            if (code == null || findCert(root, code).isObject()) continue;
+            certs.add(c);
+            added++;
+        }
+        if (added > 0) Files.writeString(file, json.writerWithDefaultPrettyPrinter().writeValueAsString(root));
+        return added;
     }
 
     private static JsonNode findCert(JsonNode root, String code) {

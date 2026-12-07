@@ -25,7 +25,8 @@ class ChatGuardTest {
         assertThat(ChatGuard.unsupportedCert("정보처리기능사 과목", null)).isEqualTo("정보처리기능사");
         assertThat(ChatGuard.unsupportedCert("가스기능장 합격률", null)).isEqualTo("가스기능장");
         assertThat(ChatGuard.unsupportedCert("네트워크관리사 1급 계획", null)).isEqualTo("네트워크관리사 1급");
-        assertThat(ChatGuard.unsupportedCert("리마 1급 어때", null)).isEqualTo("리마 1급");
+        // [12-07] 리눅스마스터 1급은 정보·상담을 지원한다 (계획은 준비 중) → 지원하지 않는 이름이 아니다
+        assertThat(ChatGuard.unsupportedCert("리마 1급 어때", null)).isNull();
         assertThat(ChatGuard.unsupportedCert("ITQ 따려면?", null)).isEqualTo("ITQ");
     }
 
